@@ -1,4 +1,4 @@
-"""The MuJoCo-family quantity primitive (T1 pilot)."""
+"""The MuJoCo-family quantity primitive."""
 
 from __future__ import annotations
 
@@ -9,7 +9,11 @@ import numpy as np
 import pytest
 
 from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
-from unigym.env.backends.quantity import UnknownQuantityError
+from unigym.env.backends.quantity import (
+    QuantityBackend,
+    UnknownQuantityError,
+    UnsupportedQuantityError,
+)
 
 _XML = """
 <mujoco>
@@ -46,7 +50,7 @@ def _env():
     art = SimpleNamespace(joint_names=("shoulder", "elbow"), jadr_art=jadr, jdr_art=jdr)
     data.qpos[jadr] = (0.1, 0.2)
     data.qvel[jdr] = (1.0, 2.0)
-    env = SimpleNamespace(_datas=[data], num_envs=1, articulations={"arm": art})
+    env = SimpleNamespace(mj_datas=[data], num_envs=1, articulations={"arm": art})
     return env, data
 
 
@@ -90,6 +94,18 @@ def test_read_many_and_env_selection():
     np.testing.assert_allclose(out["articulation/arm/joint_velocity"][0], [1.0, 2.0])
     empty = primitive.read("articulation/arm/joint_position", env_ids=[])
     assert empty.shape == (0, 2)
+
+
+def test_matches_the_quantity_backend_protocol():
+    env, _ = _env()
+    assert isinstance(MjFamilyQuantity(env), QuantityBackend)
+
+
+def test_missing_address_table_is_unsupported():
+    env, _ = _env()
+    env.articulations["arm"].jadr_art = None
+    with pytest.raises(UnsupportedQuantityError, match="jadr_art"):
+        MjFamilyQuantity(env).read("articulation/arm/joint_position")
 
 
 def test_unknown_quantity_articulation_and_env_fail_loud():

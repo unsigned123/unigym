@@ -6,8 +6,8 @@ over this surface; they never read engine state themselves.  The primitive is
 semantically normalized (canonical order / frame per qid) but carrier-native
 (numpy for the MuJoCo family, torch for IsaacLab).
 
-Quantity ids follow ``kind/entity[/subentity]/attribute`` (T0 inventory,
-``plans/drafts/obs-surface-inventory.md`` §9.1).
+Quantity ids follow ``kind/entity[/subentity]/attribute``, for example
+``articulation/g1/joint_position`` or ``articulation/g1/base/pose``.
 """
 
 from __future__ import annotations

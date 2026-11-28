@@ -1,4 +1,4 @@
-"""MuJoCo-family quantity primitive (T1 pilot).
+"""MuJoCo-family quantity primitive.
 
 The canonical full/asset joint order comes from ``art.joint_names`` with
 addresses on ``art.jadr_art`` / ``art.jdr_art``.  The policy/body-control order
@@ -13,7 +13,11 @@ from typing import Protocol
 
 import numpy as np
 
-from unigym.env.backends.quantity import QuantitySpec, UnknownQuantityError
+from unigym.env.backends.quantity import (
+    QuantitySpec,
+    UnknownQuantityError,
+    UnsupportedQuantityError,
+)
 
 __all__ = ["MjFamilyQuantity"]
 
@@ -26,24 +30,53 @@ _LEAVES: dict[str, tuple[str, str, str]] = {
 class _MjData(Protocol):
     """The MjData fields this primitive reads."""
 
-    qpos: np.ndarray
-    qvel: np.ndarray
+    @property
+    def qpos(self) -> np.ndarray:
+        """Generalized positions."""
+        ...
+
+    @property
+    def qvel(self) -> np.ndarray:
+        """Generalized velocities."""
+        ...
 
 
 class _Articulation(Protocol):
     """The articulation-runtime fields this primitive reads."""
 
-    joint_names: Sequence[str]
-    jadr_art: np.ndarray
-    jdr_art: np.ndarray
+    @property
+    def joint_names(self) -> Sequence[str]:
+        """Canonical full/asset joint order."""
+        ...
+
+    @property
+    def jadr_art(self) -> np.ndarray | None:
+        """Full-order qpos addresses, or ``None`` when uncompiled."""
+        ...
+
+    @property
+    def jdr_art(self) -> np.ndarray | None:
+        """Full-order dof addresses, or ``None`` when uncompiled."""
+        ...
 
 
 class _MjQuantityEnv(Protocol):
     """The live env face this primitive reads."""
 
-    _datas: Sequence[_MjData]
-    num_envs: int
-    articulations: Mapping[str, _Articulation]
+    @property
+    def mj_datas(self) -> Sequence[_MjData]:
+        """Per-env engine state."""
+        ...
+
+    @property
+    def num_envs(self) -> int:
+        """Declared env count."""
+        ...
+
+    @property
+    def articulations(self) -> Mapping[str, _Articulation]:
+        """Declared articulation runtimes by name."""
+        ...
 
 
 class MjFamilyQuantity:
@@ -80,9 +113,13 @@ class MjFamilyQuantity:
         art = self._articulation(name)
         address_attr, field, _ = _LEAVES[leaf]
         addresses = art.jadr_art if address_attr == "jadr_art" else art.jdr_art
+        if addresses is None:
+            raise UnsupportedQuantityError(
+                f"{qid!r}: articulation {name!r} has no {address_attr!r} table"
+            )
         columns = np.asarray(addresses, dtype=np.int64)
         ids = self._env_ids(env_ids)
-        rows = [self._row(self._env._datas[index], field, columns) for index in ids]
+        rows = [self._row(self._env.mj_datas[index], field, columns) for index in ids]
         if not rows:
             return np.empty((0, columns.size), dtype=np.float64)
         return np.stack(rows, axis=0)
