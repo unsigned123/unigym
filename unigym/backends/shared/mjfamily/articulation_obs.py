@@ -316,6 +316,34 @@ def _address_columns(full: np.ndarray | None, subset: np.ndarray | None) -> list
     return [index[int(address)] for address in subset]
 
 
+def _free_root_base_leaves(pose: np.ndarray, twist: np.ndarray) -> dict[str, np.ndarray]:
+    """Project the primitive free-root pose/world twist into the tick base leaves."""
+    rows = pose.shape[0]
+    lin_vel_w = twist[:, :3]
+    ang_vel_w = twist[:, 3:6]
+    lin_vel_b = np.empty((rows, 3), dtype=np.float64)
+    ang_vel_b = np.empty((rows, 3), dtype=np.float64)
+    gravity_b = np.empty((rows, 3), dtype=np.float64)
+    yaw = np.empty((rows, 1), dtype=np.float64)
+    gravity_w = np.asarray([0.0, 0.0, -1.0], dtype=np.float64)
+    for index in range(rows):
+        rotation = quat.to_rotmat(pose[index, 3:7])
+        lin_vel_b[index] = rotation.T @ lin_vel_w[index]
+        ang_vel_b[index] = rotation.T @ ang_vel_w[index]
+        gravity_b[index] = rotation.T @ gravity_w
+        yaw[index, 0] = np.arctan2(rotation[1, 0], rotation[0, 0])
+    return {
+        "base_pos_w": pose[:, :3],
+        "base_quat_w": pose[:, 3:7],
+        "base_lin_vel_w": lin_vel_w,
+        "base_ang_vel_w": ang_vel_w,
+        "base_lin_vel_b": lin_vel_b,
+        "base_ang_vel_b": ang_vel_b,
+        "gravity_b": gravity_b,
+        "base_yaw": yaw,
+    }
+
+
 def refresh_articulation_obs(env) -> None:
     """Publish every declared observation robot under ``articulation/<name>``."""
     registry = env.obs
@@ -323,7 +351,6 @@ def refresh_articulation_obs(env) -> None:
     quantity = MjFamilyQuantity(env)
     for name in registry.config.robot:
         art = env.articulations[name]
-        states = [read_articulation_state(env, art, e) for e in range(env.num_envs)]
         positions = quantity.read(f"articulation/{name}/joint_position")
         velocities = quantity.read(f"articulation/{name}/joint_velocity")
         pos_columns = _address_columns(art.jadr_art, art.jadr_pol)
@@ -356,24 +383,34 @@ def refresh_articulation_obs(env) -> None:
                 dtype=f32,
             ),
         )
-        for source, target in (
-            ("gravity_b", "gravity_b"),
-            ("pos_w", "base_pos_w"),
-            ("quat_w", "base_quat_w"),
-            ("lin_vel_w", "base_lin_vel_w"),
-            ("ang_vel_w", "base_ang_vel_w"),
-            ("lin_vel_b", "base_lin_vel_b"),
-            ("ang_vel_b", "base_ang_vel_b"),
-        ):
-            registry.set_robot(name, target, _stack([s[source] for s in states], dtype=f32))
-        registry.set_robot(
-            name,
-            "base_yaw",
-            _stack(
-                [np.asarray([float(np.arctan2(s["rot"][1, 0], s["rot"][0, 0]))]) for s in states],
-                dtype=f32,
-            ),
-        )
+        if art.free_qpos_adr is not None and art.free_dof_adr is not None:
+            pose = quantity.read(f"articulation/{name}/base/pose")
+            twist = quantity.read(f"articulation/{name}/base/twist_w")
+            for leaf, value in _free_root_base_leaves(pose, twist).items():
+                registry.set_robot(name, leaf, torch.as_tensor(value, dtype=f32))
+        else:
+            states = [read_articulation_state(env, art, e) for e in range(env.num_envs)]
+            for source, target in (
+                ("gravity_b", "gravity_b"),
+                ("pos_w", "base_pos_w"),
+                ("quat_w", "base_quat_w"),
+                ("lin_vel_w", "base_lin_vel_w"),
+                ("ang_vel_w", "base_ang_vel_w"),
+                ("lin_vel_b", "base_lin_vel_b"),
+                ("ang_vel_b", "base_ang_vel_b"),
+            ):
+                registry.set_robot(name, target, _stack([s[source] for s in states], dtype=f32))
+            registry.set_robot(
+                name,
+                "base_yaw",
+                _stack(
+                    [
+                        np.asarray([float(np.arctan2(s["rot"][1, 0], s["rot"][0, 0]))])
+                        for s in states
+                    ],
+                    dtype=f32,
+                ),
+            )
 
 
 def refresh_obs(env) -> None:

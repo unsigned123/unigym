@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
+from unigym.core import quat
 from unigym.env.backends.quantity import (
     QuantityBackend,
     UnknownQuantityError,
@@ -35,10 +36,12 @@ _XML = """
 """
 
 
-def _env():
-    """Build a minimal live env face over a real MjModel/MjData."""
+def _env(num_envs: int = 1):
+    """Build a minimal live free-root env face over a real MjModel/MjData."""
     model = mujoco.MjModel.from_xml_string(_XML)
-    data = mujoco.MjData(model)
+    root = model.joint("root")
+    free_qpos = int(model.jnt_qposadr[root.id])
+    free_dof = int(model.jnt_dofadr[root.id])
     jadr = np.asarray(
         [model.jnt_qposadr[model.joint(name).id] for name in ("shoulder", "elbow")],
         dtype=np.int64,
@@ -47,11 +50,29 @@ def _env():
         [model.jnt_dofadr[model.joint(name).id] for name in ("shoulder", "elbow")],
         dtype=np.int64,
     )
-    art = SimpleNamespace(joint_names=("shoulder", "elbow"), jadr_art=jadr, jdr_art=jdr)
-    data.qpos[jadr] = (0.1, 0.2)
-    data.qvel[jdr] = (1.0, 2.0)
-    env = SimpleNamespace(mj_datas=[data], num_envs=1, articulations={"arm": art})
-    return env, data
+    art = SimpleNamespace(
+        joint_names=("shoulder", "elbow"),
+        jadr_art=jadr,
+        jdr_art=jdr,
+        free_qpos_adr=free_qpos,
+        free_dof_adr=free_dof,
+    )
+    datas = [mujoco.MjData(model) for _ in range(num_envs)]
+    for env_index, data in enumerate(datas):
+        data.qpos[jadr] = (0.1 + env_index, 0.2 + env_index)
+        data.qvel[jdr] = (1.0 + env_index, 2.0 + env_index)
+        data.qpos[free_qpos : free_qpos + 3] = (1.0 + env_index, 2.0, 3.0)
+        yaw = 0.4 + 0.1 * env_index
+        data.qpos[free_qpos + 3 : free_qpos + 7] = (
+            float(np.cos(yaw / 2.0)),
+            0.0,
+            0.0,
+            float(np.sin(yaw / 2.0)),
+        )
+        data.qvel[free_dof : free_dof + 3] = (0.5, -0.25, 1.5 + env_index)
+        data.qvel[free_dof + 3 : free_dof + 6] = (0.1, 0.2, 0.3 + env_index)
+    env = SimpleNamespace(mj_datas=datas, num_envs=num_envs, articulations={"arm": art})
+    return env, datas[0]
 
 
 def test_read_position_is_full_order_float64_and_detached():
@@ -74,13 +95,105 @@ def test_describe_reports_the_canonical_contract():
     assert spec.unit == "rad/s"
 
 
-def test_quantities_lists_every_joint_leaf():
+def test_quantities_lists_joint_and_free_root_base_leaves():
     env, _ = _env()
     names = set(MjFamilyQuantity(env).quantities())
     assert names == {
         "articulation/arm/joint_position",
         "articulation/arm/joint_velocity",
+        "articulation/arm/base/pose",
+        "articulation/arm/base/twist_w",
     }
+
+
+def test_describe_reports_the_base_contracts():
+    env, _ = _env()
+    primitive = MjFamilyQuantity(env)
+    pose = primitive.describe("articulation/arm/base/pose")
+    assert pose.qid == "articulation/arm/base/pose"
+    assert pose.shape == (7,)
+    assert pose.order == ("x", "y", "z", "qw", "qx", "qy", "qz")
+    assert pose.frame == "world"
+    assert pose.unit is None
+    twist = primitive.describe("articulation/arm/base/twist_w")
+    assert twist.qid == "articulation/arm/base/twist_w"
+    assert twist.shape == (6,)
+    assert twist.order == ("vx", "vy", "vz", "wx", "wy", "wz")
+    assert twist.frame == "world"
+    assert twist.unit is None
+
+
+def test_read_base_pose_is_world_wxyz_float64_and_detached():
+    env, data = _env()
+    art = env.articulations["arm"]
+    start = art.free_qpos_adr
+    out = MjFamilyQuantity(env).read("articulation/arm/base/pose")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 7)
+    np.testing.assert_array_equal(out[0], data.qpos[start : start + 7])
+    out[0, 0] = 99.0
+    assert data.qpos[start] != 99.0
+
+
+def test_read_base_twist_world_linear_and_rotated_angular():
+    env, data = _env()
+    art = env.articulations["arm"]
+    qpos_start = art.free_qpos_adr
+    dof_start = art.free_dof_adr
+    quat_w = np.asarray(data.qpos[qpos_start + 3 : qpos_start + 7], dtype=np.float64)
+    ang_vel_b = np.asarray(data.qvel[dof_start + 3 : dof_start + 6], dtype=np.float64)
+    expected_ang_w = quat.to_rotmat(quat_w) @ ang_vel_b
+    out = MjFamilyQuantity(env).read("articulation/arm/base/twist_w")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 6)
+    np.testing.assert_array_equal(out[0, :3], data.qvel[dof_start : dof_start + 3])
+    np.testing.assert_array_equal(out[0, 3:], expected_ang_w)
+
+
+def test_base_read_selects_env_rows_and_keeps_order():
+    env, _ = _env(num_envs=3)
+    art = env.articulations["arm"]
+    start = art.free_qpos_adr
+    primitive = MjFamilyQuantity(env)
+    out = primitive.read("articulation/arm/base/pose", env_ids=[2, 0])
+    expected = np.stack(
+        [np.asarray(env.mj_datas[index].qpos[start : start + 7]) for index in (2, 0)],
+        axis=0,
+    )
+    assert out.shape == (2, 7)
+    np.testing.assert_array_equal(out, expected)
+    empty_pose = primitive.read("articulation/arm/base/pose", env_ids=[])
+    assert empty_pose.shape == (0, 7)
+    empty = primitive.read("articulation/arm/base/twist_w", env_ids=[])
+    assert empty.shape == (0, 6)
+
+
+def test_half_resolved_free_root_pose_ok_and_twist_unsupported():
+    env, _ = _env()
+    art = env.articulations["arm"]
+    art.free_dof_adr = None
+    primitive = MjFamilyQuantity(env)
+    assert primitive.read("articulation/arm/base/pose").shape == (1, 7)
+    with pytest.raises(UnsupportedQuantityError, match="free_dof_adr"):
+        primitive.read("articulation/arm/base/twist_w")
+    names = set(primitive.quantities())
+    assert "articulation/arm/base/pose" in names
+    assert "articulation/arm/base/twist_w" not in names
+
+
+def test_fixed_root_base_reads_are_unsupported():
+    env, _ = _env()
+    art = env.articulations["arm"]
+    art.free_qpos_adr = None
+    art.free_dof_adr = None
+    primitive = MjFamilyQuantity(env)
+    with pytest.raises(UnsupportedQuantityError, match="arm"):
+        primitive.read("articulation/arm/base/pose")
+    with pytest.raises(UnsupportedQuantityError, match="arm"):
+        primitive.read("articulation/arm/base/twist_w")
+    with pytest.raises(UnsupportedQuantityError, match="arm"):
+        primitive.describe("articulation/arm/base/pose")
+    assert "articulation/arm/base/pose" not in primitive.quantities()
 
 
 def test_read_many_and_env_selection():

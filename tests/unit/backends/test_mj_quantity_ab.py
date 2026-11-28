@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import mujoco
 import numpy as np
+import pytest
 import torch
 
 from unigym.backends.obs_schema import build_schema
@@ -20,8 +21,10 @@ from unigym.backends.shared.mjfamily.model.model_set import build_model_set
 from unigym.backends.shared.mjfamily.model.provider import MujocoModelProvider
 from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
 from unigym.backends.shared.mjfamily.query import MjFamilyQuery
+from unigym.core import quat
 from unigym.env.obs import ObservationConfig, ObservationRegistry
 from unigym.model import ModelSet
+from unigym.query.errors import QueryReferenceError
 from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
 _ARM = "arm"
@@ -33,6 +36,29 @@ _XML = """
 <mujoco>
   <worldbody>
     <body name="base" pos="0 0 1">
+      <geom size=".1"/>
+      <body name="link" pos="0 0 .2">
+        <joint name="shoulder" type="hinge" axis="0 0 1"/>
+        <geom size=".05"/>
+        <body name="tip" pos="0 0 .2">
+          <joint name="elbow" type="hinge" axis="0 0 1"/>
+          <geom size=".05"/>
+          <body name="wrist_link" pos="0 0 .2">
+            <joint name="wrist" type="hinge" axis="0 0 1"/>
+            <geom size=".05"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+_FREE_XML = """
+<mujoco>
+  <worldbody>
+    <body name="base" pos="0 0 1">
+      <freejoint name="root"/>
       <geom size=".1"/>
       <body name="link" pos="0 0 .2">
         <joint name="shoulder" type="hinge" axis="0 0 1"/>
@@ -71,9 +97,9 @@ class _EnvFace:
     _spawn_yaw: float = 0.0
 
 
-def _face(num_envs: int = 2) -> _EnvFace:
+def _face(num_envs: int = 2, *, free_root: bool = False) -> _EnvFace:
     """Build a real compiled model, per-env data and the policy/full tables."""
-    model = mujoco.MjModel.from_xml_string(_XML)
+    model = mujoco.MjModel.from_xml_string(_FREE_XML if free_root else _XML)
     joint_ids = {name: model.joint(name).id for name in _FULL}
     jadr = np.asarray([model.jnt_qposadr[joint_ids[name]] for name in _FULL], dtype=np.int64)
     jdr = np.asarray([model.jnt_dofadr[joint_ids[name]] for name in _FULL], dtype=np.int64)
@@ -81,7 +107,7 @@ def _face(num_envs: int = 2) -> _EnvFace:
 
     art = ArticulationRuntime(
         name=_ARM,
-        root="fixed",
+        root="free" if free_root else "fixed",
         joint_names=_FULL,
         q0=torch.tensor(_Q0, dtype=torch.float32),
         spawn={"pos": [0.0, 0.0, 1.0]},
@@ -93,9 +119,27 @@ def _face(num_envs: int = 2) -> _EnvFace:
     art.jadr_pol = jadr[policy_index]
     art.jdr_pol = jdr[policy_index]
     art.q0_mj = np.asarray(art.q0, dtype=np.float64)
+    free_qpos = free_dof = None
+    if free_root:
+        root_joint = model.joint("root")
+        free_qpos = int(model.jnt_qposadr[root_joint.id])
+        free_dof = int(model.jnt_dofadr[root_joint.id])
+        art.free_qpos_adr = free_qpos
+        art.free_dof_adr = free_dof
 
     datas = [mujoco.MjData(model) for _ in range(num_envs)]
     for env_index, data in enumerate(datas):
+        if free_qpos is not None and free_dof is not None:
+            yaw = 0.2 + 0.15 * env_index
+            data.qpos[free_qpos : free_qpos + 3] = (0.5 + env_index, -0.2, 1.3)
+            data.qpos[free_qpos + 3 : free_qpos + 7] = (
+                np.cos(yaw / 2.0),
+                0.0,
+                0.0,
+                np.sin(yaw / 2.0),
+            )
+            data.qvel[free_dof : free_dof + 3] = (0.3, -0.4 + env_index, 0.5)
+            data.qvel[free_dof + 3 : free_dof + 6] = (0.1, 0.2 + env_index, -0.3)
         data.qpos[jadr] = np.asarray(_Q0) + float(env_index)
         data.qvel[jdr] = np.asarray([1.0, 2.0, 3.0]) + float(env_index)
 
@@ -229,3 +273,140 @@ def test_obs_full_leaves_are_the_primitive_full_order():
         robot.joint_vel_full,
         torch.as_tensor(full_velocities, dtype=torch.float32),
     )
+
+
+def _free_root_reference(face: _EnvFace) -> dict[str, torch.Tensor]:
+    """Pre-route base leaves computed directly from MjData and quat.to_rotmat."""
+    art = face.articulations[_ARM]
+    assert art.free_qpos_adr is not None
+    assert art.free_dof_adr is not None
+    qpos_adr = int(art.free_qpos_adr)
+    dof_adr = int(art.free_dof_adr)
+    rows: dict[str, list[np.ndarray]] = {
+        leaf: []
+        for leaf in (
+            "base_pos_w",
+            "base_quat_w",
+            "base_lin_vel_w",
+            "base_ang_vel_w",
+            "base_lin_vel_b",
+            "base_ang_vel_b",
+            "gravity_b",
+            "base_yaw",
+        )
+    }
+    gravity_w = np.asarray([0.0, 0.0, -1.0], dtype=np.float64)
+    for data in face.mj_datas:
+        quat_w = np.asarray(data.qpos[qpos_adr + 3 : qpos_adr + 7], dtype=np.float64)
+        rotation = quat.to_rotmat(quat_w)
+        lin_vel_w = np.asarray(data.qvel[dof_adr : dof_adr + 3], dtype=np.float64)
+        ang_vel_w = rotation @ np.asarray(data.qvel[dof_adr + 3 : dof_adr + 6], dtype=np.float64)
+        rows["base_pos_w"].append(np.asarray(data.qpos[qpos_adr : qpos_adr + 3], dtype=np.float64))
+        rows["base_quat_w"].append(quat_w)
+        rows["base_lin_vel_w"].append(lin_vel_w)
+        rows["base_ang_vel_w"].append(ang_vel_w)
+        rows["base_lin_vel_b"].append(rotation.T @ lin_vel_w)
+        rows["base_ang_vel_b"].append(
+            np.asarray(data.qvel[dof_adr + 3 : dof_adr + 6], dtype=np.float64)
+        )
+        rows["gravity_b"].append(rotation.T @ gravity_w)
+        rows["base_yaw"].append(
+            np.asarray([float(np.arctan2(rotation[1, 0], rotation[0, 0]))], dtype=np.float64)
+        )
+    return {
+        leaf: torch.stack([torch.as_tensor(v, dtype=torch.float32) for v in values], dim=0)
+        for leaf, values in rows.items()
+    }
+
+
+def test_free_root_query_pose_and_state_equal_primitive_element_exact():
+    """Free-root query reads are the primitive base pose/world twist, f64 exact."""
+    face = _face(free_root=True)
+    primitive = _primitive(face)
+    query = MjFamilyQuery(face)
+    pose = query.state.root_pose(_ARM)
+    state = query.state.root_state(_ARM)
+    full_pose = primitive.read(f"articulation/{_ARM}/base/pose")
+    full_twist = primitive.read(f"articulation/{_ARM}/base/twist_w")
+
+    assert pose.pos_w.dtype == torch.float64
+    assert torch.equal(pose.pos_w, torch.from_numpy(full_pose[:, :3]))
+    assert torch.equal(pose.quat_wxyz, torch.from_numpy(full_pose[:, 3:7]))
+    assert torch.equal(state.pos_w, torch.from_numpy(full_pose[:, :3]))
+    assert torch.equal(state.quat_wxyz, torch.from_numpy(full_pose[:, 3:7]))
+    assert torch.equal(state.lin_vel_w, torch.from_numpy(full_twist[:, :3]))
+    assert torch.equal(state.ang_vel_w, torch.from_numpy(full_twist[:, 3:6]))
+
+
+def test_free_root_obs_base_leaves_match_mjdata_reference_bit_exact():
+    """Every free-root base leaf equals the direct MjData projection, f32."""
+    face = _face(free_root=True)
+    expected = _free_root_reference(face)
+    refresh_articulation_obs(face)
+    assert face.obs is not None
+    snapshot = face.obs.snapshot()
+    for leaf, reference in expected.items():
+        value = snapshot.get(f"articulation/{_ARM}/{leaf}")
+        assert value is not None, leaf
+        assert value.dtype == torch.float32
+        assert torch.equal(value, reference), leaf
+
+
+def test_free_root_query_matches_direct_mjdata_reference():
+    """Query root pose/state equal the direct MjData formula, f64 exact."""
+    face = _face(free_root=True)
+    art = face.articulations[_ARM]
+    assert art.free_qpos_adr is not None and art.free_dof_adr is not None
+    qpos_adr = int(art.free_qpos_adr)
+    dof_adr = int(art.free_dof_adr)
+    query = MjFamilyQuery(face)
+    pose = query.state.root_pose(_ARM)
+    state = query.state.root_state(_ARM)
+    for row, data in enumerate(face.mj_datas):
+        quat_w = np.asarray(data.qpos[qpos_adr + 3 : qpos_adr + 7], dtype=np.float64)
+        rotation = quat.to_rotmat(quat_w)
+        np.testing.assert_array_equal(pose.pos_w[row].numpy(), data.qpos[qpos_adr : qpos_adr + 3])
+        np.testing.assert_array_equal(pose.quat_wxyz[row].numpy(), quat_w)
+        np.testing.assert_array_equal(
+            state.lin_vel_w[row].numpy(), data.qvel[dof_adr : dof_adr + 3]
+        )
+        np.testing.assert_array_equal(
+            state.ang_vel_w[row].numpy(),
+            rotation @ data.qvel[dof_adr + 3 : dof_adr + 6],
+        )
+
+
+def test_fixed_root_query_errors_are_unchanged():
+    """A fixed root keeps its existing QueryReferenceError for pose/state."""
+    face = _face()
+    query = MjFamilyQuery(face)
+    with pytest.raises(QueryReferenceError):
+        query.state.root_pose(_ARM)
+    with pytest.raises(QueryReferenceError):
+        query.state.root_state(_ARM)
+
+
+def test_fixed_root_obs_base_leaves_keep_the_spawn_path():
+    """A fixed-root refresh still derives its base leaves from the spawn."""
+    face = _face()
+    refresh_articulation_obs(face)
+    assert face.obs is not None
+    robot = face.obs.robot(_ARM)
+    rows = face.num_envs
+    zeros = torch.zeros(rows, 3, dtype=torch.float32)
+    assert torch.equal(
+        robot.base_pos_w, torch.tensor([[0.0, 0.0, 1.0]] * rows, dtype=torch.float32)
+    )
+    assert torch.equal(
+        robot.base_quat_w, torch.tensor([[1.0, 0.0, 0.0, 0.0]] * rows, dtype=torch.float32)
+    )
+    assert torch.equal(robot.base_lin_vel_w, zeros)
+    assert torch.equal(robot.base_ang_vel_w, zeros)
+    assert torch.equal(robot.base_lin_vel_b, zeros)
+    assert torch.equal(robot.base_ang_vel_b, zeros)
+    assert torch.equal(
+        robot.gravity_b, torch.tensor([[0.0, 0.0, -1.0]] * rows, dtype=torch.float32)
+    )
+    yaw = face.obs.snapshot().get(f"articulation/{_ARM}/base_yaw")
+    assert yaw is not None
+    assert torch.equal(yaw, torch.zeros(rows, 1, dtype=torch.float32))

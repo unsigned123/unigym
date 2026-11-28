@@ -907,11 +907,12 @@ class _StateQuery(_QueryPart):
                 (),
                 "the articulation has a fixed root",
             )
-        adr = int(art.free_qpos_adr)
         ids, datas = self._frames(env)
-        positions = [np.asarray(data.qpos[adr : adr + 3], dtype=np.float64) for data in datas]
-        quats = [np.asarray(data.qpos[adr + 3 : adr + 7], dtype=np.float64) for data in datas]
-        return Pose(ids, _tensor(_stack(positions, 3)), _tensor(_stack(quats, 4)))
+        values = MjFamilyQuantity(self._env, datas=datas).read(
+            f"articulation/{articulation}/base/pose",
+            list(range(len(datas))),
+        )
+        return Pose(ids, _tensor(values[:, :3]), _tensor(values[:, 3:7]))
 
     def root_state(self, articulation: str, *, env: EnvSelection = None) -> RigidState:
         self._open()
@@ -939,28 +940,17 @@ class _StateQuery(_QueryPart):
                 f"articulation {articulation!r} declares a free root but "
                 f"the compiled free joint dof address is unresolved",
             )
-        qpos_adr = int(art.free_qpos_adr)
-        dof_adr = int(art.free_dof_adr)
         ids, datas = self._frames(env)
-        positions: list[np.ndarray] = []
-        quats: list[np.ndarray] = []
-        linear: list[np.ndarray] = []
-        angular: list[np.ndarray] = []
-        for data in datas:
-            quat = np.asarray(data.qpos[qpos_adr + 3 : qpos_adr + 7], dtype=np.float64)
-            rotation = np.asarray(quat_math.to_rotmat(quat), dtype=np.float64)
-            positions.append(np.asarray(data.qpos[qpos_adr : qpos_adr + 3], dtype=np.float64))
-            quats.append(quat)
-            linear.append(np.asarray(data.qvel[dof_adr : dof_adr + 3], dtype=np.float64))
-            angular.append(
-                rotation @ np.asarray(data.qvel[dof_adr + 3 : dof_adr + 6], dtype=np.float64)
-            )
+        primitive = MjFamilyQuantity(self._env, datas=datas)
+        selection = list(range(len(datas)))
+        pose = primitive.read(f"articulation/{articulation}/base/pose", selection)
+        twist = primitive.read(f"articulation/{articulation}/base/twist_w", selection)
         return RigidState(
             ids,
-            _tensor(_stack(positions, 3)),
-            _tensor(_stack(quats, 4)),
-            _tensor(_stack(linear, 3)),
-            _tensor(_stack(angular, 3)),
+            _tensor(pose[:, :3]),
+            _tensor(pose[:, 3:7]),
+            _tensor(twist[:, :3]),
+            _tensor(twist[:, 3:6]),
         )
 
     def object_state(self, ref: ObjectRef, *, env: EnvSelection = None) -> RigidState:
