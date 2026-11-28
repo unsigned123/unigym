@@ -42,7 +42,7 @@ _XML = """
 """
 
 
-class _FakePropBackend:
+class _FreePropBackend:
     """The minimal free-prop declaration face the primitive reads."""
 
     def __init__(self, addresses: dict[str, tuple[int, int, int]]) -> None:
@@ -64,7 +64,7 @@ def _env(num_envs: int = 1):
     prop_joint = model.joint("Prop_crate_free")
     prop_qpos = int(model.jnt_qposadr[prop_joint.id])
     prop_dof = int(model.jnt_dofadr[prop_joint.id])
-    prop_backend = _FakePropBackend(
+    prop_backend = _FreePropBackend(
         {"crate": (int(model.body("Prop_crate").id), prop_qpos, prop_dof)}
     )
     jadr = np.asarray(
@@ -431,7 +431,7 @@ def test_object_addresses_outside_the_model_are_unknown(slot):
     model = env.mj_model
     base = list(env.prop_backend.free_addresses("crate"))
     base[slot] = (int(model.nbody), int(model.nq), int(model.nv))[slot]
-    env.prop_backend = _FakePropBackend({"crate": tuple(base)})
+    env.prop_backend = _FreePropBackend({"crate": tuple(base)})
     with pytest.raises(UnknownQuantityError, match="outside"):
         MjFamilyQuantity(env).read("object/crate/pose")
 

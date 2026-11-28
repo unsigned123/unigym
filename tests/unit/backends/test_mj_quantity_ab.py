@@ -94,7 +94,7 @@ _PROP_BODY = """
 """
 
 
-class _FakePropBackend:
+class _FreePropBackend:
     """Only the free-prop declaration face the primitive reads."""
 
     def __init__(self, addresses: dict[str, tuple[int, int, int]]) -> None:
@@ -169,7 +169,7 @@ class _EnvFace:
     articulations: dict[str, ArticulationRuntime]
     controls: dict[str, ControlRuntime]
     obs: ObservationRegistry | None = None
-    prop_backend: _FakePropBackend | _ManagerPropBackend | None = None
+    prop_backend: _FreePropBackend | _ManagerPropBackend | None = None
     contact_manager: None = None
     camera_manager: None = None
     _spawn_xy: tuple[float, float] = (0.0, 0.0)
@@ -220,13 +220,13 @@ def _face(
         art.free_qpos_adr = free_qpos
         art.free_dof_adr = free_dof
 
-    prop_backend: _FakePropBackend | _ManagerPropBackend | None = None
+    prop_backend: _FreePropBackend | _ManagerPropBackend | None = None
     prop_qpos = prop_dof = None
     if prop is not None:
         prop_joint = model.joint(f"Prop_{prop}_free")
         prop_qpos = int(model.jnt_qposadr[prop_joint.id])
         prop_dof = int(model.jnt_dofadr[prop_joint.id])
-        prop_backend = _FakePropBackend(
+        prop_backend = _FreePropBackend(
             {prop: (int(model.body(f"Prop_{prop}").id), prop_qpos, prop_dof)}
         )
 
@@ -674,7 +674,7 @@ def test_object_state_matches_direct_mjdata_element_exact():
 def test_obs_free_prop_pose_matches_old_manager_values_bit_exact():
     """Free-prop ``pos``/``quat`` equal the old ``xpos``/``xquat`` f32 values."""
     face = _face(prop="crate")
-    assert isinstance(face.prop_backend, _FakePropBackend)
+    assert isinstance(face.prop_backend, _FreePropBackend)
     body_id = int(face.mj_model.body("Prop_crate").id)
     expected_pos = torch.stack(
         [torch.as_tensor(data.xpos[body_id], dtype=torch.float32) for data in face.mj_datas]
