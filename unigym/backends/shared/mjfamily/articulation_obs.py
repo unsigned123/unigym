@@ -63,15 +63,6 @@ class MjSiteHandle:
             raise ValueError(f"site handle {self.name!r} has unknown kind {self.kind!r}")
 
 
-def _native_site_pose(d, native_id: int) -> tuple[np.ndarray, np.ndarray]:
-    """Read one native MJ site pose as world ``(pos, quat_wxyz)``."""
-    from .cameras.helpers import rotmat_to_quat
-
-    pos = np.asarray(d.site_xpos[native_id], dtype=np.float64)
-    rot = np.asarray(d.site_xmat[native_id], dtype=np.float64).reshape(3, 3)
-    return pos, rotmat_to_quat(rot)
-
-
 def _body_site_pose(
     d, body_id_value: int, local_pos: Sequence[float], local_quat: Sequence[float]
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -83,15 +74,6 @@ def _body_site_pose(
     pos = body_pos + quat.to_rotmat(body_quat) @ offset
     quat_w = quat.normalize(quat.mul(body_quat, local))
     return np.asarray(pos, dtype=np.float64), np.asarray(quat_w, dtype=np.float64)
-
-
-def _site_pose(env, handle: MjSiteHandle, e: int) -> tuple[np.ndarray, np.ndarray]:
-    d = env._datas[e]
-    if handle.kind == "native":
-        assert handle.native_id is not None
-        return _native_site_pose(d, handle.native_id)
-    assert handle.body_id is not None
-    return _body_site_pose(d, handle.body_id, handle.local_pos, handle.local_quat)
 
 
 def _require_native_match(backend: str, entry: SiteEntry, row, expected_body: str) -> None:
@@ -255,11 +237,34 @@ def refresh_obs_sources(env) -> None:
                     registry.set_object(
                         name, f"joints/{joint_name}", torch.as_tensor(value, dtype=torch.float32)
                     )
-    for handle in getattr(env, "_obs_sites", ()):
-        poses = [_site_pose(env, handle, e) for e in range(env.num_envs)]
-        pos = torch.stack([torch.as_tensor(p, dtype=torch.float32) for p, _ in poses], dim=0)
-        quat_w = torch.stack([torch.as_tensor(q, dtype=torch.float32) for _, q in poses], dim=0)
-        registry.set_site(handle.name, pos, quat_w)
+    sites = getattr(env, "_obs_sites", ())
+    if sites:
+        quantity = MjFamilyQuantity(env)
+        for handle in sites:
+            if handle.kind == "native":
+                assert handle.native_id is not None
+                native_name = env.mj_model.site(handle.native_id).name
+                if native_name:
+                    values = quantity.read(f"site/{native_name}/pose")
+                else:
+                    values = quantity.read_site(handle.native_id)
+                pos = torch.as_tensor(values[:, :3], dtype=torch.float32)
+                quat_w = torch.as_tensor(values[:, 3:7], dtype=torch.float32)
+            else:
+                assert handle.body_id is not None
+                poses = [
+                    _body_site_pose(
+                        env._datas[e], handle.body_id, handle.local_pos, handle.local_quat
+                    )
+                    for e in range(env.num_envs)
+                ]
+                pos = torch.stack(
+                    [torch.as_tensor(p, dtype=torch.float32) for p, _ in poses], dim=0
+                )
+                quat_w = torch.stack(
+                    [torch.as_tensor(q, dtype=torch.float32) for _, q in poses], dim=0
+                )
+            registry.set_site(handle.name, pos, quat_w)
 
 
 def read_articulation_state(env, art, e: int = 0) -> dict:

@@ -820,11 +820,17 @@ class _StateQuery(_QueryPart):
         env: EnvSelection = None,
     ) -> Pose:
         self._open()
+        # Keep the IR guards; the primitive resolves by the compiled site name.
         site_id = self._site_id(self._site_row(name, articulation))
+        native_name = self._env.mj_model.site(site_id).name
         ids, datas = self._frames(env)
-        positions = [np.asarray(data.site_xpos[site_id], dtype=np.float64) for data in datas]
-        quats = [_site_quat(data, site_id) for data in datas]
-        return Pose(ids, _tensor(_stack(positions, 3)), _tensor(_stack(quats, 4)))
+        primitive = MjFamilyQuantity(self._env, datas=datas)
+        selection = list(range(len(datas)))
+        if native_name:
+            values = primitive.read(f"site/{native_name}/pose", selection)
+        else:
+            values = primitive.read_site(site_id, selection)
+        return Pose(ids, _tensor(values[:, :3]), _tensor(values[:, 3:7]))
 
     def com_pose(
         self,
@@ -2139,11 +2145,3 @@ class _ScratchWorld:
             name,
             (*sorted(self._env.articulations), *free_props),
         )
-
-
-def _site_quat(data: mujoco.MjData, site_id: int) -> np.ndarray:
-    """Return a site's world wxyz quaternion from ``site_xmat``."""
-    value = np.zeros(4, dtype=np.float64)
-    matrix = np.ascontiguousarray(data.site_xmat[site_id], dtype=np.float64)
-    mujoco.mju_mat2Quat(value, matrix)
-    return value

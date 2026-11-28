@@ -28,6 +28,8 @@ _XML = """
         <body name="tip" pos="0 0 .2">
           <joint name="elbow" type="hinge" axis="0 0 1"/>
           <geom size=".05"/>
+          <site name="ee" pos="0 0 .1" size=".01"/>
+          <site pos=".05 0 0" size=".01"/>
         </body>
       </body>
     </body>
@@ -71,8 +73,20 @@ def _env(num_envs: int = 1):
         )
         data.qvel[free_dof : free_dof + 3] = (0.5, -0.25, 1.5 + env_index)
         data.qvel[free_dof + 3 : free_dof + 6] = (0.1, 0.2, 0.3 + env_index)
-    env = SimpleNamespace(mj_datas=datas, num_envs=num_envs, articulations={"arm": art})
+        mujoco.mj_forward(model, data)
+    env = SimpleNamespace(
+        mj_model=model, mj_datas=datas, num_envs=num_envs, articulations={"arm": art}
+    )
     return env, datas[0]
+
+
+def _site_row(model, data) -> np.ndarray:
+    """The direct ``site_xpos``/``site_xmat`` reference row for site ``ee``."""
+    site_id = int(model.site("ee").id)
+    pos = np.asarray(data.site_xpos[site_id], dtype=np.float64)
+    quat = np.zeros(4, dtype=np.float64)
+    mujoco.mju_mat2Quat(quat, np.ascontiguousarray(data.site_xmat[site_id], dtype=np.float64))
+    return np.concatenate((pos, quat))
 
 
 def test_read_position_is_full_order_float64_and_detached():
@@ -95,7 +109,7 @@ def test_describe_reports_the_canonical_contract():
     assert spec.unit == "rad/s"
 
 
-def test_quantities_lists_joint_and_free_root_base_leaves():
+def test_quantities_lists_joint_base_and_named_site_leaves():
     env, _ = _env()
     names = set(MjFamilyQuantity(env).quantities())
     assert names == {
@@ -103,6 +117,7 @@ def test_quantities_lists_joint_and_free_root_base_leaves():
         "articulation/arm/joint_velocity",
         "articulation/arm/base/pose",
         "articulation/arm/base/twist_w",
+        "site/ee/pose",
     }
 
 
@@ -166,6 +181,62 @@ def test_base_read_selects_env_rows_and_keeps_order():
     assert empty_pose.shape == (0, 7)
     empty = primitive.read("articulation/arm/base/twist_w", env_ids=[])
     assert empty.shape == (0, 6)
+
+
+def test_describe_reports_the_native_site_contract():
+    env, _ = _env()
+    spec = MjFamilyQuantity(env).describe("site/ee/pose")
+    assert spec.qid == "site/ee/pose"
+    assert spec.shape == (7,)
+    assert spec.order == ("x", "y", "z", "qw", "qx", "qy", "qz")
+    assert spec.frame == "world"
+    assert spec.unit is None
+
+
+def test_read_site_pose_is_world_wxyz_float64_and_detached():
+    env, data = _env()
+    expected = _site_row(env.mj_model, data)
+    out = MjFamilyQuantity(env).read("site/ee/pose")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 7)
+    np.testing.assert_array_equal(out[0], expected)
+    out[0, 0] = 99.0
+    assert data.site_xpos[int(env.mj_model.site("ee").id)][0] != 99.0
+
+
+def test_site_read_selects_env_rows_and_keeps_empty_selection():
+    env, _ = _env(num_envs=3)
+    primitive = MjFamilyQuantity(env)
+    out = primitive.read("site/ee/pose", env_ids=[2, 0])
+    expected = np.stack(
+        [_site_row(env.mj_model, env.mj_datas[index]) for index in (2, 0)],
+        axis=0,
+    )
+    assert out.shape == (2, 7)
+    np.testing.assert_array_equal(out, expected)
+    empty = primitive.read("site/ee/pose", env_ids=[])
+    assert empty.shape == (0, 7)
+
+
+def test_read_site_by_id_serves_an_unnamed_site():
+    env, data = _env()
+    model = env.mj_model
+    unnamed = next(index for index in range(model.nsite) if not model.site(index).name)
+    quat = np.zeros(4, dtype=np.float64)
+    mujoco.mju_mat2Quat(quat, np.ascontiguousarray(data.site_xmat[unnamed], dtype=np.float64))
+    expected = np.concatenate((np.asarray(data.site_xpos[unnamed], dtype=np.float64), quat))
+    out = MjFamilyQuantity(env).read_site(unnamed)
+    np.testing.assert_array_equal(out[0], expected)
+    with pytest.raises(UnknownQuantityError, match="outside"):
+        MjFamilyQuantity(env).read_site(model.nsite)
+
+
+def test_unknown_site_names_the_available_sites():
+    env, _ = _env()
+    with pytest.raises(UnknownQuantityError, match="available"):
+        MjFamilyQuantity(env).read("site/missing/pose")
+    with pytest.raises(UnknownQuantityError, match="ee"):
+        MjFamilyQuantity(env).describe("site/missing/pose")
 
 
 def test_half_resolved_free_root_pose_ok_and_twist_unsupported():

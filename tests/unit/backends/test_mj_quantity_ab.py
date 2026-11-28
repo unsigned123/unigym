@@ -16,7 +16,12 @@ import pytest
 import torch
 
 from unigym.backends.obs_schema import build_schema
-from unigym.backends.shared.mjfamily.articulation_obs import refresh_articulation_obs
+from unigym.backends.shared.mjfamily.articulation_obs import (
+    MjSiteHandle,
+    refresh_articulation_obs,
+    refresh_obs_sources,
+)
+from unigym.backends.shared.mjfamily.cameras.helpers import rotmat_to_quat
 from unigym.backends.shared.mjfamily.model.model_set import build_model_set
 from unigym.backends.shared.mjfamily.model.provider import MujocoModelProvider
 from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
@@ -46,6 +51,8 @@ _XML = """
           <body name="wrist_link" pos="0 0 .2">
             <joint name="wrist" type="hinge" axis="0 0 1"/>
             <geom size=".05"/>
+            <site name="ee" pos="0 0 .1" size=".01"/>
+          <site pos=".05 .02 .3" size=".01"/>
           </body>
         </body>
       </body>
@@ -92,12 +99,14 @@ class _EnvFace:
     obs: ObservationRegistry | None = None
     prop_backend: None = None
     contact_manager: None = None
+    camera_manager: None = None
     _spawn_xy: tuple[float, float] = (0.0, 0.0)
     _spawn_height: float = 1.0
     _spawn_yaw: float = 0.0
+    _obs_sites: tuple[MjSiteHandle, ...] = ()
 
 
-def _face(num_envs: int = 2, *, free_root: bool = False) -> _EnvFace:
+def _face(num_envs: int = 2, *, free_root: bool = False, sites: tuple[str, ...] = ()) -> _EnvFace:
     """Build a real compiled model, per-env data and the policy/full tables."""
     model = mujoco.MjModel.from_xml_string(_FREE_XML if free_root else _XML)
     joint_ids = {name: model.joint(name).id for name in _FULL}
@@ -142,6 +151,7 @@ def _face(num_envs: int = 2, *, free_root: bool = False) -> _EnvFace:
             data.qvel[free_dof + 3 : free_dof + 6] = (0.1, 0.2 + env_index, -0.3)
         data.qpos[jadr] = np.asarray(_Q0) + float(env_index)
         data.qvel[jdr] = np.asarray([1.0, 2.0, 3.0]) + float(env_index)
+        mujoco.mj_forward(model, data)
 
     control = ControlRuntime(
         name=_ARM,
@@ -163,14 +173,14 @@ def _face(num_envs: int = 2, *, free_root: bool = False) -> _EnvFace:
         controls={_ARM: control},
         obs=None,
     )
-    config = ObservationConfig(robot=(_ARM,))
+    config = ObservationConfig(robot=(_ARM,), site=sites)
     schema = build_schema(
         config,
         env=face,
         camera_manager=None,
         contact_manager=None,
         prop_manager=None,
-        sites=(),
+        sites=sites,
     )
     face.obs = ObservationRegistry(config, schema, num_envs=num_envs, device="cpu")
     return face
@@ -384,6 +394,124 @@ def test_fixed_root_query_errors_are_unchanged():
         query.state.root_pose(_ARM)
     with pytest.raises(QueryReferenceError):
         query.state.root_state(_ARM)
+
+
+def _native_site_reference(data: mujoco.MjData, site_id: int) -> tuple[np.ndarray, np.ndarray]:
+    """Direct ``site_xpos``/``site_xmat`` world pose reference."""
+    pos = np.asarray(data.site_xpos[site_id], dtype=np.float64)
+    quat = np.zeros(4, dtype=np.float64)
+    mujoco.mju_mat2Quat(quat, np.ascontiguousarray(data.site_xmat[site_id], dtype=np.float64))
+    return pos, quat
+
+
+def _obs_native_site_reference(data: mujoco.MjData, site_id: int) -> tuple[np.ndarray, np.ndarray]:
+    """The pre-T3 observation reference: ``rotmat_to_quat`` on ``site_xmat``."""
+    pos = np.asarray(data.site_xpos[site_id], dtype=np.float64)
+    rot = np.asarray(data.site_xmat[site_id], dtype=np.float64).reshape(3, 3)
+    return pos, rotmat_to_quat(rot)
+
+
+def _unnamed_site(face: _EnvFace) -> tuple[int, str]:
+    """Return the compiled id and IR synthetic name of the unnamed site."""
+    site_id = next(
+        index for index in range(face.mj_model.nsite) if not face.mj_model.site(index).name
+    )
+    ir = face.model_set.merged or next(iter(face.model_set.articulations.values()))
+    name = next(site.name for site in ir.sites if site.site_id == site_id)
+    return site_id, name
+
+
+def test_query_site_pose_matches_direct_mjdata_reference_element_exact():
+    """A live site pose equals the direct ``site_xpos``/``site_xmat`` read."""
+    face = _face(sites=("ee",))
+    site_id = int(face.mj_model.site("ee").id)
+    pose = MjFamilyQuery(face).state.site_pose("ee")
+
+    assert pose.pos_w.dtype == torch.float64
+    for row, data in enumerate(face.mj_datas):
+        pos, quat_w = _native_site_reference(data, site_id)
+        np.testing.assert_array_equal(pose.pos_w[row].numpy(), pos)
+        np.testing.assert_array_equal(pose.quat_wxyz[row].numpy(), quat_w)
+
+
+def test_obs_native_site_leaves_match_mjdata_reference_bit_exact():
+    """Native ``site`` leaves are the direct site pose, published f32."""
+    face = _face(sites=("ee",))
+    site_id = int(face.mj_model.site("ee").id)
+    face._obs_sites = (MjSiteHandle(name="ee", kind="native", native_id=site_id),)
+    refresh_obs_sources(face)
+    assert face.obs is not None
+    snapshot = face.obs.snapshot()
+    pos = np.stack([_obs_native_site_reference(data, site_id)[0] for data in face.mj_datas], axis=0)
+    quat_w = np.stack(
+        [_obs_native_site_reference(data, site_id)[1] for data in face.mj_datas], axis=0
+    )
+
+    assert torch.equal(snapshot["site/ee/pos"], torch.as_tensor(pos, dtype=torch.float32))
+    assert torch.equal(snapshot["site/ee/quat"], torch.as_tensor(quat_w, dtype=torch.float32))
+
+
+def test_query_unnamed_native_site_keeps_working():
+    """The IR synthetic site name still reads the native site by id."""
+    face = _face()
+    site_id, name = _unnamed_site(face)
+    pose = MjFamilyQuery(face).state.site_pose(name)
+    for row, data in enumerate(face.mj_datas):
+        pos, quat_w = _native_site_reference(data, site_id)
+        np.testing.assert_array_equal(pose.pos_w[row].numpy(), pos)
+        np.testing.assert_array_equal(pose.quat_wxyz[row].numpy(), quat_w)
+
+
+def test_obs_unnamed_native_site_handle_keeps_working():
+    """The observation native-handle path serves the unnamed site by id."""
+    probe = _face()
+    site_id, name = _unnamed_site(probe)
+    face = _face(num_envs=1, sites=(name,))
+    face._obs_sites = (MjSiteHandle(name=name, kind="native", native_id=site_id),)
+    refresh_obs_sources(face)
+    assert face.obs is not None
+    snapshot = face.obs.snapshot()
+    pos, quat_w = _obs_native_site_reference(face.mj_datas[0], site_id)
+    assert torch.equal(
+        snapshot[f"site/{name}/pos"], torch.as_tensor(pos[None], dtype=torch.float32)
+    )
+    assert torch.equal(
+        snapshot[f"site/{name}/quat"], torch.as_tensor(quat_w[None], dtype=torch.float32)
+    )
+
+
+def test_obs_body_site_handle_matches_body_composition_bit_exact():
+    """A body-composed handle still composes the live body pose, published f32."""
+    face = _face(sites=("ee",))
+    body_id = int(face.mj_model.body("wrist_link").id)
+    local_pos = (0.1, -0.05, 0.2)
+    local_quat = (0.9, 0.0, 0.3, 0.1)
+    face._obs_sites = (
+        MjSiteHandle(
+            name="ee",
+            kind="body",
+            body_id=body_id,
+            local_pos=local_pos,
+            local_quat=local_quat,
+        ),
+    )
+    refresh_obs_sources(face)
+    assert face.obs is not None
+    snapshot = face.obs.snapshot()
+    positions: list[np.ndarray] = []
+    quats: list[np.ndarray] = []
+    for data in face.mj_datas:
+        body_pos = np.asarray(data.xpos[body_id], dtype=np.float64)
+        body_quat = np.asarray(data.xquat[body_id], dtype=np.float64)
+        offset = np.asarray(local_pos, dtype=np.float64)
+        local = np.asarray(local_quat, dtype=np.float64)
+        positions.append(body_pos + quat.to_rotmat(body_quat) @ offset)
+        quats.append(quat.normalize(quat.mul(body_quat, local)))
+    pos = np.stack(positions, axis=0)
+    quat_w = np.stack(quats, axis=0)
+
+    assert torch.equal(snapshot["site/ee/pos"], torch.as_tensor(pos, dtype=torch.float32))
+    assert torch.equal(snapshot["site/ee/quat"], torch.as_tensor(quat_w, dtype=torch.float32))
 
 
 def test_fixed_root_obs_base_leaves_keep_the_spawn_path():
