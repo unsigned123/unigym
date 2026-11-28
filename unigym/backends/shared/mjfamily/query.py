@@ -26,6 +26,7 @@ import torch
 # mjwarp reuses the MuJoCo contact backend, so the pure contact-frame
 # convention helper keeps one home there rather than being copied here.
 from unigym.backends.mujoco.contacts import contact_frame_to_world
+from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
 from unigym.contacts.base import ContactGroupSpec
 from unigym.contacts.inventory import resolve_refs
 from unigym.core import quat as quat_math
@@ -1045,6 +1046,10 @@ class _StateQuery(_QueryPart):
         velocity: bool,
     ) -> torch.Tensor:
         op = "state.joint_velocity" if velocity else "state.joint_position"
+        if self._data is not None:
+            raise NotImplementedError(
+                f"{op} is not available on a scratch world; read it from the live query"
+            )
         art = self._articulation(articulation)
         names = tuple(art.joint_names if joint_names is None else joint_names)
         if not names:
@@ -1063,16 +1068,14 @@ class _StateQuery(_QueryPart):
                 "a compiled address table",
                 "None",
             )
-        rows = np.asarray(addresses, dtype=np.int64).reshape(-1)[[index[name] for name in names]]
-        ids, datas = self._frames(env)
-        values = [
-            np.asarray(
-                data.qvel[rows] if velocity else data.qpos[rows],
-                dtype=np.float64,
-            )
-            for data in datas
-        ]
-        return _tensor(_stack(values, len(names)))
+        columns = [index[name] for name in names]
+        ids, _ = self._frames(env)
+        leaf = "joint_velocity" if velocity else "joint_position"
+        full = MjFamilyQuantity(self._env).read(
+            f"articulation/{articulation}/{leaf}",
+            [int(env_id) for env_id in ids.tolist()],
+        )
+        return _tensor(full[:, columns])
 
     def _require_1dof(self, name: str, articulation: str, op: str) -> None:
         row = self._joint_row(name, articulation)

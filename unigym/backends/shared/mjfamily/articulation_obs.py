@@ -20,6 +20,7 @@ from unigym.core import quat
 from unigym.scenes.articulation import resolve_spawn_quat
 
 from .model.ir_access import body_id, site_id
+from .quantity import MjFamilyQuantity
 
 if TYPE_CHECKING:
     from unigym.sites import SiteEntry
@@ -307,34 +308,45 @@ def _stack(values, dtype=torch.float32) -> torch.Tensor:
     return torch.stack([torch.as_tensor(v, dtype=dtype) for v in values], dim=0)
 
 
+def _address_columns(full: np.ndarray | None, subset: np.ndarray | None) -> list[int]:
+    """Map subset address values onto their columns in the full-order table."""
+    if full is None or subset is None:
+        raise ValueError("compiled articulation address tables are required")
+    index = {int(address): column for column, address in enumerate(full)}
+    return [index[int(address)] for address in subset]
+
+
 def refresh_articulation_obs(env) -> None:
     """Publish every declared observation robot under ``articulation/<name>``."""
     registry = env.obs
     f32 = torch.float32
+    quantity = MjFamilyQuantity(env)
     for name in registry.config.robot:
         art = env.articulations[name]
         states = [read_articulation_state(env, art, e) for e in range(env.num_envs)]
+        positions = quantity.read(f"articulation/{name}/joint_position")
+        velocities = quantity.read(f"articulation/{name}/joint_velocity")
+        pos_columns = _address_columns(art.jadr_art, art.jadr_pol)
+        vel_columns = _address_columns(art.jdr_art, art.jdr_pol)
         registry.set_robot(
             name,
             "joint_pos",
-            _stack([s["q_pol"] for s in states], dtype=f32),
+            torch.as_tensor(positions[:, pos_columns], dtype=f32),
         )
         registry.set_robot(
             name,
             "joint_pos_rel",
-            _stack(
-                [env._datas[e].qpos[art.jadr_art] - art.q0_mj for e in range(env.num_envs)],
-                dtype=f32,
-            ),
+            torch.as_tensor(positions - art.q0_mj, dtype=f32),
         )
-        registry.set_robot(name, "joint_vel", _stack([s["v_pol"] for s in states], dtype=f32))
+        registry.set_robot(
+            name,
+            "joint_vel",
+            torch.as_tensor(velocities[:, vel_columns], dtype=f32),
+        )
         registry.set_robot(
             name,
             "joint_vel_full",
-            _stack(
-                [env._datas[e].qvel[art.jdr_art] for e in range(env.num_envs)],
-                dtype=f32,
-            ),
+            torch.as_tensor(velocities, dtype=f32),
         )
         registry.set_robot(
             name,
