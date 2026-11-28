@@ -223,14 +223,26 @@ def refresh_obs_sources(env) -> None:
                     name, lambda name=name: env.contact_manager.read_detail(name)
                 )
     if env.prop_backend is not None:
-        poses = env.prop_backend.get_world_poses(env)
-        for name in registry.config.object:
-            if name in poses:
+        free = {str(name) for name in env.prop_backend.free_prop_names()}
+        declared = tuple(registry.config.object)
+        # Only articulated props need the manager face; a free rigid prop is a
+        # compiled free joint and reads through the primitive.
+        needs_manager = any(name not in free for name in declared)
+        poses = env.prop_backend.get_world_poses(env) if needs_manager else {}
+        quantity = MjFamilyQuantity(env) if free else None
+        for name in declared:
+            if name in free and quantity is not None:
+                values = quantity.read(f"object/{name}/pose")
+                pos = values[:, :3]
+                quat_w = values[:, 3:7]
+            elif name in poses:
                 pos, quat_w = poses[name]
-                registry.set_object(name, "pos", torch.as_tensor(pos, dtype=torch.float32))
-                registry.set_object(name, "quat", torch.as_tensor(quat_w, dtype=torch.float32))
-        joints = env.prop_backend.get_joint_states(env)
-        for name in registry.config.object:
+            else:
+                continue
+            registry.set_object(name, "pos", torch.as_tensor(pos, dtype=torch.float32))
+            registry.set_object(name, "quat", torch.as_tensor(quat_w, dtype=torch.float32))
+        joints = env.prop_backend.get_joint_states(env) if needs_manager else {}
+        for name in declared:
             for joint_name, value in (joints.get(name) or {}).items():
                 key = f"object/{name}/joints/{joint_name}"
                 if key in schema:
@@ -380,13 +392,12 @@ def refresh_articulation_obs(env) -> None:
             "joint_vel_full",
             torch.as_tensor(velocities, dtype=f32),
         )
+        torque = quantity.read(f"articulation/{name}/joint_torque")
+        torque_columns = _address_columns(art.jdr_art, art.jdr_pol)
         registry.set_robot(
             name,
             "applied_torque",
-            _stack(
-                [env._datas[e].qfrc_actuator[art.jdr_pol] for e in range(env.num_envs)],
-                dtype=f32,
-            ),
+            torch.as_tensor(torque[:, torque_columns], dtype=f32),
         )
         if art.free_qpos_adr is not None and art.free_dof_adr is not None:
             pose = quantity.read(f"articulation/{name}/base/pose")

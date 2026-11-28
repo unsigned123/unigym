@@ -33,9 +33,26 @@ _XML = """
         </body>
       </body>
     </body>
+    <body name="Prop_crate" pos="0.5 -0.2 1.3">
+      <freejoint name="Prop_crate_free"/>
+      <geom size=".05"/>
+    </body>
   </worldbody>
 </mujoco>
 """
+
+
+class _FakePropBackend:
+    """The minimal free-prop declaration face the primitive reads."""
+
+    def __init__(self, addresses: dict[str, tuple[int, int, int]]) -> None:
+        self._addresses = dict(addresses)
+
+    def free_prop_names(self) -> list[str]:
+        return list(self._addresses)
+
+    def free_addresses(self, name: str) -> tuple[int, int, int]:
+        return self._addresses[name]
 
 
 def _env(num_envs: int = 1):
@@ -44,6 +61,12 @@ def _env(num_envs: int = 1):
     root = model.joint("root")
     free_qpos = int(model.jnt_qposadr[root.id])
     free_dof = int(model.jnt_dofadr[root.id])
+    prop_joint = model.joint("Prop_crate_free")
+    prop_qpos = int(model.jnt_qposadr[prop_joint.id])
+    prop_dof = int(model.jnt_dofadr[prop_joint.id])
+    prop_backend = _FakePropBackend(
+        {"crate": (int(model.body("Prop_crate").id), prop_qpos, prop_dof)}
+    )
     jadr = np.asarray(
         [model.jnt_qposadr[model.joint(name).id] for name in ("shoulder", "elbow")],
         dtype=np.int64,
@@ -73,9 +96,23 @@ def _env(num_envs: int = 1):
         )
         data.qvel[free_dof : free_dof + 3] = (0.5, -0.25, 1.5 + env_index)
         data.qvel[free_dof + 3 : free_dof + 6] = (0.1, 0.2, 0.3 + env_index)
+        prop_yaw = -0.3 + 0.2 * env_index
+        data.qpos[prop_qpos : prop_qpos + 3] = (0.5, -0.2 + env_index, 1.3)
+        data.qpos[prop_qpos + 3 : prop_qpos + 7] = (
+            float(np.cos(prop_yaw / 2.0)),
+            0.0,
+            0.0,
+            float(np.sin(prop_yaw / 2.0)),
+        )
+        data.qvel[prop_dof : prop_dof + 3] = (0.3, -0.4, 0.5 + env_index)
+        data.qvel[prop_dof + 3 : prop_dof + 6] = (0.1, 0.2 + env_index, -0.3)
         mujoco.mj_forward(model, data)
     env = SimpleNamespace(
-        mj_model=model, mj_datas=datas, num_envs=num_envs, articulations={"arm": art}
+        mj_model=model,
+        mj_datas=datas,
+        num_envs=num_envs,
+        articulations={"arm": art},
+        prop_backend=prop_backend,
     )
     return env, datas[0]
 
@@ -109,14 +146,17 @@ def test_describe_reports_the_canonical_contract():
     assert spec.unit == "rad/s"
 
 
-def test_quantities_lists_joint_base_and_named_site_leaves():
+def test_quantities_lists_joint_torque_base_object_and_named_site_leaves():
     env, _ = _env()
     names = set(MjFamilyQuantity(env).quantities())
     assert names == {
         "articulation/arm/joint_position",
         "articulation/arm/joint_velocity",
+        "articulation/arm/joint_torque",
         "articulation/arm/base/pose",
         "articulation/arm/base/twist_w",
+        "object/crate/pose",
+        "object/crate/twist_w",
         "site/ee/pose",
     }
 
@@ -301,3 +341,140 @@ def test_unknown_quantity_articulation_and_env_fail_loud():
         primitive.read("articulation/leg/joint_position")
     with pytest.raises(UnknownQuantityError, match="outside"):
         primitive.read("articulation/arm/joint_position", env_ids=[1])
+
+
+def test_describe_reports_object_pose_and_twist_contracts():
+    """An object pose/twist is world wxyz/velocity, unitless, read at a free joint."""
+    env, _ = _env()
+    primitive = MjFamilyQuantity(env)
+    pose = primitive.describe("object/crate/pose")
+    assert pose.qid == "object/crate/pose"
+    assert pose.shape == (7,)
+    assert pose.order == ("x", "y", "z", "qw", "qx", "qy", "qz")
+    assert pose.frame == "world"
+    assert pose.unit is None
+    twist = primitive.describe("object/crate/twist_w")
+    assert twist.qid == "object/crate/twist_w"
+    assert twist.shape == (6,)
+    assert twist.order == ("vx", "vy", "vz", "wx", "wy", "wz")
+    assert twist.frame == "world"
+    assert twist.unit is None
+
+
+def test_read_object_pose_is_world_wxyz_float64_and_detached():
+    """The free-prop pose is the compiled free-joint ``qpos`` row, detached."""
+    env, data = _env()
+    _, qpos_adr, _ = env.prop_backend.free_addresses("crate")
+    out = MjFamilyQuantity(env).read("object/crate/pose")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 7)
+    np.testing.assert_array_equal(out[0], data.qpos[qpos_adr : qpos_adr + 7])
+    out[0, 0] = 99.0
+    assert data.qpos[qpos_adr] != 99.0
+
+
+def test_read_object_twist_world_linear_and_rotated_angular():
+    """The free-prop twist rotates the body-frame angular ``qvel`` into world."""
+    env, data = _env()
+    _, qpos_adr, dof_adr = env.prop_backend.free_addresses("crate")
+    quat_w = np.asarray(data.qpos[qpos_adr + 3 : qpos_adr + 7], dtype=np.float64)
+    ang_vel_b = np.asarray(data.qvel[dof_adr + 3 : dof_adr + 6], dtype=np.float64)
+    expected_ang_w = quat.to_rotmat(quat_w) @ ang_vel_b
+    out = MjFamilyQuantity(env).read("object/crate/twist_w")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 6)
+    np.testing.assert_array_equal(out[0, :3], data.qvel[dof_adr : dof_adr + 3])
+    np.testing.assert_array_equal(out[0, 3:], expected_ang_w)
+
+
+def test_object_read_selects_env_rows_and_keeps_empty_selection():
+    """Free-prop reads preserve the caller row order and the empty selection."""
+    env, _ = _env(num_envs=3)
+    _, qpos_adr, _ = env.prop_backend.free_addresses("crate")
+    primitive = MjFamilyQuantity(env)
+    out = primitive.read("object/crate/pose", env_ids=[2, 0])
+    expected = np.stack(
+        [np.asarray(env.mj_datas[index].qpos[qpos_adr : qpos_adr + 7]) for index in (2, 0)],
+        axis=0,
+    )
+    np.testing.assert_array_equal(out, expected)
+    assert primitive.read("object/crate/pose", env_ids=[]).shape == (0, 7)
+    assert primitive.read("object/crate/twist_w", env_ids=[]).shape == (0, 6)
+
+
+@pytest.mark.parametrize("name", ["missing", "articulated_laptop", "static_crate"])
+def test_unknown_object_names_the_available_free_props(name):
+    """Unknown, articulated and static prop names never enter the primitive."""
+    env, _ = _env()
+    with pytest.raises(UnknownQuantityError, match="available free props"):
+        MjFamilyQuantity(env).read(f"object/{name}/pose")
+    with pytest.raises(UnknownQuantityError, match="crate"):
+        MjFamilyQuantity(env).describe(f"object/{name}/twist_w")
+
+
+def test_missing_prop_backend_does_not_advertise_or_read_objects():
+    """Without a prop backend, object quantities are neither listed nor readable."""
+    env, _ = _env()
+    env.prop_backend = None
+    primitive = MjFamilyQuantity(env)
+    assert not any(qid.startswith("object/") for qid in primitive.quantities())
+    with pytest.raises(UnknownQuantityError, match="no prop backend"):
+        primitive.read("object/crate/pose")
+    with pytest.raises(UnknownQuantityError, match="no prop backend"):
+        primitive.describe("object/crate/pose")
+
+
+@pytest.mark.parametrize("slot", [0, 1, 2])
+def test_object_addresses_outside_the_model_are_unknown(slot):
+    """A body/qpos/dof address outside the compiled model is fail-fast."""
+    env, _ = _env()
+    model = env.mj_model
+    base = list(env.prop_backend.free_addresses("crate"))
+    base[slot] = (int(model.nbody), int(model.nq), int(model.nv))[slot]
+    env.prop_backend = _FakePropBackend({"crate": tuple(base)})
+    with pytest.raises(UnknownQuantityError, match="outside"):
+        MjFamilyQuantity(env).read("object/crate/pose")
+
+
+def test_describe_reports_the_joint_torque_contract():
+    """Applied torque is joint-framed, full asset order, in N·m."""
+    env, _ = _env()
+    spec = MjFamilyQuantity(env).describe("articulation/arm/joint_torque")
+    assert spec.qid == "articulation/arm/joint_torque"
+    assert spec.shape == (2,)
+    assert spec.order == ("shoulder", "elbow")
+    assert spec.frame == "joint"
+    assert spec.unit == "N·m"
+
+
+def test_read_joint_torque_is_full_order_float64_and_detached():
+    """Torque reads ``qfrc_actuator`` at the full/asset address table."""
+    env, data = _env()
+    art = env.articulations["arm"]
+    data.qfrc_actuator[art.jdr_art] = (10.0, 20.0)
+    out = MjFamilyQuantity(env).read("articulation/arm/joint_torque")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 2)
+    np.testing.assert_array_equal(out[0], (10.0, 20.0))
+    out[0, 0] = 99.0
+    assert data.qfrc_actuator[art.jdr_art[0]] == pytest.approx(10.0)
+
+
+def test_joint_torque_selects_env_rows_and_keeps_empty_selection():
+    """Torque reads keep the caller env order and the empty selection."""
+    env, _ = _env(num_envs=3)
+    art = env.articulations["arm"]
+    for index, data in enumerate(env.mj_datas):
+        data.qfrc_actuator[art.jdr_art] = (10.0 + index, 20.0 + index)
+    primitive = MjFamilyQuantity(env)
+    out = primitive.read("articulation/arm/joint_torque", env_ids=[2, 0])
+    np.testing.assert_array_equal(out, [[12.0, 22.0], [10.0, 20.0]])
+    assert primitive.read("articulation/arm/joint_torque", env_ids=[]).shape == (0, 2)
+
+
+def test_missing_torque_address_table_is_unsupported():
+    """A missing compiled dof table cannot serve applied torque."""
+    env, _ = _env()
+    env.articulations["arm"].jdr_art = None
+    with pytest.raises(UnsupportedQuantityError, match="jdr_art"):
+        MjFamilyQuantity(env).read("articulation/arm/joint_torque")

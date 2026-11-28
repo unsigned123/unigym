@@ -46,6 +46,12 @@ class _Contacts:
 
 
 class _Props:
+    def free_prop_names(self) -> list[str]:
+        return []
+
+    def free_addresses(self, name: str) -> tuple[int, int, int]:
+        raise NotImplementedError(f"manager-only prop fake has no free prop {name!r}")
+
     def get_world_poses(self, env) -> dict:
         del env
         return {"cube": (torch.zeros(1, 3), torch.tensor([[1.0, 0.0, 0.0, 0.0]]))}

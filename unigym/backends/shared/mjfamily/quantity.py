@@ -6,7 +6,9 @@ stays on ``jadr_pol`` / ``jdr_pol`` and is a tick-projection concern, not a
 primitive concern.  The free-root base pose and world twist are read at the
 compiled free-joint addresses; a fixed root cannot serve them.  Native model
 sites are read from ``site_xpos`` / ``site_xmat``; body-composed sites are not
-engine sites and stay outside this primitive.
+engine sites and stay outside this primitive.  Free rigid props own a compiled
+free joint, so their world pose/twist read at the prop backend's free addresses.
+Applied joint torque reads ``qfrc_actuator`` in full/asset order.
 """
 
 from __future__ import annotations
@@ -28,11 +30,17 @@ __all__ = ["MjFamilyQuantity"]
 _JOINT_LEAVES: dict[str, tuple[str, str, str]] = {
     "joint_position": ("jadr_art", "qpos", "rad"),
     "joint_velocity": ("jdr_art", "qvel", "rad/s"),
+    "joint_torque": ("jdr_art", "qfrc_actuator", "N·m"),
 }
 
 _BASE_LEAVES: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
     "base/pose": ((7,), ("x", "y", "z", "qw", "qx", "qy", "qz")),
     "base/twist_w": ((6,), ("vx", "vy", "vz", "wx", "wy", "wz")),
+}
+
+_OBJECT_LEAVES: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
+    "pose": ((7,), ("x", "y", "z", "qw", "qx", "qy", "qz")),
+    "twist_w": ((6,), ("vx", "vy", "vz", "wx", "wy", "wz")),
 }
 
 _SITE_POSE_LEAF = "pose"
@@ -62,6 +70,11 @@ class _MjData(Protocol):
         """Per-site world rotation matrices, row-major."""
         ...
 
+    @property
+    def qfrc_actuator(self) -> np.ndarray:
+        """Actuator forces in joint/dof order."""
+        ...
+
 
 class _MjSiteRow(Protocol):
     """One compiled model site row."""
@@ -83,6 +96,21 @@ class _MjModel(Protocol):
     @property
     def nsite(self) -> int:
         """Declared site count."""
+        ...
+
+    @property
+    def nbody(self) -> int:
+        """Declared body count."""
+        ...
+
+    @property
+    def nq(self) -> int:
+        """Generalized-position width."""
+        ...
+
+    @property
+    def nv(self) -> int:
+        """Generalized-velocity width."""
         ...
 
     # Resolve a site row by id or native name.
@@ -122,12 +150,29 @@ class _Articulation(Protocol):
         ...
 
 
+class _MjPropBackend(Protocol):
+    """The prop backend's free-prop declaration face."""
+
+    def free_prop_names(self) -> Sequence[str]:
+        """Rigid free-prop names."""
+        ...
+
+    def free_addresses(self, name: str) -> tuple[int, int, int]:
+        """One free prop's ``(body_id, qpos_adr, dof_adr)``."""
+        ...
+
+
 class _MjQuantityEnv(Protocol):
     """The live env face this primitive reads."""
 
     @property
     def mj_model(self) -> _MjModel:
         """The compiled model that owns the native site table."""
+        ...
+
+    @property
+    def prop_backend(self) -> _MjPropBackend | None:
+        """The optional prop runtime, or ``None`` when the env has no props."""
         ...
 
     @property
@@ -155,7 +200,7 @@ class MjFamilyQuantity:
         self._datas = env.mj_datas if datas is None else datas
 
     def quantities(self) -> Mapping[str, QuantitySpec]:
-        """Return joint, free-root base and native site-pose quantities."""
+        """Return joint, torque, free-root, free-prop and site-pose quantities."""
         out: dict[str, QuantitySpec] = {}
         for name, art in self._env.articulations.items():
             for leaf in _JOINT_LEAVES:
@@ -169,6 +214,12 @@ class MjFamilyQuantity:
                 out[f"articulation/{name}/base/twist_w"] = self.describe(
                     f"articulation/{name}/base/twist_w"
                 )
+        prop_backend = self._env.prop_backend
+        if prop_backend is not None:
+            for prop_name in prop_backend.free_prop_names():
+                for leaf in _OBJECT_LEAVES:
+                    qid = f"object/{prop_name}/{leaf}"
+                    out[qid] = self.describe(qid)
         model = self._env.mj_model
         for index in range(int(model.nsite)):
             site_name = model.site(index).name
@@ -188,6 +239,12 @@ class MjFamilyQuantity:
                 order=_SITE_POSE_ORDER,
                 frame="world",
             )
+        object_qid = self._object_qid(qid)
+        if object_qid is not None:
+            object_name, object_leaf = object_qid
+            self._object_addresses(qid, object_name)
+            shape, order = _OBJECT_LEAVES[object_leaf]
+            return QuantitySpec(qid=qid, shape=shape, order=order, frame="world")
         name, leaf = self._parse(qid)
         art = self._articulation(name)
         if leaf in _BASE_LEAVES:
@@ -217,6 +274,11 @@ class MjFamilyQuantity:
         if site_name is not None:
             site_id = self._site_id(qid, site_name)
             return self._read_site(site_id, self._env_ids(env_ids))
+        object_qid = self._object_qid(qid)
+        if object_qid is not None:
+            object_name, object_leaf = object_qid
+            _, qpos_adr, dof_adr = self._object_addresses(qid, object_name)
+            return self._read_object(object_leaf, qpos_adr, dof_adr, self._env_ids(env_ids))
         name, leaf = self._parse(qid)
         art = self._articulation(name)
         ids = self._env_ids(env_ids)
@@ -284,6 +346,27 @@ class MjFamilyQuantity:
         )
         return np.concatenate((linear, np.asarray(angular, dtype=np.float64)))
 
+    def _read_object(self, leaf: str, qpos_adr: int, dof_adr: int, ids: list[int]) -> np.ndarray:
+        """Read one free prop's pose or world twist for the selected env rows."""
+        width = _OBJECT_LEAVES[leaf][0][0]
+        rows = [self._object_row(self._datas[index], leaf, qpos_adr, dof_adr) for index in ids]
+        if not rows:
+            return np.empty((0, width), dtype=np.float64)
+        return np.stack(rows, axis=0)
+
+    @staticmethod
+    def _object_row(data: _MjData, leaf: str, qpos_adr: int, dof_adr: int) -> np.ndarray:
+        """Read one env's free-prop pose or world twist as a detached float64 row."""
+        if leaf == "pose":
+            return np.asarray(data.qpos[qpos_adr : qpos_adr + 7], dtype=np.float64).copy()
+        quat_w = np.asarray(data.qpos[qpos_adr + 3 : qpos_adr + 7], dtype=np.float64)
+        linear = np.asarray(data.qvel[dof_adr : dof_adr + 3], dtype=np.float64)
+        # MuJoCo free-joint angular qvel is BODY-frame; world = R @ local.
+        angular = quat.to_rotmat(quat_w) @ np.asarray(
+            data.qvel[dof_adr + 3 : dof_adr + 6], dtype=np.float64
+        )
+        return np.concatenate((linear, np.asarray(angular, dtype=np.float64)))
+
     def _read_site(self, site_id: int, ids: list[int]) -> np.ndarray:
         """Read one native site's world pose for the selected env rows."""
         rows = [self._site_row(self._datas[index], site_id) for index in ids]
@@ -319,7 +402,14 @@ class MjFamilyQuantity:
     @staticmethod
     def _row(data: _MjData, field: str, columns: np.ndarray) -> np.ndarray:
         """Read one env row as a detached float64 copy."""
-        source = data.qpos if field == "qpos" else data.qvel
+        if field == "qpos":
+            source = data.qpos
+        elif field == "qvel":
+            source = data.qvel
+        elif field == "qfrc_actuator":
+            source = data.qfrc_actuator
+        else:
+            raise UnknownQuantityError(f"unknown joint field {field!r}")
         return np.asarray(source[columns], dtype=np.float64).copy()
 
     def _parse(self, qid: str) -> tuple[str, str]:
@@ -332,8 +422,8 @@ class MjFamilyQuantity:
             return parts[1], base_leaf
         legal = " | ".join(sorted((*_JOINT_LEAVES, *_BASE_LEAVES)))
         raise UnknownQuantityError(
-            f"unknown quantity {qid!r}; expected articulation/<name>/<{legal}> "
-            f"or site/<name>/pose"
+            f"unknown quantity {qid!r}; expected articulation/<name>/<{legal}>, "
+            f"object/<name>/pose|twist_w or site/<name>/pose"
         )
 
     @staticmethod
@@ -343,6 +433,41 @@ class MjFamilyQuantity:
         if len(parts) == 3 and parts[0] == "site" and parts[2] == _SITE_POSE_LEAF:
             return parts[1]
         return None
+
+    @staticmethod
+    def _object_qid(qid: str) -> tuple[str, str] | None:
+        """Return ``(name, leaf)`` from an ``object/<name>/<leaf>`` qid, if any."""
+        parts = qid.split("/")
+        if len(parts) == 3 and parts[0] == "object" and parts[2] in _OBJECT_LEAVES:
+            return parts[1], parts[2]
+        return None
+
+    def _object_addresses(self, qid: str, name: str) -> tuple[int, int, int]:
+        """Resolve and validate one free prop's compiled addresses."""
+        backend = self._env.prop_backend
+        if backend is None:
+            raise UnknownQuantityError(
+                f"{qid!r}: no prop backend is available; object quantities are not declared"
+            )
+        available = tuple(str(value) for value in backend.free_prop_names())
+        if name not in available:
+            raise UnknownQuantityError(
+                f"{qid!r}: unknown object {name!r}; available free props: {sorted(available)}"
+            )
+        body, qpos_adr, dof_adr = backend.free_addresses(name)
+        body_id = int(body)
+        qpos = int(qpos_adr)
+        dof = int(dof_adr)
+        model = self._env.mj_model
+        if body_id < 0 or body_id >= int(model.nbody):
+            raise UnknownQuantityError(
+                f"{qid!r}: body id {body_id} outside [0, {int(model.nbody)})"
+            )
+        if qpos < 0 or qpos + 7 > int(model.nq):
+            raise UnknownQuantityError(f"{qid!r}: qpos address {qpos} outside [0, {int(model.nq)})")
+        if dof < 0 or dof + 6 > int(model.nv):
+            raise UnknownQuantityError(f"{qid!r}: dof address {dof} outside [0, {int(model.nv)})")
+        return body_id, qpos, dof
 
     def _site_id(self, qid: str, name: str) -> int:
         """Resolve one native model site by name, or fail with the available names."""

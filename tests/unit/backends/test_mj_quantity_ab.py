@@ -29,6 +29,7 @@ from unigym.backends.shared.mjfamily.query import MjFamilyQuery
 from unigym.core import quat
 from unigym.env.obs import ObservationConfig, ObservationRegistry
 from unigym.model import ModelSet
+from unigym.query import ObjectRef
 from unigym.query.errors import QueryReferenceError
 from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
@@ -85,6 +86,77 @@ _FREE_XML = """
 """
 
 
+_PROP_BODY = """
+    <body name="Prop_crate" pos="0.5 -0.2 1.3">
+      <freejoint name="Prop_crate_free"/>
+      <geom size=".05"/>
+    </body>
+"""
+
+
+class _FakePropBackend:
+    """Only the free-prop declaration face the primitive reads."""
+
+    def __init__(self, addresses: dict[str, tuple[int, int, int]]) -> None:
+        self._addresses = dict(addresses)
+
+    def free_prop_names(self) -> list[str]:
+        return list(self._addresses)
+
+    def free_addresses(self, name: str) -> tuple[int, int, int]:
+        return self._addresses[name]
+
+
+class _ManagerPropBackend:
+    """The prop-manager face for articulated props (no free rigid props)."""
+
+    def __init__(
+        self,
+        poses: dict[str, tuple[torch.Tensor, torch.Tensor]],
+        joints: dict[str, dict[str, torch.Tensor]],
+    ) -> None:
+        self._poses = dict(poses)
+        self._joints = dict(joints)
+
+    def free_prop_names(self) -> list[str]:
+        return []
+
+    def free_addresses(self, name: str) -> tuple[int, int, int]:
+        raise KeyError(name)
+
+    def get_world_poses(self, env=None) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
+        del env
+        return dict(self._poses)
+
+    def get_joint_states(self, env=None) -> dict[str, dict[str, torch.Tensor]]:
+        del env
+        return dict(self._joints)
+
+
+@dataclass(frozen=True)
+class _DeclaredSpec:
+    """The declared prop name the observation schema reads."""
+
+    name: str
+
+
+@dataclass(frozen=True)
+class _DeclaredProp:
+    """One declared prop handler face for the observation schema."""
+
+    spec: _DeclaredSpec
+    joints: tuple[str, ...] = ()
+
+
+class _PropManagerFace:
+    """The prop-manager declaration face the schema builder reads."""
+
+    def __init__(self, objects: dict[str, tuple[str, ...]]) -> None:
+        self._handlers = tuple(
+            _DeclaredProp(_DeclaredSpec(name), joints) for name, joints in objects.items()
+        )
+
+
 @dataclass
 class _EnvFace:
     """The live env face the query/obs projections read (real model + data)."""
@@ -97,7 +169,7 @@ class _EnvFace:
     articulations: dict[str, ArticulationRuntime]
     controls: dict[str, ControlRuntime]
     obs: ObservationRegistry | None = None
-    prop_backend: None = None
+    prop_backend: _FakePropBackend | _ManagerPropBackend | None = None
     contact_manager: None = None
     camera_manager: None = None
     _spawn_xy: tuple[float, float] = (0.0, 0.0)
@@ -106,9 +178,21 @@ class _EnvFace:
     _obs_sites: tuple[MjSiteHandle, ...] = ()
 
 
-def _face(num_envs: int = 2, *, free_root: bool = False, sites: tuple[str, ...] = ()) -> _EnvFace:
+def _face(
+    num_envs: int = 2,
+    *,
+    free_root: bool = False,
+    sites: tuple[str, ...] = (),
+    prop: str | None = None,
+    manager: _ManagerPropBackend | None = None,
+    object_names: tuple[str, ...] = (),
+    object_joints: tuple[str, ...] = (),
+) -> _EnvFace:
     """Build a real compiled model, per-env data and the policy/full tables."""
-    model = mujoco.MjModel.from_xml_string(_FREE_XML if free_root else _XML)
+    xml = _FREE_XML if free_root else _XML
+    if prop is not None:
+        xml = xml.replace("  </worldbody>", _PROP_BODY + "  </worldbody>")
+    model = mujoco.MjModel.from_xml_string(xml)
     joint_ids = {name: model.joint(name).id for name in _FULL}
     jadr = np.asarray([model.jnt_qposadr[joint_ids[name]] for name in _FULL], dtype=np.int64)
     jdr = np.asarray([model.jnt_dofadr[joint_ids[name]] for name in _FULL], dtype=np.int64)
@@ -136,6 +220,16 @@ def _face(num_envs: int = 2, *, free_root: bool = False, sites: tuple[str, ...] 
         art.free_qpos_adr = free_qpos
         art.free_dof_adr = free_dof
 
+    prop_backend: _FakePropBackend | _ManagerPropBackend | None = None
+    prop_qpos = prop_dof = None
+    if prop is not None:
+        prop_joint = model.joint(f"Prop_{prop}_free")
+        prop_qpos = int(model.jnt_qposadr[prop_joint.id])
+        prop_dof = int(model.jnt_dofadr[prop_joint.id])
+        prop_backend = _FakePropBackend(
+            {prop: (int(model.body(f"Prop_{prop}").id), prop_qpos, prop_dof)}
+        )
+
     datas = [mujoco.MjData(model) for _ in range(num_envs)]
     for env_index, data in enumerate(datas):
         if free_qpos is not None and free_dof is not None:
@@ -149,6 +243,17 @@ def _face(num_envs: int = 2, *, free_root: bool = False, sites: tuple[str, ...] 
             )
             data.qvel[free_dof : free_dof + 3] = (0.3, -0.4 + env_index, 0.5)
             data.qvel[free_dof + 3 : free_dof + 6] = (0.1, 0.2 + env_index, -0.3)
+        if prop_qpos is not None and prop_dof is not None:
+            prop_yaw = -0.35 + 0.25 * env_index
+            data.qpos[prop_qpos : prop_qpos + 3] = (0.5, -0.2 + env_index, 1.3)
+            data.qpos[prop_qpos + 3 : prop_qpos + 7] = (
+                np.cos(prop_yaw / 2.0),
+                0.0,
+                0.0,
+                np.sin(prop_yaw / 2.0),
+            )
+            data.qvel[prop_dof : prop_dof + 3] = (0.3, -0.4, 0.5 + env_index)
+            data.qvel[prop_dof + 3 : prop_dof + 6] = (0.1, 0.2 + env_index, -0.3)
         data.qpos[jadr] = np.asarray(_Q0) + float(env_index)
         data.qvel[jdr] = np.asarray([1.0, 2.0, 3.0]) + float(env_index)
         mujoco.mj_forward(model, data)
@@ -163,6 +268,10 @@ def _face(num_envs: int = 2, *, free_root: bool = False, sites: tuple[str, ...] 
     )
     ir = MujocoModelProvider().describe(model)
     model_set, _ = build_model_set(ir, single_name=_ARM)
+    if manager is not None:
+        prop_backend = manager
+    declared = (prop,) if prop is not None else tuple(object_names)
+    schema_objects = {name: object_joints for name in declared}
     face = _EnvFace(
         num_envs=num_envs,
         mj_model=model,
@@ -172,14 +281,15 @@ def _face(num_envs: int = 2, *, free_root: bool = False, sites: tuple[str, ...] 
         articulations={_ARM: art},
         controls={_ARM: control},
         obs=None,
+        prop_backend=prop_backend,
     )
-    config = ObservationConfig(robot=(_ARM,), site=sites)
+    config = ObservationConfig(robot=(_ARM,), site=sites, object=declared)
     schema = build_schema(
         config,
         env=face,
         camera_manager=None,
         contact_manager=None,
-        prop_manager=None,
+        prop_manager=_PropManagerFace(schema_objects) if declared else None,
         sites=sites,
     )
     face.obs = ObservationRegistry(config, schema, num_envs=num_envs, device="cpu")
@@ -538,3 +648,80 @@ def test_fixed_root_obs_base_leaves_keep_the_spawn_path():
     yaw = face.obs.snapshot().get(f"articulation/{_ARM}/base_yaw")
     assert yaw is not None
     assert torch.equal(yaw, torch.zeros(rows, 1, dtype=torch.float32))
+
+
+def test_object_state_matches_direct_mjdata_element_exact():
+    """Object state equals the direct qpos/qvel free-joint read, f64 exact."""
+    face = _face(prop="crate")
+    query = MjFamilyQuery(face)
+    state = query.state.object_state(ObjectRef("crate"))
+    assert face.prop_backend is not None
+    _, qpos_adr, dof_adr = face.prop_backend.free_addresses("crate")
+    for row, data in enumerate(face.mj_datas):
+        quat_w = np.asarray(data.qpos[qpos_adr + 3 : qpos_adr + 7], dtype=np.float64)
+        rotation = quat.to_rotmat(quat_w)
+        np.testing.assert_array_equal(state.pos_w[row].numpy(), data.qpos[qpos_adr : qpos_adr + 3])
+        np.testing.assert_array_equal(state.quat_wxyz[row].numpy(), quat_w)
+        np.testing.assert_array_equal(
+            state.lin_vel_w[row].numpy(), data.qvel[dof_adr : dof_adr + 3]
+        )
+        np.testing.assert_array_equal(
+            state.ang_vel_w[row].numpy(),
+            rotation @ data.qvel[dof_adr + 3 : dof_adr + 6],
+        )
+
+
+def test_obs_free_prop_pose_matches_old_manager_values_bit_exact():
+    """Free-prop ``pos``/``quat`` equal the old ``xpos``/``xquat`` f32 values."""
+    face = _face(prop="crate")
+    assert isinstance(face.prop_backend, _FakePropBackend)
+    body_id = int(face.mj_model.body("Prop_crate").id)
+    expected_pos = torch.stack(
+        [torch.as_tensor(data.xpos[body_id], dtype=torch.float32) for data in face.mj_datas]
+    )
+    expected_quat = torch.stack(
+        [torch.as_tensor(data.xquat[body_id], dtype=torch.float32) for data in face.mj_datas]
+    )
+    refresh_obs_sources(face)
+    assert face.obs is not None
+    snapshot = face.obs.snapshot()
+    assert torch.equal(snapshot["object/crate/pos"], expected_pos)
+    assert torch.equal(snapshot["object/crate/quat"], expected_quat)
+
+
+def test_obs_applied_torque_matches_old_policy_slice_bit_exact():
+    """Applied torque maps the full-order primitive row onto policy order, f32."""
+    face = _face()
+    art = face.articulations[_ARM]
+    for index, data in enumerate(face.mj_datas):
+        data.qfrc_actuator[art.jdr_art] = np.asarray([1.5, -2.25, 3.75]) + float(index)
+    expected = torch.stack(
+        [
+            torch.as_tensor(data.qfrc_actuator[art.jdr_pol], dtype=torch.float32)
+            for data in face.mj_datas
+        ]
+    )
+    refresh_articulation_obs(face)
+    assert face.obs is not None
+    assert torch.equal(face.obs.robot(_ARM).applied_torque, expected)
+
+
+def test_obs_articulated_prop_still_uses_the_manager():
+    """An articulated prop's pose and joints still come from the prop manager."""
+    rows = 2
+    pos = torch.tensor([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], dtype=torch.float32)
+    quat_w = torch.tensor([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]])
+    joints = {"basket": {"lid": torch.tensor([[0.25], [0.5]], dtype=torch.float32)}}
+    manager = _ManagerPropBackend({"basket": (pos, quat_w)}, joints)
+    face = _face(
+        num_envs=rows,
+        manager=manager,
+        object_names=("basket",),
+        object_joints=("lid",),
+    )
+    refresh_obs_sources(face)
+    assert face.obs is not None
+    snapshot = face.obs.snapshot()
+    assert torch.equal(snapshot["object/basket/pos"], pos)
+    assert torch.equal(snapshot["object/basket/quat"], quat_w)
+    assert torch.equal(snapshot["object/basket/joints/lid"], joints["basket"]["lid"])

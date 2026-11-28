@@ -961,27 +961,18 @@ class _StateQuery(_QueryPart):
 
     def object_state(self, ref: ObjectRef, *, env: EnvSelection = None) -> RigidState:
         self._open()
-        _, qpos_adr, dof_adr = self._object_addresses("state.object_state", ref)
+        self._object_addresses("state.object_state", ref)
         ids, datas = self._frames(env)
-        positions: list[np.ndarray] = []
-        quats: list[np.ndarray] = []
-        linear: list[np.ndarray] = []
-        angular: list[np.ndarray] = []
-        for data in datas:
-            quat = np.asarray(data.qpos[qpos_adr + 3 : qpos_adr + 7], dtype=np.float64)
-            rotation = np.asarray(quat_math.to_rotmat(quat), dtype=np.float64)
-            positions.append(np.asarray(data.qpos[qpos_adr : qpos_adr + 3], dtype=np.float64))
-            quats.append(quat)
-            linear.append(np.asarray(data.qvel[dof_adr : dof_adr + 3], dtype=np.float64))
-            angular.append(
-                rotation @ np.asarray(data.qvel[dof_adr + 3 : dof_adr + 6], dtype=np.float64)
-            )
+        primitive = MjFamilyQuantity(self._env, datas=datas)
+        selection = list(range(len(datas)))
+        pose = primitive.read(f"object/{ref.name}/pose", selection)
+        twist = primitive.read(f"object/{ref.name}/twist_w", selection)
         return RigidState(
             ids,
-            _tensor(_stack(positions, 3)),
-            _tensor(_stack(quats, 4)),
-            _tensor(_stack(linear, 3)),
-            _tensor(_stack(angular, 3)),
+            _tensor(pose[:, :3]),
+            _tensor(pose[:, 3:7]),
+            _tensor(twist[:, :3]),
+            _tensor(twist[:, 3:6]),
         )
 
     def object_com_state(self, ref: ObjectRef, *, env: EnvSelection = None) -> ComState:
