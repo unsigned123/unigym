@@ -51,6 +51,20 @@ def test_capabilities_import_no_backend_or_run_layer() -> None:
 
 
 @pytest.mark.subprocess
+def test_run_api_import_does_not_pull_the_build_package_or_an_engine() -> None:
+    """The private build exports stay lazy behind ``_build/__init__``."""
+    code = (
+        "import sys\n"
+        "import unigym.run.api\n"
+        "assert 'unigym.run._build.meta' not in sys.modules\n"
+        "assert not [m for m in sys.modules "
+        "if m.split('.')[0] in {'mujoco', 'mujoco_warp', 'warp', 'isaaclab'}]\n"
+    )
+    result = _run_python(code)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.subprocess
 def test_bindings_and_compose_import_no_engine() -> None:
     """The composition modules keep every engine import inside a factory."""
     code = (
