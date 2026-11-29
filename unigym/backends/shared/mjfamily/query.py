@@ -1865,11 +1865,6 @@ def _actuator_facts(row: Actuator) -> ActuatorFacts:
     )
 
 
-def _series(values: list[float]) -> torch.Tensor:
-    """Return a detached float64 CPU vector, preserving an empty selection."""
-    return _tensor(np.asarray(values, dtype=np.float64))
-
-
 class _ActuatorQuery(_QueryPart):
     """Compiled actuator facts plus per-env ``MjData`` runtime channels."""
 
@@ -1901,12 +1896,28 @@ class _ActuatorQuery(_QueryPart):
             )
         slot = int(row.actuator_id)
         ids, datas = self._frames(env)
+        primitive = MjFamilyQuantity(self._env, datas=datas)
+        selection = list(range(len(datas)))
+        compiled_name = self._env.mj_model.actuator(slot).name
+        if compiled_name:
+            channels = {
+                channel: primitive.read(
+                    f"actuator/{compiled_name}/{channel}",
+                    selection,
+                )
+                for channel in ("ctrl", "force", "length", "velocity")
+            }
+        else:
+            channels = {
+                channel: primitive.read_actuator(slot, channel, selection)
+                for channel in ("ctrl", "force", "length", "velocity")
+            }
         return ActuatorRuntime(
             ids,
-            _series([float(data.ctrl[slot]) for data in datas]),
-            _series([float(data.actuator_force[slot]) for data in datas]),
-            _series([float(data.actuator_length[slot]) for data in datas]),
-            _series([float(data.actuator_velocity[slot]) for data in datas]),
+            _tensor(channels["ctrl"]),
+            _tensor(channels["force"]),
+            _tensor(channels["length"]),
+            _tensor(channels["velocity"]),
         )
 
     def _actuator_row(self, op: str, name: str, articulation: str | None) -> Actuator:

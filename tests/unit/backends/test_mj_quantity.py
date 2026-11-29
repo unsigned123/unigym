@@ -38,6 +38,10 @@ _XML = """
       <geom size=".05"/>
     </body>
   </worldbody>
+  <actuator>
+    <motor name="shoulder_motor" joint="shoulder"/>
+    <motor joint="elbow"/>
+  </actuator>
 </mujoco>
 """
 
@@ -158,6 +162,10 @@ def test_quantities_lists_joint_torque_base_object_and_named_site_leaves():
         "object/crate/pose",
         "object/crate/twist_w",
         "site/ee/pose",
+        "actuator/shoulder_motor/ctrl",
+        "actuator/shoulder_motor/force",
+        "actuator/shoulder_motor/length",
+        "actuator/shoulder_motor/velocity",
     }
 
 
@@ -478,3 +486,83 @@ def test_missing_torque_address_table_is_unsupported():
     env.articulations["arm"].jdr_art = None
     with pytest.raises(UnsupportedQuantityError, match="jdr_art"):
         MjFamilyQuantity(env).read("articulation/arm/joint_torque")
+
+
+@pytest.mark.parametrize("channel", ["ctrl", "force", "length", "velocity"])
+def test_describe_reports_the_actuator_scalar_contract(channel):
+    """An actuator channel is a unitless, unframed per-env scalar."""
+    env, _ = _env()
+    qid = f"actuator/shoulder_motor/{channel}"
+    spec = MjFamilyQuantity(env).describe(qid)
+    assert spec.qid == qid
+    assert spec.shape == ()
+    assert spec.order is None
+    assert spec.frame is None
+    assert spec.unit is None
+
+
+def test_read_actuator_channels_are_scalar_float64_and_detached():
+    """Each channel reads its compiled MjData row as a detached f64 scalar."""
+    env, data = _env()
+    slot = int(env.mj_model.actuator("shoulder_motor").id)
+    data.ctrl[slot] = 0.375
+    data.actuator_force[slot] = -1.5
+    data.actuator_length[slot] = 0.25
+    data.actuator_velocity[slot] = -2.5
+    expected = {
+        "ctrl": 0.375,
+        "force": -1.5,
+        "length": 0.25,
+        "velocity": -2.5,
+    }
+    primitive = MjFamilyQuantity(env)
+    for channel, value in expected.items():
+        out = primitive.read(f"actuator/shoulder_motor/{channel}")
+        assert out.dtype == np.float64
+        assert out.shape == (1,)
+        assert out[0] == value
+    out = primitive.read("actuator/shoulder_motor/ctrl")
+    out[0] = 99.0
+    assert data.ctrl[slot] == pytest.approx(0.375)
+
+
+def test_actuator_read_selects_env_rows_and_keeps_empty_selection():
+    """Actuator reads preserve the caller row order and the empty selection."""
+    env, _ = _env(num_envs=3)
+    slot = int(env.mj_model.actuator("shoulder_motor").id)
+    for index, data in enumerate(env.mj_datas):
+        data.ctrl[slot] = 0.5 + index
+    primitive = MjFamilyQuantity(env)
+    out = primitive.read("actuator/shoulder_motor/ctrl", env_ids=[2, 0])
+    np.testing.assert_array_equal(out, [2.5, 0.5])
+    assert primitive.read("actuator/shoulder_motor/ctrl", env_ids=[]).shape == (0,)
+
+
+def test_unknown_actuator_names_the_available_actuators():
+    """An unknown actuator is fail-fast and lists the named compiled rows."""
+    env, _ = _env()
+    primitive = MjFamilyQuantity(env)
+    with pytest.raises(UnknownQuantityError, match="available"):
+        primitive.read("actuator/missing/ctrl")
+    with pytest.raises(UnknownQuantityError, match="shoulder_motor"):
+        primitive.describe("actuator/missing/force")
+
+
+def test_read_actuator_by_id_serves_an_unnamed_actuator():
+    """The by-id reader serves an actuator that has no compiled name."""
+    env, data = _env()
+    model = env.mj_model
+    unnamed = next(index for index in range(model.nu) if not model.actuator(index).name)
+    data.ctrl[unnamed] = -0.75
+    data.actuator_force[unnamed] = 3.0
+    data.actuator_length[unnamed] = -1.0
+    data.actuator_velocity[unnamed] = 4.0
+    primitive = MjFamilyQuantity(env)
+    np.testing.assert_array_equal(primitive.read_actuator(unnamed, "ctrl"), [-0.75])
+    np.testing.assert_array_equal(primitive.read_actuator(unnamed, "force"), [3.0])
+    np.testing.assert_array_equal(primitive.read_actuator(unnamed, "length"), [-1.0])
+    np.testing.assert_array_equal(primitive.read_actuator(unnamed, "velocity"), [4.0])
+    with pytest.raises(UnknownQuantityError, match="outside"):
+        primitive.read_actuator(model.nu, "ctrl")
+    with pytest.raises(UnknownQuantityError, match="unknown actuator channel"):
+        primitive.read_actuator(unnamed, "bogus")

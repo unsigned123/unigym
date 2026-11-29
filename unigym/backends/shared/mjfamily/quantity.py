@@ -8,7 +8,9 @@ compiled free-joint addresses; a fixed root cannot serve them.  Native model
 sites are read from ``site_xpos`` / ``site_xmat``; body-composed sites are not
 engine sites and stay outside this primitive.  Free rigid props own a compiled
 free joint, so their world pose/twist read at the prop backend's free addresses.
-Applied joint torque reads ``qfrc_actuator`` in full/asset order.
+Applied joint torque reads ``qfrc_actuator`` in full/asset order.  Actuator
+channels read the compiled ``MjData`` ctrl/force/length/velocity arrays by
+native actuator name, or by compiled id for an unnamed actuator.
 """
 
 from __future__ import annotations
@@ -46,6 +48,13 @@ _OBJECT_LEAVES: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
 _SITE_POSE_LEAF = "pose"
 _SITE_POSE_ORDER = ("x", "y", "z", "qw", "qx", "qy", "qz")
 
+_ACTUATOR_LEAVES: dict[str, str] = {
+    "ctrl": "ctrl",
+    "force": "actuator_force",
+    "length": "actuator_length",
+    "velocity": "actuator_velocity",
+}
+
 
 class _MjData(Protocol):
     """The MjData fields this primitive reads."""
@@ -73,6 +82,40 @@ class _MjData(Protocol):
     @property
     def qfrc_actuator(self) -> np.ndarray:
         """Actuator forces in joint/dof order."""
+        ...
+
+    @property
+    def ctrl(self) -> np.ndarray:
+        """Actuator control values."""
+        ...
+
+    @property
+    def actuator_force(self) -> np.ndarray:
+        """Per-actuator applied force."""
+        ...
+
+    @property
+    def actuator_length(self) -> np.ndarray:
+        """Per-actuator transmission length."""
+        ...
+
+    @property
+    def actuator_velocity(self) -> np.ndarray:
+        """Per-actuator transmission velocity."""
+        ...
+
+
+class _MjActuatorRow(Protocol):
+    """One compiled model actuator row."""
+
+    @property
+    def id(self) -> int:
+        """Native actuator id."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Native actuator name (empty when unnamed)."""
         ...
 
 
@@ -113,12 +156,24 @@ class _MjModel(Protocol):
         """Generalized-velocity width."""
         ...
 
+    @property
+    def nu(self) -> int:
+        """Declared actuator count."""
+        ...
+
     # Resolve a site row by id or native name.
     @overload
     def site(self, index: int, /) -> _MjSiteRow: ...
 
     @overload
     def site(self, name: str, /) -> _MjSiteRow: ...
+
+    # Resolve an actuator row by id or native name.
+    @overload
+    def actuator(self, index: int, /) -> _MjActuatorRow: ...
+
+    @overload
+    def actuator(self, name: str, /) -> _MjActuatorRow: ...
 
 
 class _Articulation(Protocol):
@@ -200,7 +255,7 @@ class MjFamilyQuantity:
         self._datas = env.mj_datas if datas is None else datas
 
     def quantities(self) -> Mapping[str, QuantitySpec]:
-        """Return joint, torque, free-root, free-prop and site-pose quantities."""
+        """Return joint, torque, free-root, free-prop, site and actuator quantities."""
         out: dict[str, QuantitySpec] = {}
         for name, art in self._env.articulations.items():
             for leaf in _JOINT_LEAVES:
@@ -221,6 +276,12 @@ class MjFamilyQuantity:
                     qid = f"object/{prop_name}/{leaf}"
                     out[qid] = self.describe(qid)
         model = self._env.mj_model
+        for index in range(int(model.nu)):
+            actuator_name = model.actuator(index).name
+            if actuator_name:
+                for leaf in _ACTUATOR_LEAVES:
+                    qid = f"actuator/{actuator_name}/{leaf}"
+                    out[qid] = self.describe(qid)
         for index in range(int(model.nsite)):
             site_name = model.site(index).name
             if site_name:
@@ -245,6 +306,11 @@ class MjFamilyQuantity:
             self._object_addresses(qid, object_name)
             shape, order = _OBJECT_LEAVES[object_leaf]
             return QuantitySpec(qid=qid, shape=shape, order=order, frame="world")
+        actuator_qid = self._actuator_qid(qid)
+        if actuator_qid is not None:
+            actuator_name, _ = actuator_qid
+            self._actuator_id(qid, actuator_name)
+            return QuantitySpec(qid=qid, shape=())
         name, leaf = self._parse(qid)
         art = self._articulation(name)
         if leaf in _BASE_LEAVES:
@@ -279,6 +345,11 @@ class MjFamilyQuantity:
             object_name, object_leaf = object_qid
             _, qpos_adr, dof_adr = self._object_addresses(qid, object_name)
             return self._read_object(object_leaf, qpos_adr, dof_adr, self._env_ids(env_ids))
+        actuator_qid = self._actuator_qid(qid)
+        if actuator_qid is not None:
+            actuator_name, channel = actuator_qid
+            actuator_id = self._actuator_id(qid, actuator_name)
+            return self.read_actuator(actuator_id, channel, env_ids)
         name, leaf = self._parse(qid)
         art = self._articulation(name)
         ids = self._env_ids(env_ids)
@@ -393,6 +464,45 @@ class MjFamilyQuantity:
             raise UnknownQuantityError(f"site id {site_id} outside [0, {limit})")
         return self._read_site(site_id, self._env_ids(env_ids))
 
+    def read_actuator(
+        self,
+        actuator_id: int,
+        channel: str,
+        env_ids: Sequence[int] | None = None,
+    ) -> np.ndarray:
+        """Read one compiled actuator channel by id, as a detached ``(N,)`` vector."""
+        field = _ACTUATOR_LEAVES.get(channel)
+        if field is None:
+            raise UnknownQuantityError(
+                f"unknown actuator channel {channel!r}; "
+                f"expected one of {sorted(_ACTUATOR_LEAVES)}"
+            )
+        actuator_id = int(actuator_id)
+        limit = int(self._env.mj_model.nu)
+        if actuator_id < 0 or actuator_id >= limit:
+            raise UnknownQuantityError(f"actuator id {actuator_id} outside [0, {limit})")
+        return self._read_actuator(actuator_id, field, self._env_ids(env_ids))
+
+    def _read_actuator(self, actuator_id: int, field: str, ids: list[int]) -> np.ndarray:
+        """Read one actuator channel for the selected env rows."""
+        rows = [self._actuator_row(self._datas[index], field, actuator_id) for index in ids]
+        return np.asarray(rows, dtype=np.float64)
+
+    @staticmethod
+    def _actuator_row(data: _MjData, field: str, actuator_id: int) -> float:
+        """Read one env's scalar actuator channel as a detached float."""
+        if field == "ctrl":
+            source = data.ctrl
+        elif field == "actuator_force":
+            source = data.actuator_force
+        elif field == "actuator_length":
+            source = data.actuator_length
+        elif field == "actuator_velocity":
+            source = data.actuator_velocity
+        else:
+            raise UnknownQuantityError(f"unknown actuator field {field!r}")
+        return float(source[actuator_id])
+
     def read_many(
         self, qids: Sequence[str], env_ids: Sequence[int] | None = None
     ) -> dict[str, np.ndarray]:
@@ -423,7 +533,8 @@ class MjFamilyQuantity:
         legal = " | ".join(sorted((*_JOINT_LEAVES, *_BASE_LEAVES)))
         raise UnknownQuantityError(
             f"unknown quantity {qid!r}; expected articulation/<name>/<{legal}>, "
-            f"object/<name>/pose|twist_w or site/<name>/pose"
+            f"object/<name>/pose|twist_w, site/<name>/pose or "
+            f"actuator/<name>/ctrl|force|length|velocity"
         )
 
     @staticmethod
@@ -439,6 +550,14 @@ class MjFamilyQuantity:
         """Return ``(name, leaf)`` from an ``object/<name>/<leaf>`` qid, if any."""
         parts = qid.split("/")
         if len(parts) == 3 and parts[0] == "object" and parts[2] in _OBJECT_LEAVES:
+            return parts[1], parts[2]
+        return None
+
+    @staticmethod
+    def _actuator_qid(qid: str) -> tuple[str, str] | None:
+        """Return ``(name, channel)`` from an ``actuator/<name>/<channel>`` qid, if any."""
+        parts = qid.split("/")
+        if len(parts) == 3 and parts[0] == "actuator" and parts[2] in _ACTUATOR_LEAVES:
             return parts[1], parts[2]
         return None
 
@@ -479,6 +598,17 @@ class MjFamilyQuantity:
                 f"{qid!r}: unknown site {name!r}; available: {sorted(available)}"
             )
         return int(model.site(name).id)
+
+    def _actuator_id(self, qid: str, name: str) -> int:
+        """Resolve one native model actuator by name, or fail with the available names."""
+        model = self._env.mj_model
+        rows = (model.actuator(index) for index in range(int(model.nu)))
+        available = [row.name for row in rows if row.name]
+        if not name or name not in available:
+            raise UnknownQuantityError(
+                f"{qid!r}: unknown actuator {name!r}; available: {sorted(available)}"
+            )
+        return int(model.actuator(name).id)
 
     def _articulation(self, name: str) -> _Articulation:
         """Resolve one declared articulation or fail with the available names."""

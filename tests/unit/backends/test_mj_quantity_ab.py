@@ -59,6 +59,10 @@ _XML = """
       </body>
     </body>
   </worldbody>
+  <actuator>
+    <motor name="shoulder_motor" joint="shoulder"/>
+    <motor joint="elbow"/>
+  </actuator>
 </mujoco>
 """
 
@@ -725,3 +729,55 @@ def test_obs_articulated_prop_still_uses_the_manager():
     assert torch.equal(snapshot["object/basket/pos"], pos)
     assert torch.equal(snapshot["object/basket/quat"], quat_w)
     assert torch.equal(snapshot["object/basket/joints/lid"], joints["basket"]["lid"])
+
+
+def test_actuator_state_matches_direct_mjdata_channels_element_exact():
+    """Query actuator state equals the direct per-env MjData channel rows, f64."""
+    face = _face()
+    slot = int(face.mj_model.actuator("shoulder_motor").id)
+    for index, data in enumerate(face.mj_datas):
+        data.ctrl[slot] = 0.1 + index
+        data.actuator_force[slot] = -0.2 - index
+        data.actuator_length[slot] = 0.3 + index
+        data.actuator_velocity[slot] = 0.4 + index
+    state = MjFamilyQuery(face).actuators.state("shoulder_motor")
+
+    assert state.env_ids.tolist() == [0, 1]
+    for channel, field in (
+        ("ctrl", "ctrl"),
+        ("force", "actuator_force"),
+        ("length", "actuator_length"),
+        ("velocity", "actuator_velocity"),
+    ):
+        value = getattr(state, channel)
+        assert value is not None
+        assert value.dtype == torch.float64
+        expected = [float(getattr(data, field)[slot]) for data in face.mj_datas]
+        np.testing.assert_array_equal(value.numpy(), expected)
+
+
+def test_actuator_state_unnamed_actuator_matches_direct_mjdata_element_exact():
+    """An unnamed compiled actuator is served by the primitive's by-id path."""
+    face = _face()
+    model = face.mj_model
+    slot = next(index for index in range(model.nu) if not model.actuator(index).name)
+    ir = face.model_set.merged or next(iter(face.model_set.articulations.values()))
+    row = next(actuator for actuator in ir.actuators if actuator.actuator_id == slot)
+    for index, data in enumerate(face.mj_datas):
+        data.ctrl[slot] = -0.5 + index
+        data.actuator_force[slot] = 0.6 + index
+        data.actuator_length[slot] = -0.7 + index
+        data.actuator_velocity[slot] = 0.8 + index
+    state = MjFamilyQuery(face).actuators.state(row.name)
+
+    assert state.env_ids.tolist() == [0, 1]
+    for channel, field in (
+        ("ctrl", "ctrl"),
+        ("force", "actuator_force"),
+        ("length", "actuator_length"),
+        ("velocity", "actuator_velocity"),
+    ):
+        value = getattr(state, channel)
+        assert value is not None
+        expected = [float(getattr(data, field)[slot]) for data in face.mj_datas]
+        np.testing.assert_array_equal(value.numpy(), expected)
