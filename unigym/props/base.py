@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import math
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Protocol, cast, runtime_checkable
 
@@ -794,7 +795,7 @@ class PropManager:
         """Declared prop names in declaration order."""
         return tuple(handler.spec.name for handler in self._handlers)
 
-    def require_contact_sensors(self, names) -> tuple[str, ...]:
+    def require_contact_sensors(self, names: Iterable[str] | None) -> tuple[str, ...]:
         """Mark declared props whose bodies a contact group references.
 
         This is the internal contact-sensor requirement flag consumed by the

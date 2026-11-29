@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeGuard, TypedDict
+from typing import TYPE_CHECKING, TypeGuard, TypedDict, cast
 
 import numpy as np
 
@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     from unigym.contacts.manager import ContactManager
     from unigym.director import Director
     from unigym.env.backends.base import EnvBackend
+    from unigym.env.obs import ObservationConfig
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
     from unigym.packs.loader import PackLoader
@@ -170,6 +171,7 @@ class _RunMeta(TypedDict, total=False):
     num_envs: int
     steps: int
     policy_dt: float | None
+    sim_dt: float
     schema_version: int
     articulations: dict[str, dict[str, JsonValue]]
     command_dim: int
@@ -180,6 +182,7 @@ class _RunMeta(TypedDict, total=False):
     init_pose: JsonValue
     camera_enabled: bool
     director_enabled: bool
+    contacts: dict[str, dict[str, JsonValue]]
     watch_file: str | None
     overrides: list[dict[str, JsonValue]]
     label: str
@@ -235,7 +238,7 @@ def _load_watch_specs(path: str) -> list[dict[str, JsonValue]]:
     """Load a watcher pack file as JSON-object specs (fail-fast upstream)."""
     from unigym.watchers import load_watch_yaml
 
-    raw: object = load_watch_yaml(path)
+    raw = load_watch_yaml(path)
     if not isinstance(raw, list):
         return []
     return [item for item in raw if is_json_object(item)]
@@ -574,7 +577,7 @@ def _effective_profile(
     first declared format as the ``BodyBinding`` native-name key.
     """
     effective_assets = art.model if art.model is not None else profile.assets
-    declared = set(effective_assets.to_dict()) if effective_assets is not None else set()
+    declared: set[str] = set(effective_assets.to_dict()) if effective_assets is not None else set()
     effective = replace(
         profile,
         assets=effective_assets,
@@ -1022,7 +1025,7 @@ def _build_sensing(
     adapter: Adapter,
     policy_dt: float,
     prop_manager: PropManager | None,
-    observations,
+    observations: ObservationConfig,
 ) -> _SensingBundle:
     """Step 2: camera/contact managers + lighting/director/events/recorder."""
     backend_label = runtime.spec.name
@@ -1180,7 +1183,7 @@ def _build_env_and_sampler(
     robot_realizations: Mapping[str, object] | None = None,
     asset_plan: AssetPlan | None = None,
     actuation_plans: Mapping[str, tuple[ResolvedActuationGroup, ...]] | None = None,
-    observations=None,
+    observations: ObservationConfig | None = None,
 ) -> _EnvBundle:
     """Step 3: env compile + sampler/language wiring."""
     from unigym.registration import RegistrationPhase, at_least_phase
@@ -1219,34 +1222,39 @@ def _build_env_and_sampler(
         backend_options=spec.backend_options,
         actuation_plans=actuation_plans,
     )
-    env: RunEnv = build_env_backend(
-        runtime.spec.name,
-        robot_profile=profile,
-        adapter=adapter,
-        terrain_cfg=terrain,
-        num_envs=num_envs,
-        env_spacing=_config_float(env_cfg.get("env_spacing", 4.0)),
-        decimation=_config_int(env_cfg.get("decimation", 4)),
-        sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
-        events_cfg=events_cfg,
-        recorder=recorder,
-        prop_manager=prop_manager,
-        lighting=effective_lighting,
-        init_pose=cfg.get("init_pose"),
-        camera_manager=camera_manager,
-        contact_manager=contact_manager,
-        director_cfg=director_cfg,
-        observations=observations,
-        device=device,
-        asset_plan=asset_plan,
-        # backend-specific params (yaml env.params; mujoco: spawn_height /
-        # spawn_xy / spawn_yaw / kp / kd backend defaults).  The run-level
-        # world_base is
-        # an explicit kwarg, never an env.params key.  isaaclab's
-        # IsaaclabEnv does not accept this key -> isaaclab-only parity.
-        # The artifact dir is an explicit mujoco kwarg (not an
-        # env.params key): it is run wiring, never scene configuration.
-        **extra_kwargs,
+    # The backend factory returns the structural EnvBackend contract; the run
+    # layer stamps the RunEnv wiring face (groups/targets/snapshot) below.
+    env: RunEnv = cast(
+        "RunEnv",
+        build_env_backend(
+            runtime.spec.name,
+            robot_profile=profile,
+            adapter=adapter,
+            terrain_cfg=terrain,
+            num_envs=num_envs,
+            env_spacing=_config_float(env_cfg.get("env_spacing", 4.0)),
+            decimation=_config_int(env_cfg.get("decimation", 4)),
+            sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
+            events_cfg=events_cfg,
+            recorder=recorder,
+            prop_manager=prop_manager,
+            lighting=effective_lighting,
+            init_pose=cfg.get("init_pose"),
+            camera_manager=camera_manager,
+            contact_manager=contact_manager,
+            director_cfg=director_cfg,
+            observations=observations,
+            device=device,
+            asset_plan=asset_plan,
+            # backend-specific params (yaml env.params; mujoco: spawn_height /
+            # spawn_xy / spawn_yaw / kp / kd backend defaults).  The run-level
+            # world_base is
+            # an explicit kwarg, never an env.params key.  isaaclab's
+            # IsaaclabEnv does not accept this key -> isaaclab-only parity.
+            # The artifact dir is an explicit mujoco kwarg (not an
+            # env.params key): it is run wiring, never scene configuration.
+            **extra_kwargs,
+        ),
     )
     _announce_artifacts(artifacts_dir)
     from unigym.commands import build_sampler
@@ -1326,10 +1334,10 @@ def _run_identity(
     """Complete RunIdentity stamped on every built run."""
     env_cfg = _config_dict(cfg.get("env")) or {}
     sim_dt = _config_float(env_cfg.get("sim_dt", 0.005))
-    articulations = []
-    for name, runtime in (getattr(env, "articulations", None) or {}).items():
-        profile = getattr(runtime, "profile", None)
-        profile_name = getattr(profile, "name", None) or str(name)
+    articulations: list[RobotIdentity] = []
+    for name, runtime in (env.articulations or {}).items():
+        profile = runtime.profile
+        profile_name = profile.name if profile is not None else str(name)
         articulations.append(RobotIdentity(name=str(name), profile=str(profile_name)))
     schema = getattr(getattr(env, "obs", None), "schema", None)
     return RunIdentity(
@@ -1992,22 +2000,20 @@ def build_instance(spec: RunSpec) -> RunInstance:
             type(built["language_gen"]).__name__ if built["language_gen"] is not None else None
         ),
         "language_interval_steps": built["lang_interval"],
-        # contact force-fact provenance: static owner/frame/unit/bodies
-        # metadata lives in meta, never in per-step records.
-        **(
-            {"contacts": sensing["contact_manager"].metadata()}
-            if sensing["contact_manager"] is not None
-            else {}
-        ),
-        "terminations": cfg.get("terminations"),
-        "init_pose": cfg.get("init_pose"),
-        "camera_enabled": sensing["recorder"].enabled,
-        # director: static startup face (live state lives in
-        # director/status.json + commands.jsonl, contract §7)
-        "director_enabled": bool(spec.direct),
-        # watchers: the born-armed pack (reproducibility, §8.6)
-        "watch_file": (os.path.abspath(spec.watch) if spec.watch else None),
     }
+    # contact force-fact provenance: static owner/frame/unit/bodies metadata
+    # lives in meta, never in per-step records.
+    contact_manager = sensing["contact_manager"]
+    if contact_manager is not None:
+        meta["contacts"] = contact_manager.metadata()
+    meta["terminations"] = cfg.get("terminations")
+    meta["init_pose"] = cfg.get("init_pose")
+    meta["camera_enabled"] = sensing["recorder"].enabled
+    # director: static startup face (live state lives in
+    # director/status.json + commands.jsonl, contract §7)
+    meta["director_enabled"] = bool(spec.direct)
+    # watchers: the born-armed pack (reproducibility, §8.6)
+    meta["watch_file"] = os.path.abspath(spec.watch) if spec.watch else None
     # effective diff (reproducibility; key ABSENT when no
     # --set so old runs' meta.json stays byte-identical)
     if spec.overrides:

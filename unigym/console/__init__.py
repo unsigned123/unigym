@@ -22,7 +22,14 @@ path); the inspector is imported lazily inside the facade.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 from .stepping import MAX_FAST_FORWARD, ConsoleError
+
+if TYPE_CHECKING:
+    from unigym.adapters.base import Adapter
+    from unigym.runtime.bridge import Bridge
 
 __all__ = [
     "Console",
@@ -176,6 +183,11 @@ class Console:
         return self.inspector.save_npz(rid, params)
 
 
-def attach(bridge, env=None, adapter=None, out_dir=None) -> Console:
+def attach(
+    bridge: Bridge,
+    env: object | None = None,
+    adapter: Adapter | None = None,
+    out_dir: str | Path | None = None,
+) -> Console:
     """Mount a console onto a live bridge (collect_cli ``--serve`` wiring)."""
     return Console(bridge, env=env, adapter=adapter, out_dir=out_dir).attach()

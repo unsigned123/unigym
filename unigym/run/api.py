@@ -78,7 +78,7 @@ if TYPE_CHECKING:
     from unigym.env.native import NativeHandle
     from unigym.model.live import LiveModel
     from unigym.run.sink import SinkContext
-    from unigym.runtime.actions import NamedAction
+    from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
     from unigym.runtime.controllers import (
         ControlRuntime,
         ResolvedControl,
@@ -92,6 +92,8 @@ if TYPE_CHECKING:
     from unigym.world import World
 
     SinkInput: TypeAlias = SinkSpec | str | Callable[[SinkContext], Sink] | None
+    ActionSpecInput: TypeAlias = OrderedActionSpec | Sequence[Mapping[str, JsonValue]]
+    PolicyInput: TypeAlias = Sequence[PolicyBinding | Mapping[str, JsonValue]]
 
 
 class _FromConfigKwargs(TypedDict, total=False):
@@ -303,15 +305,26 @@ def _articulation_entry(
         declared = copy.deepcopy(dict(spawn))
         raw_pos = declared.get("pos")
         if isinstance(raw_pos, (list, tuple)):
-            declared["pos"] = [float(value) for value in raw_pos]
+            declared["pos"] = _float_list(raw_pos)
         raw_quat = declared.get("quat_wxyz")
         if isinstance(raw_quat, (list, tuple)):
-            declared["quat_wxyz"] = [float(value) for value in raw_quat]
+            declared["quat_wxyz"] = _float_list(raw_quat)
         entry["spawn"] = declared
     return entry
 
 
-def _action_spec_payload(value: object) -> list[JsonValue]:
+def _float_list(values: Iterable[object]) -> list[JsonValue]:
+    """Convert a spawn-coordinate sequence to a JSON float list."""
+    out: list[JsonValue] = []
+    for value in values:
+        if isinstance(value, (str, int, float)):
+            out.append(float(value))
+        else:
+            raise TypeError(f"spawn coordinates must be numeric, got {type(value).__name__}")
+    return out
+
+
+def _action_spec_payload(value: ActionSpecInput) -> list[JsonValue]:
     """Materialize an ``OrderedActionSpec`` or sequence as a JSON group list."""
     from unigym.runtime.actions import OrderedActionSpec
 
@@ -326,10 +339,13 @@ def _action_spec_payload(value: object) -> list[JsonValue]:
             }
             for group in value.groups
         ]
-    return _json_list(value)
+    payload: list[JsonValue] = []
+    for entry in value:
+        payload.append(copy.deepcopy(dict(entry)))
+    return payload
 
 
-def _policy_payload(value: object) -> list[JsonValue]:
+def _policy_payload(value: PolicyInput) -> list[JsonValue]:
     """Materialize ``PolicyBinding`` objects or mappings as a JSON binding list."""
     from unigym.runtime.actions import PolicyBinding
 
@@ -403,9 +419,9 @@ def _pack_robot_profiles(
 
 
 def _explicit_action_authoring(
-    action_spec: object,
-    policies: object,
-) -> tuple[object, object]:
+    action_spec: ActionSpecInput | None,
+    policies: PolicyInput | None,
+) -> tuple[ActionSpecInput, PolicyInput]:
     """Validate the explicit action/policy pair the profile path requires."""
     if action_spec is None or policies is None:
         raise NotImplementedError(
@@ -490,8 +506,8 @@ def _minimal_cfg(
     run_name: str,
     seed: int,
     articulations: list[dict[str, JsonValue]],
-    action_spec: Sequence[object],
-    policies: Sequence[object],
+    action_spec: ActionSpecInput,
+    policies: PolicyInput,
     backend: str,
     num_envs: int,
     adapter: dict[str, JsonValue],
@@ -708,8 +724,8 @@ class Run:
         adapter: JsonValue = None,
         robot: JsonValue | None = None,
         spawn: Mapping[str, JsonValue] | None = None,
-        action_spec: object | None = None,
-        policies: Sequence[object] | None = None,
+        action_spec: ActionSpecInput | None = None,
+        policies: PolicyInput | None = None,
         robot_profiles: Mapping[str, RobotProfile] | None = None,
         backend: str | None = None,
         backend_options: dict[str, JsonValue] | None = None,
@@ -878,8 +894,8 @@ class Run:
         adapter: JsonValue,
         robot: JsonValue,
         spawn: Mapping[str, JsonValue] | None,
-        action_spec: object | None,
-        policies: Sequence[object] | None,
+        action_spec: ActionSpecInput | None,
+        policies: PolicyInput | None,
         backend: str | None,
         num_envs: int | None,
         seed: int | None,
@@ -927,8 +943,8 @@ class Run:
         adapter: JsonValue = None,
         robot: JsonValue | None = None,
         spawn: Mapping[str, JsonValue] | None = None,
-        action_spec: object | None = None,
-        policies: Sequence[object] | None = None,
+        action_spec: ActionSpecInput | None = None,
+        policies: PolicyInput | None = None,
         backend: str | None = None,
         backend_options: dict[str, JsonValue] | None = None,
         num_envs: int | None = None,

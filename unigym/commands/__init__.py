@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from importlib import import_module
 
+from unigym._typing import JsonValue
+
 from .base import CommandSampler
 from .fixed import FixedSampler
 from .lhs import LHSSampler
@@ -21,7 +23,7 @@ COMMAND_REGISTRY = {
 _MODULE_FIELDS = frozenset({"module", "dim", "params"})
 
 
-def build_sampler(section: dict, num_envs: int, device: str) -> CommandSampler:
+def build_sampler(section: Mapping[str, JsonValue], num_envs: int, device: str) -> CommandSampler:
     """Build the run's command sampler from its ``command:`` section.
 
     Exactly one of ``name`` (built-in registry) or ``module``

@@ -760,12 +760,12 @@ class CameraManager:
 # factory (collect.py entry point)
 # --------------------------------------------------------------------------- #
 def build_camera_manager(
-    cameras_cfg,
-    obs_cameras=(),
+    cameras_cfg: JsonValue,
+    obs_cameras: Iterable[str] = (),
     enable_cameras: bool = False,
-    refs=None,
+    refs: Iterable[JsonValue] | None = None,
     backend: str | None = None,
-    render_groups=None,
+    render_groups: JsonValue = None,
     policy_hz: float | None = None,
     num_envs: int | None = None,
     rig_builder: Callable[..., object] | None = None,

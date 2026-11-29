@@ -52,6 +52,8 @@ from typing import Callable, ClassVar, Mapping, Optional, Protocol, Sequence, ca
 import numpy as np
 import torch
 
+from unigym._typing import JsonValue
+
 from ..capabilities.selection import BackendSelectionError, canonical_or_error
 from ..capabilities.traits import CANONICAL_BACKENDS
 from .refs import ContactBodyRef
@@ -346,7 +348,7 @@ class ContactGroupSpec:
         """Active-body-count fact key (``contact/<name>/active_bodies``)."""
         return f"{contact_key(self.name)}/active_bodies"
 
-    def metadata(self) -> dict:
+    def metadata(self) -> dict[str, JsonValue]:
         """Static per-group metadata for ``meta["contacts"]`` (JSON-safe)."""
         return {
             "owner": self.owner,

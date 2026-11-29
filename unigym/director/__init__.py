@@ -48,9 +48,13 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
+from unigym._typing import JsonValue
+
 from .ops import build_ops, pose_compose, pose_rel, strip_prop_prefix
 
 if TYPE_CHECKING:
+    from unigym.runtime.bridge import Bridge
+
     from .gripper import Gripper
 
 __all__ = ["Director", "DirectorError", "OPS", "REJECT_ERROR", "REJECT_HINT", "Rejector"]
@@ -103,11 +107,11 @@ class Rejector:
     def __init__(self, log_path: Path | None):
         self.log_path = log_path
 
-    def handle(self, rid: int, params: dict) -> dict:
+    def handle(self, rid: int, params: dict[str, JsonValue]) -> dict[str, JsonValue]:
         self._log(params, rid)
         raise _fail(REJECT_ERROR, REJECT_HINT)
 
-    def _log(self, params: dict, rid: int) -> None:
+    def _log(self, params: dict[str, JsonValue], rid: int) -> None:
         if self.log_path is None:
             return
         try:
@@ -630,7 +634,7 @@ class Director:
 # --------------------------------------------------------------------------- #
 # bridge wiring (collect_cli face)
 # --------------------------------------------------------------------------- #
-def attach(bridge, director: Director) -> None:
+def attach(bridge: Bridge, director: Director) -> None:
     """Register the Director as the bridge cmd-14 handler.
 
     (The Director is additionally mounted as a SINK by collect_cli --

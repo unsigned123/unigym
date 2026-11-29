@@ -35,6 +35,8 @@ from typing import Callable, Optional, Protocol, cast, runtime_checkable
 import numpy as np
 import torch
 
+from unigym._typing import JsonValue
+
 from .base import (
     ContactGroupSpec,
     apply_format,
@@ -94,7 +96,7 @@ class ContactManager:
         """Force/active-body fact keys served (episode facts)."""
         return [key for s in self.specs for key in (s.force_key(), s.active_bodies_key())]
 
-    def metadata(self) -> dict[str, dict]:
+    def metadata(self) -> dict[str, dict[str, JsonValue]]:
         """Static per-group provenance metadata for ``meta["contacts"]``.
 
         Owner/frame/unit/bodies are declarations, not per-step records.
@@ -280,13 +282,13 @@ def _validate_refs(
 
 
 def build_contact_manager(
-    cfg,
+    cfg: JsonValue,
     backend: str,
     device: str = "cpu",
     articulation_names: Optional[Sequence[str]] = None,
     articulation_body_sets: Optional[Mapping[str, Mapping[str, Sequence[str]]]] = None,
-    prop_names: Optional[list] = None,
-    articulated_props: Optional[set] = None,
+    prop_names: Optional[Sequence[str]] = None,
+    articulated_props: Optional[set[str]] = None,
     contact_assets: Optional[Mapping[str, str]] = None,
     contact_factory: Callable[[], object] | None = None,
 ) -> Optional[ContactManager]:

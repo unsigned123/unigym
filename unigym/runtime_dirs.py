@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import glob as _glob
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 #: the single knob's default (unigym.yaml ``runtime_dir`` overrides)
@@ -34,7 +35,7 @@ SERVE_DIR_ENV = "UNIGYM_SERVE_DIR"
 SERVE_GLOB = "unigym-serve-*.json"
 
 
-def runtime_root(cfg: dict | None = None) -> Path:
+def runtime_root(cfg: Mapping[str, object] | None = None) -> Path:
     """The artifact root: cfg['runtime_dir'] or the default."""
     raw = (cfg or {}).get("runtime_dir") or DEFAULT_RUNTIME_DIR
     return Path(str(raw)).expanduser()
@@ -61,7 +62,7 @@ def deaths_dir(cfg: dict | None = None) -> Path:
     return Path(env) if env else runtime_root(cfg) / "deaths"
 
 
-def watch_dir(run_id: str, cfg: dict | None = None) -> Path:
+def watch_dir(run_id: str, cfg: Mapping[str, object] | None = None) -> Path:
     """One run's watcher-artifact home (watch/ + watchers.json)."""
     return runtime_root(cfg) / "watch" / str(run_id)
 

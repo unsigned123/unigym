@@ -196,7 +196,7 @@ def attach_run_id(output_dir: str | Path, pid: int, run_id: str) -> dict | None:
     return _mutate(record_path(output_dir, pid), fn)
 
 
-def set_label(output_dir: str | Path, pid: int, label) -> dict | None:
+def set_label(output_dir: str | Path, pid: int, label: str | None) -> dict[str, object] | None:
     """The WORKER-side label write.
 
     The label's single-writer principle: the run process writes its own

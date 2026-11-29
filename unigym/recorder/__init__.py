@@ -19,11 +19,17 @@ Usage in ``collect.py``::
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+from unigym._typing import JsonValue
+
 from .video import write_mp4
+
+if TYPE_CHECKING:
+    from unigym.cameras.manager import CameraManager
 
 __all__ = ["Recorder", "build_recorder"]
 
@@ -41,7 +47,12 @@ class Recorder:
     mp4 encoding stay here.
     """
 
-    def __init__(self, config: dict | None, num_envs: int, camera_manager: Any = None):
+    def __init__(
+        self,
+        config: Mapping[str, JsonValue] | None,
+        num_envs: int,
+        camera_manager: CameraManager | None = None,
+    ):
         cfg = dict(config or {})
         self._num_envs = int(num_envs)
         self._enabled = bool(cfg.get("enabled", False))
@@ -131,13 +142,17 @@ class Recorder:
         )
 
 
-def _available_names(camera_manager) -> list[str]:
+def _available_names(camera_manager: CameraManager | None) -> list[str]:
     if camera_manager is None:
         return []
-    return list(getattr(camera_manager, "names", []))
+    return list(camera_manager.names)
 
 
-def build_recorder(cfg: dict | None, num_envs: int, camera_manager=None) -> Recorder:
+def build_recorder(
+    cfg: Mapping[str, JsonValue] | None,
+    num_envs: int,
+    camera_manager: CameraManager | None = None,
+) -> Recorder:
     """Factory: build a :class:`Recorder` from the yaml ``recorder:`` section.
 
     The recorder can ONLY bind a rig explicitly declared under ``cameras:``

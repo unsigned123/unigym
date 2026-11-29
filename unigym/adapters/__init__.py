@@ -378,7 +378,7 @@ def apply_spawn_params(
     return merged, overridden
 
 
-def build_adapter(section: dict, num_envs: int, device: str) -> Adapter:
+def build_adapter(section: Mapping[str, JsonValue], num_envs: int, device: str) -> Adapter:
     """Instantiate an adapter from a config dict entry ``{name: ..., **params}``.
 
     DECLARED adapters (a ``PARAMS`` table on the class) are validated

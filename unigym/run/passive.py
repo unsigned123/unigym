@@ -10,14 +10,21 @@ An explicit caller declaration always wins.
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, TypeAlias
 
-from unigym._typing import JsonValue
+from unigym._typing import JsonValue, is_json_object, is_object_sequence
+
+if TYPE_CHECKING:
+    from unigym.robots.base import RobotProfile
+    from unigym.runtime.actions import OrderedActionSpec
+
+    ActionSpecInput: TypeAlias = OrderedActionSpec | Sequence[Mapping[str, JsonValue]]
 
 __all__ = ["declare_passive_joints"]
 
 
-def _driven_joints(action_spec: object, art_name: object) -> set[str]:
+def _driven_joints(action_spec: ActionSpecInput, art_name: JsonValue) -> set[str]:
     """The joint names any action group drives for one articulation."""
     driven: set[str] = set()
     groups = getattr(action_spec, "groups", None)
@@ -28,24 +35,24 @@ def _driven_joints(action_spec: object, art_name: object) -> set[str]:
     else:
         return driven
     for group in entries:
-        if isinstance(group, dict):
-            articulation = group.get("articulation")
-            joints = group.get("joints")
+        if is_json_object(group):
+            articulation: object = group.get("articulation")
+            joints: object = group.get("joints")
         else:
             articulation = getattr(group, "articulation", None)
             joints = getattr(group, "joints", None)
         if articulation not in (None, art_name):
             continue
-        if isinstance(joints, (list, tuple)):
+        if is_object_sequence(joints):
             driven.update(str(joint) for joint in joints)
     return driven
 
 
 def declare_passive_joints(
     entry: dict[str, JsonValue],
-    action_spec: object,
+    action_spec: ActionSpecInput,
     *,
-    profile: object | None = None,
+    profile: RobotProfile | None = None,
 ) -> None:
     """Declare profile joints no emitted action group drives as passive.
 
@@ -72,9 +79,10 @@ def declare_passive_joints(
         try:
             from unigym.robots import build_robot_profile
 
-            profile = build_robot_profile(section)
+            resolved: RobotProfile = build_robot_profile(section)
         except (AttributeError, KeyError, NotImplementedError, TypeError, ValueError):
             return
+        profile = resolved
     sets = dict(profile.joint_sets)
     actuated: list[str] = []
     for joints in sets.values():

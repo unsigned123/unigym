@@ -259,6 +259,11 @@ class EnvBackend(Protocol):
 # --------------------------------------------------------------------------- #
 # The three methods (set_root_state / set_joint_state / settle) are ordinary
 # backend methods gated by Trait.STATE_WRITE; see docs/state_write_contract.md.
+def _ids_tolist(ids: torch.Tensor) -> list[int]:
+    """The normalized env ids as Python ints (error-message rendering only)."""
+    return [int(value) for value in ids]
+
+
 def normalize_state_env_ids(
     env_ids: Sequence[int] | torch.Tensor | None,
     num_envs: int,
@@ -288,7 +293,7 @@ def normalize_state_env_ids(
     if ids.numel():
         low, high = int(ids.min()), int(ids.max())
         if low < 0 or high >= num_envs:
-            raise ValueError(f"env_ids {ids.tolist()} are outside [0, num_envs={num_envs})")
+            raise ValueError(f"env_ids {_ids_tolist(ids)} are outside [0, num_envs={num_envs})")
     return ids
 
 
@@ -521,6 +526,13 @@ def assert_backend_contract(
 # --------------------------------------------------------------------------- #
 # capability gate (used by build_env_backend; needs no backend instance)
 # --------------------------------------------------------------------------- #
+@runtime_checkable
+class _CameraKeySource(Protocol):
+    """The camera-manager face the capability gate reads."""
+
+    def obs_keys(self) -> set[str]: ...
+
+
 def requested_features(kwargs: Mapping[str, object]) -> dict[str, bool]:
     """Map capability name -> requested? from ``build_env_backend`` kwargs.
 
@@ -538,7 +550,14 @@ def requested_features(kwargs: Mapping[str, object]) -> dict[str, bool]:
     except (TypeError, ValueError):
         n_envs = 1
     camera_manager = kwargs.get("camera_manager")
-    camera_keys = set(camera_manager.obs_keys()) if camera_manager is not None else set()
+    if camera_manager is None:
+        camera_keys: set[str] = set()
+    else:
+        if not isinstance(camera_manager, _CameraKeySource):
+            raise TypeError(
+                "camera_manager must expose obs_keys(), got " f"{type(camera_manager).__name__}"
+            )
+        camera_keys = set(camera_manager.obs_keys())
     depth_requested = any(
         key.startswith(f"cam/{name}/") and key.endswith("/depth")
         for name in camera_names
