@@ -42,7 +42,7 @@ def test_fanout_stop_when_participates_through_a_nested_fanout() -> None:
     assert FanOutSink(RecordingSink("plain"), inner).stop_when() is True
 
 
-def testsink_stop_when_detects_the_optional_capability_only() -> None:
+def test_sink_stop_when_detects_the_optional_capability_only() -> None:
     assert sink_stop_when(None) is None
     assert sink_stop_when(RecordingSink("plain")) is None
 
@@ -54,7 +54,7 @@ def testsink_stop_when_detects_the_optional_capability_only() -> None:
     assert stopper.polls == 1
 
 
-def testcombine_stop_keeps_the_single_predicate_unchanged() -> None:
+def test_combine_stop_keeps_the_single_predicate_unchanged() -> None:
     predicate = StopPollingSink(False).stop_when
 
     assert combine_stop(None, None) is None
@@ -62,7 +62,7 @@ def testcombine_stop_keeps_the_single_predicate_unchanged() -> None:
     assert combine_stop(None, predicate) is predicate
 
 
-def testcombine_stop_ors_in_argument_order_with_short_circuit() -> None:
+def test_combine_stop_ors_in_argument_order_with_short_circuit() -> None:
     calls: list[str] = []
 
     def first() -> bool:
@@ -80,7 +80,7 @@ def testcombine_stop_ors_in_argument_order_with_short_circuit() -> None:
     assert calls == ["first"]
 
 
-def testcombine_stop_evaluates_the_second_predicate_when_needed() -> None:
+def test_combine_stop_evaluates_the_second_predicate_when_needed() -> None:
     calls: list[str] = []
 
     def first() -> bool:

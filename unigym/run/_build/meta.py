@@ -57,18 +57,14 @@ from .robot import build_robot_setup
 from .sensing import _build_sensing
 
 if TYPE_CHECKING:
-    from unigym.actuators.ir import ResolvedActuationGroup
     from unigym.adapters.base import Adapter
-    from unigym.assets.plan import AssetPlan
     from unigym.backends.compose import BackendRuntime
     from unigym.commands.base import CommandSampler
     from unigym.director.config import DirectorConfig
     from unigym.io.writer import ShardWriter
     from unigym.packs.loader import PackLoader
-    from unigym.props.base import PropManager
     from unigym.recorder import Recorder
     from unigym.recorder.config import RecorderConfig
-    from unigym.robots.base import RobotProfile
     from unigym.run.spec import RunSpec
     from unigym.runner.base import Runner
     from unigym.runner.sinks.declarations import SinkPlan
@@ -76,7 +72,6 @@ if TYPE_CHECKING:
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import Bridge
     from unigym.runtime.bridge_config import BridgeConfig
-    from unigym.runtime.controllers import ControlRuntime, ResolvedControlPlan
     from unigym.runtime.randomization import EventsConfig
     from unigym.terminations import TerminationGroup
     from unigym.values import ValueStore
@@ -85,7 +80,6 @@ if TYPE_CHECKING:
     from ._shared import RunEnv
     from .bridge import _WiringBundle
     from .env import _EnvBundle
-    from .output import _SinkBundle
     from .sensing import _SensingBundle
 
 
@@ -155,7 +149,7 @@ class _BuildSections:
 
 @dataclass(frozen=True)
 class _PrimaryBuild:
-    """The env plus every construction input the sync stack still needs."""
+    """The frozen spec, built env, and the construction outputs later stages bind to."""
 
     spec: RunSpec
     cfg: dict[str, JsonValue]
@@ -171,15 +165,8 @@ class _PrimaryBuild:
     artifacts_dir: Path | None
     env: RunEnv
     sampler: CommandSampler | None
-    profile: RobotProfile
-    profiles: dict[str, RobotProfile]
     adapter: Adapter
-    prop_manager: PropManager | None
     policy_dt: float
-    control_runtimes: tuple[ControlRuntime, ...]
-    control_plan: ResolvedControlPlan
-    actuation_plans: dict[str, tuple[ResolvedActuationGroup, ...]]
-    asset_plan: AssetPlan | None
     sensing: _SensingBundle
     built: _EnvBundle
     effective_groups: tuple[OrderedActionGroup, ...]
@@ -194,7 +181,6 @@ class _SyncStack:
     logger: DataCollectLogger
     recorder: Recorder
     values: ValueStore
-    sinks: _SinkBundle
     wiring: _WiringBundle
 
 
@@ -203,20 +189,8 @@ def _parse_build_sections(
     sync: SyncConfig,
     cfg: dict[str, JsonValue],
 ) -> _BuildSections:
-    """Parse every section and resolve sink factories before env allocation."""
+    """Parse every section and resolve sink factories before backend and env allocation."""
     reject_removed_actuator_sources(cfg)
-    backend_label = spec.backend
-    # Explicit selection is verified at the build boundary for the isaaclab
-    # family: a missing stack / wrong major / missing newton extra raises
-    # ``BackendSelectionError`` here instead of surfacing later as a
-    # ``TypeError`` on ``env_kwargs is None``.  The returned canonical name is
-    # re-resolved so downstream faces use the verified identity.
-    spec_backend = backend_spec(backend_label)
-    if spec_backend.name in _ISAACLAB_FAMILY_BACKENDS:
-        canonical = select_backend(spec_backend.name)
-        backend_label = canonical
-        materialize_pack_actuators(spec.pack_runtime, canonical)
-    runtime = backend_runtime(backend_label)
     loader = spec.pack_runtime
     # The runner kind is frozen in the spec.  Only a sync run owns the collect
     # output stack (sink/writer/logger/recorder/bridge); an external run leaves
@@ -245,6 +219,21 @@ def _parse_build_sections(
         runner_kind=spec.runner_kind,
         config_path=spec.config_path,
     )
+    # Backend selection and pack materialization run only after every section
+    # parser has accepted the config, so an invalid config fails before any
+    # registration side effect.
+    backend_label = spec.backend
+    # Explicit selection is verified at the build boundary for the isaaclab
+    # family: a missing stack / wrong major / missing newton extra raises
+    # ``BackendSelectionError`` here instead of surfacing later as a
+    # ``TypeError`` on ``env_kwargs is None``.  The returned canonical name is
+    # re-resolved so downstream faces use the verified identity.
+    spec_backend = backend_spec(backend_label)
+    if spec_backend.name in _ISAACLAB_FAMILY_BACKENDS:
+        canonical = select_backend(spec_backend.name)
+        backend_label = canonical
+        materialize_pack_actuators(spec.pack_runtime, canonical)
+    runtime = backend_runtime(backend_label)
     return _BuildSections(
         output_enabled=output_enabled,
         backend_label=backend_label,
@@ -427,15 +416,8 @@ def _build_primary(
         artifacts_dir=artifacts_dir,
         env=env,
         sampler=built["sampler"],
-        profile=profile,
-        profiles=profiles,
         adapter=adapter,
-        prop_manager=prop_manager,
         policy_dt=built["policy_dt"],
-        control_runtimes=control_runtimes,
-        control_plan=control_plan,
-        actuation_plans=actuation_plans,
-        asset_plan=asset_plan,
         sensing=sensing,
         built=built,
         effective_groups=effective_groups,
@@ -612,7 +594,6 @@ def _build_sync_stack(
         logger=logger,
         recorder=recorder,
         values=values,
-        sinks=sinks,
         wiring=wiring,
     )
 
