@@ -2,6 +2,65 @@
 
 ## Unreleased
 
+Breaking: run build responsibility and config ownership moved to domain owners.
+
+- `RunSpec` no longer has `props`, `contacts`, `director` or `terminations`.
+  Those sections stay in `spec.cfg` and are parsed by their owners.  The
+  constructor keywords `props=` / `contacts=` / `director=` /
+  `terminations=` are removed with the fields.
+- `SyncOutputSpec.artifacts` is removed.  `--no-artifacts` remains a CLI knob
+  consumed by `collect_cli`'s artifact-dir resolution and is not duplicated on
+  the output spec.
+- `build_live` is now orchestration only: it parses/validates every section
+  before env allocation, then calls owner parsers and owner factories in a
+  fixed order.  Domain parsers receive explicit sections, never `RunSpec` or
+  the whole run config.
+- Section parsers/factories and their owners:
+  - `runtime.bridge_config.parse_bridge_config` / `build_bridge`;
+  - `cameras.config.parse_camera_config` / `mount_body_cameras`, and
+    `cameras.build_camera_manager(CameraConfig, ...)`;
+  - `contacts.config.parse_contact_config` / `fixture_prop_names`, and
+    `contacts.build_contact_manager(ContactConfig | None, ...)`;
+  - `recorder.config.parse_recorder_config`, and
+    `recorder.build_recorder(RecorderConfig, ...)`;
+  - `director.config.parse_director_config`, and
+    `Director(config=DirectorConfig, ...)`;
+  - `runtime.randomization.parse_events_config` / `build_events`;
+  - `terminations.config.build_core_termination_group`;
+  - `env.lighting.resolve_effective_lighting`;
+  - `runner.sinks.declarations.resolve_sink_plan` / `SinkPlan`,
+    `runner.sinks.collect.build_collect_sink` and
+    `runner.sinks.selection` stop/metric helpers;
+  - `runner.replay.build_trace_replay`;
+  - `core.identity.build_run_identity` / `world_id` /
+    `initializer_reset_seed`;
+  - `watchers.config.load_watch_specs`;
+  - `assets.plan.build_asset_plan`;
+  - `env.backends.base.assert_run_env_ownership`;
+  - `packs.actuators.materialize_pack_actuators`;
+  - `actuators.config.reject_removed_actuator_sources`.
+- Programmatic authoring and the spec freeze moved out of the private build
+  package: `unigym.run._build.assembly` -> `unigym.run._spec.assembly` and
+  `unigym.run._build.spec_inputs` -> `unigym.run._spec.inputs`.  Pure config
+  narrowing helpers live in `unigym.run._config`.  There is no re-export shim
+  for the old paths.
+- The private build package keeps only composition: `_shared.RunEnv`,
+  `meta`, `env`, `robot`, `sensing`, `output` and `bridge`.
+
+Migration:
+
+| Old | New |
+|---|---|
+| `spec.props` / `spec.contacts` / `spec.director` / `spec.terminations` | `spec.cfg["props"]` / `["contacts"]` / `["director"]` / `["terminations"]` |
+| `SyncOutputSpec.artifacts` | no field; `--no-artifacts` is a CLI-only knob |
+| `from unigym.run._build.assembly import ...` | `from unigym.run._spec.assembly import ...` |
+| `from unigym.run._build.spec_inputs import ...` | `from unigym.run._spec.inputs import ...` |
+| `from unigym.run._build._shared import _config_*` | `from unigym.run._config import _config_*` |
+| `build_camera_manager(cameras, obs, ...)` | `parse_camera_config(...)` then `build_camera_manager(config, backend=..., ...)` |
+| `build_contact_manager(cfg, ...)` | `parse_contact_config(...)` then `build_contact_manager(config, ...)` |
+| `build_recorder(cfg, ...)` | `build_recorder(parse_recorder_config(...), ...)` |
+| `Director(env, cfg=...)` | `Director(env, config=DirectorConfig(...), ...)` |
+
 Breaking: sink, output and replay configuration are runner-owned.
 
 - `RunSpec` no longer has `output`, `replay`, `sinks` or `custom_sink`.
@@ -69,11 +128,12 @@ Breaking: `Run.cfg` is removed.
   `run.spec.cfg`.  There is no alias or deprecation window.  A `Run` freezes
   its construction inputs once and drops them after `run.spec`, so it no
   longer retains the raw config or the builder knobs.
-- Programmatic authoring and the spec freeze live in the private
-  `unigym.run._build` package (`assembly.py`, `spec_inputs.py`); `run.api`
-  keeps only the public factories and the live session.  The build package's
-  `build_live` / `build_run` exports are lazy (PEP 562), so importing
-  `unigym.run.api` does not import a composition engine.
+- Programmatic authoring and the spec freeze live in `unigym.run._spec`
+  (`assembly.py`, `inputs.py`) with shared config helpers in
+  `unigym.run._config`; `run.api` keeps only the public factories and the live
+  session.  The private build package's `build_live` / `build_run` exports are
+  lazy (PEP 562), so importing `unigym.run.api` does not import a composition
+  engine.
 
 Breaking: the runner kind is required at `Run` construction.
 
