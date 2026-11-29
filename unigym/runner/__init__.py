@@ -14,17 +14,35 @@ from unigym._typing import JsonValue
 from unigym.sink import ResetAwareSink, RewindAwareSink, Sink, StoppingSink, TerminalSink
 
 from .base import Runner, StepResult
-from .external import ActionFn, ExternalRunner
-from .sinks import CollectSink
-from .sync import SyncRunner
 
 if TYPE_CHECKING:
     from unigym.env.backends.base import EnvBackend
 
-_RUNNER_KINDS: dict[str, type[SyncRunner] | type[ExternalRunner]] = {
-    "sync": SyncRunner,
-    "external": ExternalRunner,
-}
+    from .external import ActionFn, ExternalRunner
+    from .sinks import CollectSink
+    from .sync import SyncRunner
+
+
+def __getattr__(name: str) -> type[SyncRunner] | type[ExternalRunner] | type[CollectSink]:
+    """Resolve the concrete runner/sink classes on first access (PEP 562).
+
+    Keeping ``SyncRunner``, ``ExternalRunner`` and ``CollectSink`` lazy means
+    importing a runner declaration does not execute ``runner.sync`` or the
+    torch-backed collect sink at package import time.
+    """
+    if name == "SyncRunner":
+        from .sync import SyncRunner
+
+        return SyncRunner
+    if name == "ExternalRunner":
+        from .external import ExternalRunner
+
+        return ExternalRunner
+    if name == "CollectSink":
+        from .sinks import CollectSink
+
+        return CollectSink
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _reject_unknown_options(kind: str, options: Mapping[str, JsonValue]) -> None:
@@ -49,8 +67,15 @@ def make_runner(
     ``options`` is reserved for kind-specific settings; unknown kinds and
     options fail fast.
     """
-    if kind not in _RUNNER_KINDS:
-        known = ", ".join(sorted(_RUNNER_KINDS))
+    from .external import ExternalRunner
+    from .sync import SyncRunner
+
+    runner_kinds: dict[str, type[SyncRunner] | type[ExternalRunner]] = {
+        "sync": SyncRunner,
+        "external": ExternalRunner,
+    }
+    if kind not in runner_kinds:
+        known = ", ".join(sorted(runner_kinds))
         raise ValueError(f"unknown runner kind {kind!r} (known: {known})")
     extra = {} if options is None else dict(options)
     if kind == "sync":
