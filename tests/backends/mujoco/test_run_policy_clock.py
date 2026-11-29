@@ -93,13 +93,13 @@ def test_run_owned_articulation_supplies_actuation_on_flat_world(tiny_mjcf: Path
         backend="mujoco",
     )
     try:
-        instance = run.build()
+        run.build()
 
         emitted = run.cfg["articulations"][0]["actuation"]
         assert emitted == ACTUATION
         assert run.cfg["world_base"]["mjcf"].endswith("flat_ground.xml")
-        assert ("tiny", "tiny") in instance.env.controls
-        assert instance.env.controls[("tiny", "tiny")].drive == "position_pd"
+        assert ("tiny", "tiny") in run.env.controls
+        assert run.env.controls[("tiny", "tiny")].drive == "position_pd"
     finally:
         run.close()
 
@@ -108,11 +108,11 @@ def test_policy_control_dt_is_authoritative_in_the_meta_and_runner(tiny_mjcf: Pa
     """A declared policy period overrides the adapter period (0.02) everywhere."""
     run = Run(_clock_cfg(tiny_mjcf, 0.1), inspect=True)
     try:
-        instance = run.build()
+        run.build()
 
-        assert instance.writer.meta["policy_dt"] == 0.1
-        assert instance.env.controls[("tiny", "tiny")].control_dt == 0.1
-        assert run.runner("sync").control_dt == 0.1
+        assert run.runner.writer.meta["policy_dt"] == 0.1
+        assert run.env.controls[("tiny", "tiny")].control_dt == 0.1
+        assert run.select_runner("sync").control_dt == 0.1
     finally:
         run.close()
 
@@ -121,10 +121,10 @@ def test_policy_control_dt_falls_back_to_the_adapter_period(tiny_mjcf: Path) -> 
     """Without a binding period the adapter's explicit value is the fallback."""
     run = Run(_clock_cfg(tiny_mjcf, None), inspect=True)
     try:
-        instance = run.build()
+        run.build()
 
-        assert instance.writer.meta["policy_dt"] == 0.02
-        assert instance.env.controls[("tiny", "tiny")].control_dt == 0.02
+        assert run.runner.writer.meta["policy_dt"] == 0.02
+        assert run.env.controls[("tiny", "tiny")].control_dt == 0.02
     finally:
         run.close()
 
@@ -133,7 +133,8 @@ def test_run_meta_carries_the_observation_schema(tiny_mjcf: Path) -> None:
     """``meta['observations']`` is the schema snapshot; the catalog is gone."""
     run = Run(_clock_cfg(tiny_mjcf, None), inspect=True)
     try:
-        meta = run.build(inspect=True).writer.meta
+        run.build(inspect=True)
+        meta = run.runner.writer.meta
         assert meta["observations"]["version"] == 2
         assert "articulation/tiny/joint_pos" in meta["observations"]["keys"]
         assert "obs_catalog" not in meta

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import torch
 
@@ -19,9 +18,6 @@ from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
 from unigym.runtime.rewind_providers import RunnerLifecycleProvider
 from unigym.values import ValueStore
 from unigym.world import World
-
-if TYPE_CHECKING:
-    from unigym.run.instance import RunInstance
 
 TINY_ARM = Path(__file__).resolve().parents[2] / "_support" / "data" / "tiny_arm.xml"
 JOINTS = ("shoulder", "elbow")
@@ -88,35 +84,35 @@ def _run(tmp_path: Path, *, custom_sink: bool = False) -> Run:
     )
 
 
-def _value_sink(instance: RunInstance) -> ValuePublishingSink:
-    """The sink is its own provider; discovery proves the built instance."""
+def _value_sink(run: Run) -> ValuePublishingSink:
+    """The sink is its own provider; discovery proves the built run."""
     providers = [
         provider
-        for provider in instance.rewind_providers
+        for provider in run.runner.rewind_providers
         if getattr(provider, "name", None) == ValuePublishingSink.name
     ]
-    assert len(providers) == 1, [getattr(p, "name", None) for p in instance.rewind_providers]
+    assert len(providers) == 1, [getattr(p, "name", None) for p in run.runner.rewind_providers]
     sink = providers[0]
     assert isinstance(sink, ValuePublishingSink)
     return sink
 
 
 def test_build_creates_one_store_and_binds_it_to_the_sampler(tmp_path):
-    """The instance stores the store and hands the same view to the sampler."""
+    """The runner stores the store and hands the same view to the sampler."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
-        sampler = instance.sampler
+        run.build(inspect=True)
+        sampler = run.runner.sampler
 
         assert isinstance(sampler, RecordingSampler)
-        assert isinstance(instance.values, ValueStore)
-        assert instance.values.num_envs == instance.env.num_envs
-        assert sampler.value_views == [instance.values]
+        assert isinstance(run.runner.values, ValueStore)
+        assert run.runner.values.num_envs == run.env.num_envs
+        assert sampler.value_views == [run.runner.values]
 
-        instance.values.publish(
+        run.runner.values.publish(
             "user",
             "user/value",
-            torch.zeros(instance.values.num_envs, device=instance.values.device),
+            torch.zeros(run.runner.values.num_envs, device=run.runner.values.device),
         )
         assert sampler.value_views[0].get("user/value") is not None
     finally:
@@ -124,33 +120,33 @@ def test_build_creates_one_store_and_binds_it_to_the_sampler(tmp_path):
 
 
 def test_the_store_joins_rewind_providers_exactly_once(tmp_path):
-    """The instance-owned store is a single named rewind provider."""
+    """The runner-owned store is a single named rewind provider."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
+        run.build(inspect=True)
 
-        names = [provider.name for provider in instance.rewind_providers]
+        names = [provider.name for provider in run.runner.rewind_providers]
         assert names.count("values") == 1
-        provider = next(p for p in instance.rewind_providers if p.name == "values")
-        assert provider is instance.values
+        provider = next(p for p in run.runner.rewind_providers if p.name == "values")
+        assert provider is run.runner.values
     finally:
         run.close()
 
 
-def test_two_runners_over_one_instance_do_not_rebind_values(tmp_path):
+def test_two_runners_over_one_run_do_not_rebind_values(tmp_path):
     """The sync selector returns the build-owned runner and binds values once."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
-        sampler = instance.sampler
+        run.build(inspect=True)
+        sampler = run.runner.sampler
         assert isinstance(sampler, RecordingSampler)
 
-        first = make_runner(instance.env, "sync", sync_runner=instance.runner)
-        second = make_runner(instance.env, "sync", sync_runner=instance.runner)
+        first = make_runner(run.env, "sync", sync_runner=run.runner)
+        second = make_runner(run.env, "sync", sync_runner=run.runner)
 
-        assert first is instance.runner
+        assert first is run.runner
         assert second is first
-        assert sampler.value_views == [instance.values]
+        assert sampler.value_views == [run.runner.values]
     finally:
         run.close()
 
@@ -159,44 +155,52 @@ def test_build_attaches_the_lifecycle_provider_to_the_one_runner(tmp_path):
     """The build owns exactly one lifecycle provider for the build-owned runner."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
+        run.build(inspect=True)
 
         lifecycle = [
             provider
-            for provider in instance.rewind_providers
+            for provider in run.runner.rewind_providers
             if isinstance(provider, RunnerLifecycleProvider)
         ]
         assert len(lifecycle) == 1
-        assert lifecycle[0].runner is instance.runner
+        assert lifecycle[0].runner is run.runner
     finally:
         run.close()
 
 
-def test_custom_sink_factory_receives_the_instance_store_publisher(tmp_path):
+def test_custom_sink_factory_receives_the_run_store_publisher(tmp_path):
     """The construction context publisher is backed by the run's one store."""
     run = _run(tmp_path, custom_sink=True)
     try:
-        instance = run.build(inspect=True)
-        sampler = instance.sampler
-        sink = _value_sink(instance)
+        run.build(inspect=True)
+        sampler = run.runner.sampler
+        sink = _value_sink(run)
 
         assert not hasattr(sink.publisher, "get")
         assert not hasattr(sink.publisher, "snapshot")
         assert isinstance(sampler, RecordingSampler)
-        assert sampler.value_views == [instance.values]
-        names = [provider.name for provider in instance.rewind_providers]
+        assert sampler.value_views == [run.runner.values]
+        names = [provider.name for provider in run.runner.rewind_providers]
         assert names.count("values") == 1
         assert names.count(ValuePublishingSink.name) == 1
 
         sink.publisher.publish(
             sink.value,
-            torch.ones(instance.values.num_envs, 1, device=instance.values.device),
+            torch.ones(
+                run.runner.values.num_envs,
+                1,
+                device=run.runner.values.device,
+            ),
         )
-        stored = instance.values.get(sink.value)
+        stored = run.runner.values.get(sink.value)
         assert stored is not None
         assert torch.equal(
             stored,
-            torch.ones(instance.values.num_envs, 1, device=instance.values.device),
+            torch.ones(
+                run.runner.values.num_envs,
+                1,
+                device=run.runner.values.device,
+            ),
         )
     finally:
         run.close()
@@ -206,10 +210,10 @@ def test_sink_publication_and_rewind_share_one_store(tmp_path):
     """A value published through the sink face is restored by the store provider."""
     run = _run(tmp_path, custom_sink=True)
     try:
-        instance = run.build(inspect=True)
-        sink = _value_sink(instance)
-        provider = next(p for p in instance.rewind_providers if p.name == "values")
-        assert provider is instance.values
+        run.build(inspect=True)
+        sink = _value_sink(run)
+        provider = next(p for p in run.runner.rewind_providers if p.name == "values")
+        assert provider is run.runner.values
 
         sink.publisher.publish(sink.value, torch.tensor([[1.0]]))
         state = provider.rewind_state()
@@ -217,7 +221,7 @@ def test_sink_publication_and_rewind_share_one_store(tmp_path):
 
         provider.apply_rewind_state(state)
 
-        restored = instance.values.get(sink.value)
+        restored = run.runner.values.get(sink.value)
         assert restored is not None
         assert torch.equal(restored, torch.tensor([[1.0]]))
     finally:

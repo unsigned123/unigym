@@ -188,9 +188,9 @@ def _run(
     )
 
 
-def _primary_sink(instance) -> object:
+def _primary_sink(run: Run) -> object:
     """Strip the unchanged timeline/bridge tail to reach the primary composition."""
-    outer = instance.sink
+    outer = run.runner.sink
     assert isinstance(outer, FanOutSink)
     timeline_chain = outer.sinks[0]
     assert isinstance(timeline_chain, FanOutSink)
@@ -203,14 +203,14 @@ def test_build_defaults_to_one_collect_sink_and_stamps_run_identity(
     """An absent selection keeps the built-in collect sink and the identity."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
-        collect = _primary_sink(instance)
+        run.build(inspect=True)
+        collect = _primary_sink(run)
         assert isinstance(collect, CollectSink)
         assert not hasattr(collect, "env")
-        assert instance.stop_when() is False
-        assert instance.spec.sinks is None
-        assert instance.spec.custom_sink is None
-        assert getattr(instance.env, "run_identity", None) is not None
+        assert run.runner.stop_when() is False
+        assert run.spec.sinks is None
+        assert run.spec.custom_sink is None
+        assert getattr(run.env, "run_identity", None) is not None
     finally:
         run.close()
 
@@ -229,17 +229,17 @@ def test_build_custom_sink_shorthand_is_the_sole_sink(tmp_path: Path) -> None:
         sink=SinkSpec(factory=factory, options={"target_episodes": 2}),
     )
     try:
-        instance = run.build(inspect=True)
+        run.build(inspect=True)
         spec = run.spec
         assert len(contexts) == 1
         ctx = contexts[0]
         assert ctx.spec is spec
         assert ctx.options == {"target_episodes": 2}
         assert ctx.run_identity is not None
-        assert ctx.run_identity is getattr(instance.env, "run_identity", None)
+        assert ctx.run_identity is getattr(run.env, "run_identity", None)
 
-        assert _primary_sink(instance) is custom_sink
-        assert instance.stop_when() is True
+        assert _primary_sink(run) is custom_sink
+        assert run.runner.stop_when() is True
     finally:
         run.close()
 
@@ -271,12 +271,12 @@ def test_build_explicit_collect_selection_builds_the_builtin_collect_sink(
     """``sinks=[CollectSinkSpec()]`` resolves through the build-owned collect."""
     run = _run(tmp_path, sinks=(CollectSinkSpec(),))
     try:
-        instance = run.build(inspect=True)
-        primary = _primary_sink(instance)
+        run.build(inspect=True)
+        primary = _primary_sink(run)
         assert isinstance(primary, CollectSink)
         assert not hasattr(primary, "env")
-        assert instance.stop_when() is False
-        assert getattr(instance.env, "run_identity", None) is not None
+        assert run.runner.stop_when() is False
+        assert getattr(run.env, "run_identity", None) is not None
     finally:
         run.close()
 
@@ -294,14 +294,14 @@ def test_build_explicit_custom_selection_uses_the_factory(tmp_path: Path) -> Non
         sinks=(SinkSpec(factory=factory, options={"target_episodes": 2}),),
     )
     try:
-        instance = run.build(inspect=True)
+        run.build(inspect=True)
         assert len(contexts) == 1
         ctx = contexts[0]
         assert ctx.options == {"target_episodes": 2}
         assert ctx.run_identity is not None
-        assert ctx.run_identity is getattr(instance.env, "run_identity", None)
-        assert _primary_sink(instance) is custom_sink
-        assert instance.stop_when() is True
+        assert ctx.run_identity is getattr(run.env, "run_identity", None)
+        assert _primary_sink(run) is custom_sink
+        assert run.runner.stop_when() is True
     finally:
         run.close()
 
@@ -313,11 +313,11 @@ def _run_zero_actions(run: Run) -> dict:
         return (NamedAction.zeros(1, "tiny", JOINTS, "position"),)
 
     try:
-        instance = run.build(inspect=True)
-        runner = run.runner("sync")
-        total = int(instance.spec.total_steps)
+        run.build(inspect=True)
+        runner = run.select_runner("sync")
+        total = int(run.spec.total_steps)
         t = 0
-        while t < total and not instance.stop_when():
+        while t < total and not run.runner.stop_when():
             runner.tick(actions_override=zero_actions(t))
             t += 1
         return runner.sink.on_run_end()
@@ -375,8 +375,8 @@ def test_build_explicit_multi_selection_fans_out_in_declaration_order(
         ),
     )
     try:
-        instance = run.build(inspect=True)
-        primary = _primary_sink(instance)
+        run.build(inspect=True)
+        primary = _primary_sink(run)
         assert isinstance(primary, FanOutSink)
         assert len(primary.sinks) == 2
         assert isinstance(primary.sinks[0], CollectSink)
@@ -390,7 +390,7 @@ def test_run_step_external_requires_actions_and_has_no_steps_loop(tmp_path: Path
     """``Run.step`` drives the external env clock; ``Run.steps`` stays sync-only."""
     run = _run(tmp_path)
     try:
-        run.runner("external")
+        run.select_runner("external")
         with pytest.raises(RuntimeError, match="actions"):
             run.step()
         result = run.step((NamedAction.zeros(1, "tiny", JOINTS, "position"),))

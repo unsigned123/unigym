@@ -9,7 +9,6 @@ import pytest
 from unigym._typing import JsonValue
 from unigym.model import Body, ModelIR, ModelSet, Table
 from unigym.run.api import Run
-from unigym.run.instance import RunInstance
 
 
 def _cfg() -> dict[str, JsonValue]:
@@ -74,58 +73,58 @@ class _EditEnv:
         self.calls.append("close")
 
 
-def _instance(backend: str, env: object) -> RunInstance:
-    return RunInstance(
-        spec=SimpleNamespace(backend=backend),
-        env=env,
-        bridge=None,
-        runner=None,
-    )
+def _run(backend: str, env: object) -> Run:
+    run = Run(_cfg())
+    run._spec = SimpleNamespace(backend=backend)
+    run._env = env
+    return run
 
 
-def test_run_instance_delegates_to_the_live_env() -> None:
-    """RunInstance.model_edit -> env.model_edit without stepping."""
+def test_run_model_edit_delegates_to_the_live_env() -> None:
+    """Run.model_edit -> env.model_edit without stepping."""
     env = _EditEnv()
-    instance = _instance("mujoco", env)
+    run = _run("mujoco", env)
 
-    assert instance.model_edit() == "editor"
+    assert run.model_edit() == "editor"
     assert env.calls == ["model_edit"]
     assert env.steps == 0
 
 
-def test_run_instance_rejects_a_backend_without_the_trait() -> None:
+def test_run_model_edit_rejects_a_backend_without_the_trait() -> None:
     """The IsaacLab 3 PhysX stub declares no MODEL_EDIT; the facade names the trait."""
-    instance = _instance("isaaclab3_physx", _EditEnv())
+    run = _run("isaaclab3_physx", _EditEnv())
     with pytest.raises(NotImplementedError, match=r"isaaclab3_physx.*MODEL_EDIT"):
-        instance.model_edit()
+        run.model_edit()
 
 
-def test_run_instance_rejects_a_closed_run() -> None:
+def test_run_model_edit_rejects_a_closed_run() -> None:
     """A closed run cannot open a model-edit transaction."""
-    instance = _instance("mujoco", _EditEnv())
-    instance.close()
+    run = _run("mujoco", _EditEnv())
+    run.close()
     with pytest.raises(RuntimeError, match="closed: model edits"):
-        instance.model_edit()
+        run.model_edit()
 
 
-def test_run_instance_rejects_a_missing_env_method() -> None:
+def test_run_model_edit_rejects_a_missing_env_method() -> None:
     """A declared trait with no env method still fails loudly."""
     env = SimpleNamespace(model_set=_model_set())
-    instance = _instance("mujoco", env)
+    run = _run("mujoco", env)
     with pytest.raises(NotImplementedError, match="no model_edit"):
-        instance.model_edit()
+        run.model_edit()
 
 
 def test_run_model_edit_builds_lazily_and_delegates(monkeypatch) -> None:
-    """Run.model_edit builds once and delegates to the instance."""
+    """Run.model_edit builds once and delegates to the env."""
     run = Run(_cfg())
     env = _EditEnv()
-    instance = _instance("mujoco", env)
     builds: list[str] = []
 
-    def build(inspect: bool = False) -> RunInstance:
+    def build(inspect: bool = False) -> Run:
+        del inspect
         builds.append("build")
-        return instance
+        run._spec = SimpleNamespace(backend="mujoco")
+        run._env = env
+        return run
 
     monkeypatch.setattr(run, "build", build)
 
@@ -148,12 +147,10 @@ def test_run_model_edit_closed_run_fails_before_building(monkeypatch) -> None:
         run.model_edit()
 
 
-def test_run_model_stays_a_read_only_modelset(monkeypatch) -> None:
+def test_run_model_stays_a_read_only_modelset() -> None:
     """``run.model`` is the published ModelSet, never the editor."""
-    run = Run(_cfg())
     env = _EditEnv()
-    instance = _instance("mujoco", env)
-    monkeypatch.setattr(run, "build", lambda inspect=False: instance)
+    run = _run("mujoco", env)
 
     model = run.model
     assert isinstance(model, ModelSet)

@@ -11,7 +11,6 @@ import unigym.runner
 import unigym.sink
 from tests._support.fakes.external_sink import TerminalDrainSink
 from unigym.core.episode_termination import EpisodeOutcome, Termination, TerminationSource
-from unigym.run.instance import Sink as InstanceSink
 from unigym.runner.sinks import FanOutSink
 from unigym.sink import ResetAwareSink, RewindAwareSink, Sink, StoppingSink, TerminalSink
 
@@ -44,13 +43,12 @@ class _OtherRecordingSink(_RecordingSink):
     """Second sink class so the fan-out summary keys stay distinct."""
 
 
-def test_root_runner_and_instance_reexport_the_canonical_sink():
+def test_root_and_runner_reexport_the_canonical_sink():
     """Every advertised import path resolves to the one canonical object."""
     assert "Sink" in unigym.__all__
     assert "Sink" in unigym.runner.__all__
     assert unigym.Sink is unigym.sink.Sink
     assert unigym.runner.Sink is unigym.sink.Sink
-    assert InstanceSink is unigym.sink.Sink
 
 
 def test_runner_reexports_the_capability_protocols():

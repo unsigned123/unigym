@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from unigym.backends.isaaclab2.query import Isaaclab2Query
 from unigym.query import EntityRef, Query, QueryCapabilityError
 from unigym.query.errors import QueryStaleError
-from unigym.run.instance import RunInstance
 
 pytestmark = [
     pytest.mark.sim,
@@ -19,22 +16,14 @@ pytestmark = [
 ARTICULATION = "cartpole"
 
 
-def test_env_query_is_cached_and_matches_run_query(cartpole_env) -> None:
-    """env.query is one cached Isaaclab2Query reused by run.query."""
+def test_env_query_is_cached(cartpole_env) -> None:
+    """env.query is one cached Isaaclab2Query handle."""
     query = cartpole_env.query
 
     assert isinstance(query, Isaaclab2Query)
     assert isinstance(query, Query)
     assert query is cartpole_env.query
     assert query.backend == "isaaclab2"
-
-    instance = RunInstance(
-        spec=SimpleNamespace(backend="isaaclab2"),
-        env=cartpole_env,
-        bridge=None,
-        runner=None,
-    )
-    assert instance.query is query
 
 
 def test_model_facts_and_live_body_state(cartpole_env) -> None:

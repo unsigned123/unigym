@@ -30,18 +30,23 @@ class _RunSeam:
         self.instance = SimpleNamespace(env=self.runner_obj.env)
         _RunSeam.instances.append(self)
 
-    def build(self) -> SimpleNamespace:
-        """Return the live instance or fail through the injected build fault."""
+    def build(self) -> _RunSeam:
+        """Return the live run or fail through the injected build fault."""
         self.build_calls += 1
         if _RunSeam.fail_build:
             raise RuntimeError("run build failure")
-        return self.instance
+        return self
 
-    def runner(self, kind: str | None = None) -> FakeRunner:
+    def select_runner(self, kind: str | None = None) -> FakeRunner:
         """Return the one runner the builder must accept as ExternalRunner."""
         if kind != "external":
             raise AssertionError(f"unexpected runner kind {kind!r}")
         return self.runner_obj
+
+    @property
+    def env(self) -> object:
+        """The seam's live env, matching the public Run surface."""
+        return self.instance.env
 
     def close(self) -> None:
         """Record the failure-path close without touching engine state."""

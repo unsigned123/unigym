@@ -93,8 +93,8 @@ with a fresh post-`on_step` snapshot.  The timing is fixed:
 ## Sink protocol
 
 The public contract is `unigym.sink.Sink`.  It is re-exported as `unigym.Sink`
-and `unigym.runner.Sink`; `unigym.run.instance.Sink` resolves to the same
-object.  It has exactly four required callbacks, driven only by `SyncRunner`:
+and `unigym.runner.Sink`.  It has exactly four required callbacks, driven only
+by `SyncRunner`:
 
 - `on_step(t, bundle)` — pre-reset data side.
 - `on_episode_end(env_ids, bundle)` — episode-end data side, before the reset
@@ -276,9 +276,9 @@ controls of one articulation keep the historical last-write-wins row.  A
 zero-tick run has no view, so it still writes the build-time summary.
 
 `stop_when` is optional and read-only.  `FanOutSink.stop_when` ORs its
-children.  `build_instance` combines every selected sink's predicate (the
+children.  `build_live` combines every selected sink's predicate (the
 built-in `CollectSink` contributes none), so a selected custom sink owns the
-early-stop decision.  The CLI passes `instance.stop_when` to `runner.run`; a
+early-stop decision.  The CLI passes `run.runner.stop_when` to `runner.run`; a
 sink never stops a run itself.
 
 ### Stateful sinks and rewind
@@ -315,15 +315,15 @@ live-only and never reads the env-level joint-limit compatibility views; joint
 limits are owned by `ArticulationRuntime.joint_pos_limits` in record/policy
 joint order.
 
-`build_instance` creates the run's one `ValueStore` **before** `_build_sinks`
+`build_live` creates the run's one `ValueStore` **before** `_build_sinks`
 and before `_build_bridge_and_wiring`.  `_build_sinks` hands
-`values.publisher("sink")` to `SinkContext.values`, and the run build stores the
-store as `RunInstance.values`; `sampler.bind_env(env)` and
+`values.publisher("sink")` to `SinkContext.values`, and the built sync runner
+owns the store as `run.runner.values`; `sampler.bind_env(env)` and
 `sampler.bind_values(values)` run at the live-instance construction seam,
-before any runner exists.  `SyncRunner` never binds, so multiple runners over
-one cached `RunInstance` cannot rebind.  The store is stored as
-`RunInstance.values` and joins `rewind_providers` as the `"values"` provider
-exactly once; a custom sink must not expose the store as a second provider.
+before any runner exists.  `SyncRunner` never binds, so multiple runner
+selections over one cached `Run` cannot rebind.  The store joins
+`rewind_providers` as the `"values"` provider exactly once; a custom sink must
+not expose the store as a second provider.
 Watchers are debug-only: they receive no value publisher and the watcher engine
 joins as `"watchers"` for specs, trigger state and template windows only.  The
 command-sampler lifecycle is documented in `command_sampler_contract.md`; the

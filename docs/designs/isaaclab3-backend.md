@@ -302,7 +302,7 @@ docs/testing.md                                           - lane/env/marker tabl
   importable `newton` / `mujoco-warp` / `warp`. `isaaclab3_physx` requires
   only `isaaclab >= 3`. `isaaclab2` requires `isaaclab < 3`. Failures raise
   `BackendSelectionError{error, hint}`.
-- **Build boundary**: `build_instance` verifies the explicitly chosen
+- **Build boundary**: `build_live` verifies the explicitly chosen
   backend's stack before constructing any env; `env_kwargs` constructs the
   real env and reports teaching errors, never an internal `TypeError`.
 - **`BackendSpec`** (unchanged fields in this slice): both entries fill

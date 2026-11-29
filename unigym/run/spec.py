@@ -5,7 +5,7 @@
 resolution, placeholder expansion, label/override validation and the CLI
 overrides -- and freezes the result into a :class:`RunSpec`.  It never
 builds an engine object: profiles, adapters, managers, envs, sinks and the
-bridge are all constructed by :func:`unigym.run.build.build_instance`.
+bridge are all constructed by :func:`unigym.run.build.build_live`.
 
 The input ``cfg`` dict is deep-copied first, so callers may reuse their
 parsed yaml document.

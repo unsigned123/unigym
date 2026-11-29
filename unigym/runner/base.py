@@ -6,7 +6,7 @@ verbatim mapping of the values the engine already computes per tick -- no
 new semantics, no extra RNG.
 
 ``Runner`` is the structural contract every driver implements:
-four methods only, no ownership of the underlying ``RunInstance``.
+four methods only, no ownership of the borrowed env.
 """
 
 from __future__ import annotations
@@ -37,9 +37,9 @@ class StepResult:
 class Runner(Protocol):
     """Time/control-flow owner of one constructed run.
 
-    A runner *borrows* a ``RunInstance``: it never closes it.  The four
-    methods are the whole contract; new drivers compose them instead of
-    extending this protocol.
+    A runner *borrows* the live env: it never closes it.  The four methods
+    are the whole contract; new drivers compose them instead of extending
+    this protocol.
     """
 
     def tick(

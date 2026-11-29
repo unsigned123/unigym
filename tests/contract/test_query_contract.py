@@ -10,19 +10,17 @@ import pytest
 from unigym.backends.compose import BackendRuntime, backend_runtime, validate_backend_runtime
 from unigym.capabilities.traits import Trait
 from unigym.query.errors import QueryStaleError
-from unigym.run.instance import RunInstance
+from unigym.run.api import Run
 
 _QUERY_BACKENDS = ("mujoco", "mjwarp", "isaaclab2", "isaaclab3_physx", "isaaclab3_newton")
 
 
-def _instance(backend: str, env: object = None) -> RunInstance:
-    """A RunInstance exposing only the fields the query gate reads."""
-    return RunInstance(
-        spec=SimpleNamespace(backend=backend),
-        env=env,
-        bridge=None,
-        runner=None,
-    )
+def _run(backend: str, env: object = None) -> Run:
+    """A Run exposing only the fields the query gate reads."""
+    run = Run({"env": {"backend": backend}})
+    run._spec = SimpleNamespace(backend=backend)
+    run._env = env
+    return run
 
 
 def test_all_backends_declare_runtime_query_with_a_factory() -> None:
@@ -60,35 +58,35 @@ def test_factory_without_trait_fails_registration() -> None:
 
 def test_run_query_is_gated_by_the_registry_trait(monkeypatch: pytest.MonkeyPatch) -> None:
     """A backend without the trait raises a teaching NotImplementedError."""
-    import unigym.run.instance as instance_module
+    import unigym.run.api as api_module
     from unigym.capabilities.specs import backend_spec as real_backend_spec
 
     info = real_backend_spec("isaaclab2")
     without_trait = frozenset(trait for trait in info.traits if trait is not Trait.RUNTIME_QUERY)
     monkeypatch.setattr(
-        instance_module,
+        api_module,
         "backend_spec",
         lambda _name: replace(info, traits=without_trait),
     )
 
     with pytest.raises(NotImplementedError, match="RUNTIME_QUERY"):
-        _instance("isaaclab2").query
+        _run("isaaclab2").query
 
 
 def test_run_query_reuses_the_env_query_handle() -> None:
     """run.query returns the exact env.query object when the backend exposes it."""
     handle = object()
     env = SimpleNamespace(query=handle)
-    instance = _instance("isaaclab2", env=env)
+    run = _run("isaaclab2", env=env)
 
-    assert instance.query is handle
-    assert instance.query is env.query
+    assert run.query is handle
+    assert run.query is env.query
 
 
 def test_run_query_rejects_a_closed_run_before_constructing() -> None:
     """A closed run cannot mint a query handle."""
-    instance = _instance("mujoco")
-    instance.close()
+    run = _run("mujoco")
+    run.close()
 
     with pytest.raises(QueryStaleError, match="closed"):
-        instance.query
+        run.query

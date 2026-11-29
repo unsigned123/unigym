@@ -163,11 +163,11 @@ unknown key, a value without a writer or an invalid transported value raises
 
 ## One store per run
 
-`build_instance` creates exactly one `ValueStore(num_envs, device)` per live
-`RunInstance`, before `_build_sinks` and before `_build_bridge_and_wiring`:
+`build_live` creates exactly one `ValueStore(num_envs, device)` per live run,
+before `_build_sinks` and before `_build_bridge_and_wiring`:
 
 - `_build_sinks` receives `values.publisher("sink")` as `SinkContext.values`;
-- the store is stored as `RunInstance.values`;
+- the store is owned by the sync runner as `Run.runner.values`;
 - `sampler.bind_env(env)` and `sampler.bind_values(values)` run once at the
   live-instance construction seam, before any runner exists;
 - the store is appended to `rewind_providers` exactly once as the `"values"`
@@ -181,7 +181,7 @@ are debug-only: they receive no publisher, publish no values, and join rewind as
 
 Direct `SyncRunner` construction may pass `values=None`; it then creates no
 store and every step boundary carries an empty `StepValues`.  Reusing one
-cached `RunInstance` across runners never rebinds.
+cached `Run` across runner selections never rebinds.
 
 ## Selected observation publication
 

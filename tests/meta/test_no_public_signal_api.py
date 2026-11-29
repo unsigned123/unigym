@@ -16,7 +16,6 @@ _FACADES = (
     "unigym",
     "unigym.sink",
     "unigym.run.sink",
-    "unigym.run.instance",
     "unigym.values",
     "unigym.commands",
     "unigym.evaluation",
@@ -24,7 +23,6 @@ _FACADES = (
 )
 _CONSUMERS = (
     "unigym.run.sink",
-    "unigym.run.instance",
     "unigym.runner.sync",
     "unigym.evaluation.step",
     "unigym.commands.base",

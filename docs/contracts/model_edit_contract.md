@@ -19,8 +19,7 @@ with run.model_edit() as edit:
     )
 ```
 
-`run.model_edit()` / `RunInstance.model_edit()` / `env.model_edit()` return a
-`ModelEditor`.  `NativeHandle` remains the external-only long-tail escape
+`run.model_edit()` / `env.model_edit()` return a `ModelEditor`.  `NativeHandle` remains the external-only long-tail escape
 hatch; common model fields belong here.
 
 ## 0. Scope

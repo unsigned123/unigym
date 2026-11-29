@@ -77,33 +77,33 @@ def _run(tmp_path: Path) -> Run:
     )
 
 
-def test_build_instance_binds_the_sampler_before_any_runner_exists(tmp_path):
+def test_build_binds_the_sampler_before_any_runner_exists(tmp_path):
     """The build seam binds env once; no runner has been created yet."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
-        sampler = instance.sampler
+        run.build(inspect=True)
+        sampler = run.runner.sampler
 
         assert isinstance(sampler, RecordingSampler)
-        assert sampler.bound_envs == [instance.env]
+        assert sampler.bound_envs == [run.env]
         assert sampler.seats == 2
     finally:
         run.close()
 
 
-def test_two_runners_over_one_instance_do_not_rebind_the_sampler(tmp_path):
+def test_two_runners_over_one_run_do_not_rebind_the_sampler(tmp_path):
     """The sync selector returns the build-owned runner; binding stays once."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
-        sampler = instance.sampler
+        run.build(inspect=True)
+        sampler = run.runner.sampler
         assert isinstance(sampler, RecordingSampler)
 
-        first = make_runner(instance.env, "sync", sync_runner=instance.runner)
-        second = make_runner(instance.env, "sync", sync_runner=instance.runner)
+        first = make_runner(run.env, "sync", sync_runner=run.runner)
+        second = make_runner(run.env, "sync", sync_runner=run.runner)
 
-        assert first is instance.runner
+        assert first is run.runner
         assert second is first
-        assert sampler.bound_envs == [instance.env]
+        assert sampler.bound_envs == [run.env]
     finally:
         run.close()

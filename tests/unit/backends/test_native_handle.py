@@ -21,7 +21,6 @@ from unigym.capabilities.traits import (
 from unigym.env.backends.base import BackendCapabilities
 from unigym.env.native import NativeHandle
 from unigym.run.api import Run
-from unigym.run.instance import RunInstance
 
 
 def _handle() -> NativeHandle:
@@ -104,7 +103,7 @@ def _cfg() -> dict[str, JsonValue]:
 
 
 class _NativeEnv:
-    """The minimum env face RunInstance.native touches."""
+    """The minimum env face ``Run.native`` touches."""
 
     def __init__(self, handle: NativeHandle) -> None:
         self.handle = handle
@@ -115,23 +114,19 @@ class _NativeEnv:
         return self.handle
 
 
-def _instance(backend: str, env: object) -> RunInstance:
-    """Build a RunInstance with only the fields the native path reads."""
-    return RunInstance(
-        spec=SimpleNamespace(backend=backend),
-        env=env,
-        bridge=None,
-        runner=None,
-    )
-
-
-def test_run_native_delegates_to_the_live_backend(monkeypatch) -> None:
-    """Run.native -> RunInstance.native -> env.native with the same name."""
+def _run(backend: str, env: object) -> Run:
+    """A small real Run whose live env is the supplied native fake."""
     run = Run(_cfg())
+    run._spec = SimpleNamespace(backend=backend)
+    run._env = env
+    return run
+
+
+def test_run_native_delegates_to_the_live_backend() -> None:
+    """Run.native -> env.native with the same backend name."""
     handle = _handle()
     env = _NativeEnv(handle)
-    instance = _instance("mujoco", env)
-    monkeypatch.setattr(run, "build", lambda inspect=False: instance)
+    run = _run("mujoco", env)
 
     assert run.native("mujoco") is handle
     assert env.calls == ["mujoco"]
@@ -139,44 +134,40 @@ def test_run_native_delegates_to_the_live_backend(monkeypatch) -> None:
 
 def test_run_native_rejects_a_backend_mismatch() -> None:
     """The requested backend must equal the run's live backend."""
-    instance = _instance("mujoco", _NativeEnv(_handle()))
+    run = _run("mujoco", _NativeEnv(_handle()))
 
     with pytest.raises(ValueError, match=r"mjwarp.*mujoco"):
-        instance.native("mjwarp")
+        run.native("mjwarp")
 
 
 def test_run_native_rejects_the_removed_isaaclab_aliases() -> None:
     """Selection is canonical-only: the removed aliases never resolve."""
-    instance = _instance("isaaclab2", _NativeEnv(_handle()))
+    run = _run("isaaclab2", _NativeEnv(_handle()))
 
     for alias in ("isaaclab", "isaaclab3"):
         with pytest.raises(ValueError, match=r"not a canonical backend"):
-            instance.native(alias)
+            run.native(alias)
 
     canonical_env = _NativeEnv(_handle())
-    canonical_instance = _instance("isaaclab2", canonical_env)
+    canonical_run = _run("isaaclab2", canonical_env)
 
-    assert canonical_instance.native("isaaclab2") is canonical_env.handle
+    assert canonical_run.native("isaaclab2") is canonical_env.handle
     assert canonical_env.calls == ["isaaclab2"]
 
 
-def test_run_native_delegates_for_isaaclab3_physx(monkeypatch) -> None:
+def test_run_native_delegates_for_isaaclab3_physx() -> None:
     """The C2 trait pass lights NATIVE_HANDLE up for isaaclab3_physx."""
-    run = Run(_cfg())
     env = _NativeEnv(_handle())
-    instance = _instance("isaaclab3_physx", env)
-    monkeypatch.setattr(run, "build", lambda inspect=False: instance)
+    run = _run("isaaclab3_physx", env)
 
-    assert instance.native("isaaclab3_physx") is env.handle
     assert run.native("isaaclab3_physx") is env.handle
-    assert env.calls == ["isaaclab3_physx", "isaaclab3_physx"]
+    assert env.calls == ["isaaclab3_physx"]
 
 
 _CORE_ROOT = Path(__file__).resolve().parents[2] / "unigym"
 _NATIVE_CALL_FILES = {
     "env/native.py",
     "run/api.py",
-    "run/instance.py",
     "backends/mujoco/env.py",
     "backends/mjwarp/env.py",
     "backends/isaaclab2/env.py",

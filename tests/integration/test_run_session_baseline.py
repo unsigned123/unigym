@@ -1,7 +1,7 @@
-"""Run session baseline: one live instance, cached query, stable env and model.
+"""Run session baseline: one live Run, cached query, stable env and model.
 
 These tests pin the public session behavior that must survive the Run
-ownership refactor: ``build()`` is a once-only transition, ``env`` and the
+ownership refactor: ``build()`` returns the run itself, ``env`` and the
 runtime ``query`` handle keep their identity across reads, ``model`` is the
 env's ``ModelSet`` and remains readable after close, and ``close()`` is
 idempotent.
@@ -93,19 +93,30 @@ def run(tmp_path: Path):
         run.close()
 
 
-def test_run_build_returns_the_same_live_instance(run: Run) -> None:
-    """A Run builds its live session exactly once."""
+def test_run_build_returns_the_same_live_run(run: Run) -> None:
+    """A Run builds its live session exactly once and returns itself."""
     first = run.build(inspect=True)
     second = run.build(inspect=True)
 
-    assert second is first
+    assert first is run
+    assert second is run
+
+
+def test_run_build_query_is_the_run_query_and_the_env_query(run: Run) -> None:
+    """The public query handle is one object at all three entry points."""
+    built = run.build(inspect=True)
+
+    assert built is run
+    assert run.build().query is run.query
+    assert run.env.query is run.query
 
 
 def test_run_model_is_the_env_model_set_and_survives_close(run: Run) -> None:
     """run.model is the env's ModelSet and stays readable after close."""
-    instance = run.build(inspect=True)
-    model_set = instance.env.model_set
+    run.build(inspect=True)
+    model_set = run.env.model_set
 
+    assert run.model is run.env.model
     assert run.model is model_set
 
     run.close()
@@ -121,18 +132,64 @@ def test_run_close_is_idempotent(run: Run) -> None:
     run.close()
 
 
+def test_built_run_keeps_returning_itself_after_close(run: Run) -> None:
+    """A built Run remains the same session object after close."""
+    run.build(inspect=True)
+    run.close()
+
+    assert run.build() is run
+
+
+def test_never_built_closed_run_refuses_to_build(run: Run) -> None:
+    """A never-built closed Run raises the teaching RuntimeError."""
+    run.close()
+
+    with pytest.raises(RuntimeError, match="closed"):
+        run.build()
+
+
+def test_run_query_after_close_is_stale(run: Run) -> None:
+    """The public query face rejects a closed run."""
+    run.build(inspect=True)
+    run.close()
+
+    with pytest.raises(QueryStaleError, match="closed"):
+        run.query
+
+
+def test_run_has_no_manager_output_or_plan_passthrough_attributes(run: Run) -> None:
+    """Ownership lives on env/spec/runner, never as Run pass-throughs."""
+    removed = (
+        "camera_manager",
+        "prop_manager",
+        "contact_manager",
+        "sink",
+        "writer",
+        "logger",
+        "recorder",
+        "plan",
+        "controls",
+        "resolved_controls",
+        "articulations",
+        "cameras",
+        "adapter",
+    )
+    for name in removed:
+        assert not hasattr(run, name), name
+
+
 def test_run_build_query_is_cached_when_the_backend_declares_runtime_query(run: Run) -> None:
     """The runtime query facade is created once per live session."""
     assert Trait.RUNTIME_QUERY in backend_spec("mujoco").traits
-    instance = run.build(inspect=True)
+    run.build(inspect=True)
 
-    first = instance.query
-    second = instance.query
+    first = run.query
+    second = run.query
 
     assert second is first
 
 
-def test_run_build_env_is_stable_across_calls(run: Run) -> None:
+def test_run_env_is_stable_across_calls(run: Run) -> None:
     """Repeated builds expose one and the same env backend."""
     first = run.build(inspect=True).env
     second = run.build(inspect=True).env
@@ -153,18 +210,19 @@ def test_env_owns_the_profile_built_from_the_spec(run: Run) -> None:
 
 def test_env_model_set_is_the_run_model(run: Run) -> None:
     """``run.model`` and ``env.model``/``env.model_set`` are one object."""
-    instance = run.build(inspect=True)
-    env = instance.env
+    run.build(inspect=True)
+    env = run.env
 
     assert env.model is env.model_set
     assert env.model_set is run.model
 
 
 def test_env_owns_the_control_plan(run: Run) -> None:
-    """``run.plan`` forwards to the env-owned control plan."""
-    instance = run.build(inspect=True)
+    """The control plan lives on the env, one stable object."""
+    run.build(inspect=True)
 
-    assert instance.env.control_plan is run.plan
+    assert run.env.control_plan is not None
+    assert run.env.control_plan is run.env.control_plan
 
 
 def test_env_action_groups_are_the_effective_table(run: Run) -> None:

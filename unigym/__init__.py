@@ -10,7 +10,7 @@ Quickstart (no doctest markers on purpose)::
 
     with unigym.Run.from_config("config/simple/simple_pick_scripted_mj.yaml") as run:
         print(run.model.joints.names())      # static IR (no runner needed)
-        print(next(iter(run.controls.values())).name)  # resolved controls by identity
+        print(next(iter(run.env.controls.values())).name)  # controls by identity
         result = run.step()                  # builds the live env on demand
         print(result.t, result.obs.keys())
 

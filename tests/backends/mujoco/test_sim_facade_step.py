@@ -50,7 +50,7 @@ def test_facade_step_matches_the_raw_external_runner(tmp_path: Path, tiny_mjcf: 
     sim = builder.build()
     raw_run: Run | None = None
     try:
-        assert sim.runner is sim.run.runner()
+        assert sim.runner is sim.run.runner
         facade = []
         for action in actions:
             sim.act(group, action)
@@ -63,7 +63,7 @@ def test_facade_step_matches_the_raw_external_runner(tmp_path: Path, tiny_mjcf: 
             no_artifacts=True,
             device="cpu",
         )
-        raw_runner = raw_run.runner("external")
+        raw_runner = raw_run.select_runner("external")
         raw = []
         for action in actions:
             result = raw_runner.step(

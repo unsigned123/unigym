@@ -1,11 +1,10 @@
-"""build_instance: the ONE construction point for a run.
+"""build_live: the ONE construction point for a run.
 
-Turns a frozen :class:`~unigym.run.spec.RunSpec` into a live
-:class:`~unigym.run.instance.RunInstance` -- robot profile + adapter,
-prop/camera/contact managers, env compile, recorder/director/timeline/
-bridge, sink composition, rewind providers and run metadata.  It never
-spawns processes, writes pid markers or parses argv; the CLI/lifecycle owns
-those.
+Turns a frozen :class:`~unigym.run.spec.RunSpec` into the live env, sync
+runner and bridge -- robot profile + adapter, prop/camera/contact managers,
+env compile, recorder/director/timeline/bridge, sink composition, rewind
+providers and run metadata.  It never spawns processes, writes pid markers or
+parses argv; the CLI/lifecycle owns those.
 
 Construction order is the pre-split ``collect_cli.main`` order, moved
 verbatim: prop -> adapter -> camera -> contact -> env ->
@@ -18,7 +17,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard, TypedDict, cast
 
@@ -52,17 +51,18 @@ from unigym.runtime.controllers import (
     build_control_runtimes,
     control_key,
 )
-from unigym.sink import StoppingSink
+from unigym.sink import Sink, StoppingSink
 from unigym.terminations import (
     TerminationGroup,
     build_termination_group,
 )
 
-from .instance import RunInstance, Sink
 from .sink import CollectSinkSpec, SinkSpec, effective_sink_name
 from .spec import ReplaySpec, RunSpec
 
 if TYPE_CHECKING:
+    from typing import Protocol
+
     from unigym.adapters.base import Adapter
     from unigym.assets.plan import AssetPlan
     from unigym.cameras.manager import CameraManager
@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from unigym.contacts.manager import ContactManager
     from unigym.director import Director
     from unigym.env.backends.base import EnvBackend
+    from unigym.env.native import NativeHandle
     from unigym.env.obs import ObservationConfig
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
     from unigym.props.base import PropManager
     from unigym.recorder import Recorder
     from unigym.robots.base import CanonicalBodyId, RobotProfile
+    from unigym.runner.sync import SyncRunner
     from unigym.runtime.bridge import Bridge, MetricsSource
     from unigym.runtime.controllers import ControlRuntime
     from unigym.runtime.rewind_providers import RewindStateProvider
@@ -88,8 +90,48 @@ if TYPE_CHECKING:
     from unigym.values import ValuePublisher
     from unigym.watchers.timeline import EventLog, TimelineSink
 
-    from .instance import RunEnv
+    from .api import Run
     from .sink import SinkFactory
+
+    class RunEnv(EnvBackend, Protocol):
+        """Env backend plus the run-layer wiring and snapshot faces.
+
+        ``adapter_groups`` (policy ownership) and ``adapter_joint_targets``
+        (the joint -> kind validation partition) are stamped by
+        :func:`build_live`; the snapshot/restore pair is the rewind face (all
+        registered backends implement it, and rewind gates on the SNAPSHOT
+        trait before use).  ``effective_action_groups`` is the consumer-side
+        action table (authored groups + backend-declared prop groups); it is
+        metadata for sinks/runners, never backend routing input.
+        """
+
+        adapter_groups: dict[str, tuple[tuple[str, str], ...]]
+        adapter_joint_targets: dict[str, dict[tuple[str, str], str]]
+        effective_action_groups: tuple[OrderedActionGroup, ...]
+        declared_cameras: CameraSet
+
+        def snapshot(self) -> object:
+            """Capture the engine state for a rewind checkpoint."""
+            ...
+
+        def restore(self, state: object) -> None:
+            """Restore a state captured by :meth:`snapshot`."""
+            ...
+
+        def native(self, backend: str) -> NativeHandle:
+            """Return the backend's unstable native escape hatch."""
+            ...
+
+
+@dataclass(frozen=True)
+class _LiveRun:
+    """The live resources one build produces; ``Run`` adopts these fields."""
+
+    env: RunEnv
+    runner: SyncRunner
+    bridge: Bridge
+    artifacts_dir: Path | None
+    out_dir: str | None
 
 
 #: Backends whose explicit selection is verified against the live stack
@@ -1826,7 +1868,7 @@ def _assert_env_ownership(env: RunEnv) -> None:
         )
 
 
-def build_instance(spec: RunSpec) -> RunInstance:
+def build_live(spec: RunSpec) -> _LiveRun:
     """Construct every live resource of one run from ``spec`` (no driving)."""
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
 
@@ -2136,8 +2178,9 @@ def build_instance(spec: RunSpec) -> RunInstance:
     seal_runtime()
     # Command-sampler lifecycle: this is the one live-instance construction
     # seam, so bind the env and the run's value store here exactly once per
-    # built run -- before any runner exists.  Run.runner("sync") /
-    # Run.runner("external") reuse the cached RunInstance and must not rebind.
+    # built run -- before any runner exists.  Run.select_runner("sync") /
+    # Run.select_runner("external") reuse the built resources and must not
+    # rebind.
     if sampler is not None:
         sampler.bind_env(env)
         sampler.bind_values(values)
@@ -2146,8 +2189,8 @@ def build_instance(spec: RunSpec) -> RunInstance:
     wiring["rewind_providers"].append(values)
 
     # The one default SyncRunner owns the policy output stack.  It receives
-    # every constructed resource exactly once; the compatibility shell below
-    # forwards reads to it instead of storing a second copy.
+    # every constructed resource exactly once; the returned _LiveRun adopts
+    # that same runner instead of storing a second copy.
     from unigym.runner.sync import SyncRunner, _adapter_joint_targets_for
     from unigym.runtime.rewind_providers import RunnerLifecycleProvider
 
@@ -2180,11 +2223,21 @@ def build_instance(spec: RunSpec) -> RunInstance:
         control_dt=policy_dt,
     )
     wiring["rewind_providers"].append(RunnerLifecycleProvider(runner))
-    return RunInstance(
-        spec=spec,
+    return _LiveRun(
         env=env,
-        bridge=wiring["bridge"],
         runner=runner,
-        director=sinks["director"],
-        query_backend=runtime.bindings.query_backend,
+        bridge=wiring["bridge"],
+        artifacts_dir=built["artifacts_dir"],
+        out_dir=built["out_dir"],
     )
+
+
+def build_run(spec: RunSpec) -> Run:
+    """Build one ``Run`` session around an already frozen *spec*.
+
+    This is the CLI/test entry point that skips config parsing and returns the
+    public :class:`~unigym.run.api.Run` with live resources attached.
+    """
+    from .api import Run
+
+    return Run._from_spec(spec).build()

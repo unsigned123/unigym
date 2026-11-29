@@ -56,7 +56,7 @@ class CommandSampler(ABC):
     def bind_env(self, env: EnvBackend) -> None:
         """Bind the live env once at the instance build seam (default: no-op).
 
-        ``build_instance`` calls this exactly once per live run instance,
+        ``build_live`` calls this exactly once per live run,
         before any runner exists; ``SyncRunner`` never binds.  The env is a
         read-only view (``env.obs`` / ``env.num_envs`` / ``env.device``); a
         sampler implements multi-stage commands itself.  It is not serialized,
@@ -67,7 +67,7 @@ class CommandSampler(ABC):
     def bind_values(self, values: ValueView) -> None:
         """Bind the run's live value store once (default: no-op).
 
-        ``build_instance`` calls this exactly once per live run instance,
+        ``build_live`` calls this exactly once per live run,
         immediately after :meth:`bind_env` and before any runner exists.
         A sampler that consumes values stores the read view (for example
         ``self.values = values``) and interprets names/dtypes itself; core

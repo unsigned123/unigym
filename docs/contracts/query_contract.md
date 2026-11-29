@@ -100,20 +100,18 @@ and changes no capability value.
 ## 1. Entry points
 
 ```python
-run.query      # RunInstance.query -> Query (trait-gated, lazily constructed)
+run.query      # Run.query -> Query (trait-gated, returns env.query)
 env.query      # optional backend face (MuJoCo/mjWarp/IsaacLab implement it)
 ```
 
-`RunInstance.query`:
+`Run.query`:
 
 - reads the pure spec truth (`backend_spec(backend).traits`), never `hasattr`;
-- reuses ``env.query`` as the single live instance when the backend exposes it,
-  otherwise falls back to the injected ``BackendBindings.query_backend``;
-- caches the object for the live env instance;
+- returns ``env.query`` as the single live instance when the backend exposes it;
 - raises a teaching `NotImplementedError` when the backend does not declare
-  `Trait.RUNTIME_QUERY`;
+  `Trait.RUNTIME_QUERY` (or the env exposes no query face);
 - raises `QueryStaleError` after the run is closed;
-- is closed with the run.
+- is closed with the env.
 
 MuJoCo's `env.query` caches one `MujocoQuery`; mjWarp's `env.query` caches one
 `MjwarpQuery`; IsaacLab 2.x caches one `Isaaclab2Query`; IsaacLab 3.x caches one

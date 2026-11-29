@@ -1,14 +1,14 @@
-"""The user-facing ``Run`` facade over spec -> instance -> runner (S1a/S1b).
+"""The user-facing ``Run`` facade over spec -> live session (S1a/S1b).
 
 ``Run`` is a lazy builder and session: it owns a :class:`~unigym.run.spec.
-RunSpec` from the first call, builds the live :class:`~unigym.run.instance.
-RunInstance` on demand (the first live access, or :meth:`Run.build`) and
-hands out runners through :func:`unigym.runner.make_runner`.  Static
-introspection (``spec`` / ``cfg`` / ``model``) never requires a runner; the
-live faces (``step`` / ``steps`` / ``reset``) build one automatically.
+RunSpec` from the first call, builds the live env/runner/bridge on demand (the
+first live access, or :meth:`Run.build`) and returns itself from
+:meth:`Run.build`.  Static introspection (``spec`` / ``cfg`` / ``model``)
+never requires a runner; the live faces (``step`` / ``steps`` / ``reset``)
+build one automatically.
 
-Three construction forms share the ONE ``build_spec`` -> ``build_instance``
-path (no second config parser):
+Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
+(no second config parser):
 
 * ``Run.from_config(path)`` / ``Run(cfg_dict)`` -- an existing run yaml;
 * ``Run(world=..., world_base=..., cameras=[...], adapter=..., robot=...,
@@ -19,19 +19,17 @@ path (no second config parser):
   :class:`~unigym.errors.ConfigError`: there is no zero-argument default
   model: ``DEFAULT_MJ_MODEL`` and ``env.params.mj_model`` were removed.
 
-The three introspection levels are deliberately separate surfaces:
+The live and static surfaces are deliberately separate:
 
 * ``run.model`` -- the frozen :class:`~unigym.model.set.ModelSet`: one
   backend-neutral ``ModelIR`` per articulation plus the whole-scene
   ``merged`` IR (``None`` when the backend cannot merge losslessly);
-* ``run.controls`` -- the neutral ``{(articulation, name): ControlRuntime}``
-  view;
-* ``run.articulations`` -- the neutral per-articulation views derived from
-  the live runtime (never a duplicated ``ModelIR.meta`` list);
-* ``run.cameras`` -- the DECLARED :class:`CameraSet`
-  (``run.model.merged.cameras`` is the compiled table);
-* ``run.build().query`` -- typed on-demand runtime reads (state, kinematics,
-  geometry, contacts, actuators); ``run.model`` stays the static IR source.
+* ``run.env`` -- the live backend (profiles, controls, articulations,
+  declared cameras and managers);
+* ``run.runner`` -- the active runner (adapter, outputs, rewind, stop);
+* ``run.query`` / ``run.build().query`` -- typed on-demand runtime reads
+  (state, kinematics, geometry, contacts, actuators); ``run.model`` stays the
+  static IR source.
 """
 
 from __future__ import annotations
@@ -57,7 +55,8 @@ from unigym._typing import (
     is_object_sequence,
 )
 from unigym.capabilities.specs import backend_spec
-from unigym.capabilities.traits import Trait
+from unigym.capabilities.traits import CANONICAL_BACKENDS, Trait
+from unigym.query.errors import QueryStaleError
 from unigym.run.passive import declare_passive_joints as _declare_passive_joints
 from unigym.camera import CameraSet
 from unigym.run.sink import (
@@ -69,23 +68,20 @@ from unigym.run.sink import (
 from unigym.run.spec import RunSpec, build_spec, require_backend, require_backend_name
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import torch
 
-    from unigym.adapters.base import Adapter
     from unigym.env.backends.base import EnvBackend
     from unigym.env.native import NativeHandle
-    from unigym.run.sink import SinkContext
-    from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
-    from unigym.runtime.controllers import (
-        ControlRuntime,
-        ResolvedControl,
-        ResolvedControlPlan,
-    )
     from unigym.packs.loader import PackLoader
+    from unigym.query.facade import Query
     from unigym.robots.base import RobotProfile
-    from unigym.run.instance import RunInstance
+    from unigym.run.sink import SinkContext
     from unigym.runner.base import Runner, StepResult
     from unigym.runner.external import ActionFn
+    from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.bridge import Bridge
     from unigym.sink import Sink
     from unigym.world import World
 
@@ -625,10 +621,9 @@ class Run:
 
     The object is cheap: constructing it only records the config and the
     override knobs.  :meth:`build` (or the first live access) runs the
-    existing ``build_spec`` -> ``build_instance`` path exactly once; the
-    resulting :class:`~unigym.run.instance.RunInstance` stays owned by this
-    ``Run`` and is closed by :meth:`close` (idempotent, also on context
-    exit).
+    existing ``build_spec`` -> ``build_live`` path exactly once; the live
+    env/runner/bridge stay owned by this ``Run`` and are closed by
+    :meth:`close` (idempotent, also on context exit).
 
     Construction forms:
 
@@ -874,8 +869,10 @@ class Run:
             injected.update(robot_profiles)
         self._robot_profiles: Mapping[str, RobotProfile] | None = injected or None
         self._discover_runtime = bool(discover_runtime)
-        self._instance: RunInstance | None = None
+        self._env: EnvBackend | None = None
         self._runner: Runner | None = None
+        self._bridge: Bridge | None = None
+        self._artifact_paths: tuple[Path | None, str | None] | None = None
         self._runner_kind: str | None = None
         self._stepped = False
         self._closed = False
@@ -1210,23 +1207,64 @@ class Run:
             spec = replace(spec, custom_sink=self._sink_spec, sinks=None)
         return spec
 
+    @classmethod
+    def _from_spec(cls, spec: RunSpec) -> Run:
+        """Create a Run around an already frozen spec (no config re-parse)."""
+        run = cls.__new__(cls)
+        run._spec = spec
+        run._raw_cfg = spec.cfg
+        run._config_path = spec.config_path
+        run._num_envs = spec.num_envs
+        run._seed = spec.seed
+        run._backend = spec.backend
+        run._backend_options = spec.backend_options
+        run._device = spec.device
+        run._steps = spec.total_steps
+        run._output_dir = spec.output.out_dir
+        run._label = spec.label
+        run._set = ()
+        run._adapter_params = spec.adapter_params
+        run._no_artifacts = not spec.output.artifacts
+        run._camera_set = CameraSet(spec.cameras or [])
+        run._pack_runtime = spec.pack_runtime
+        run._robot_profiles = spec.robot_profiles
+        run._discover_runtime = False
+        run._sink_spec = None
+        run._sink_specs = None
+        run._world = None
+        run._inspect = False
+        run._logs = ""
+        run._env = None
+        run._runner = None
+        run._bridge = None
+        run._artifact_paths = None
+        run._runner_kind = None
+        run._stepped = False
+        run._closed = False
+        return run
+
     def _prepare_inspect(self) -> None:
         """Force the quiet build knobs (temp output, no artifacts)."""
         self._no_artifacts = True
         self._output_dir = tempfile.mkdtemp(prefix="unigym_inspect_")
         self._spec = None
 
-    def build(self, inspect: bool = False) -> RunInstance:
-        """Build (once) and return the live :class:`RunInstance`.
+    def build(self, inspect: bool = False) -> Run:
+        """Build (once) and return this live session.
 
         Args:
             inspect: Build quietly for inspection: ``[collect]`` /
                 ``[mujoco_env]`` / ``[bridge]`` stdout is captured into
                 :attr:`logs`, artifacts are disabled and the output dir is a
                 temp directory.  The model still compiles (``run.model``).
+
+        Returns:
+            This run, now owning the live env/runner/bridge.  A previously
+            built run keeps returning itself after :meth:`close`; a never-built
+            closed run raises the teaching ``RuntimeError``.
         """
-        if self._instance is not None:
-            return self._instance
+        if self._env is not None:
+            return self
         if self._closed:
             raise RuntimeError("Run is closed; create a new Run to build again")
         quiet = bool(inspect or self._inspect)
@@ -1234,44 +1272,48 @@ class Run:
             self._prepare_inspect()
             buffer = io.StringIO()
             with contextlib.redirect_stdout(buffer):
-                self._instance = self._build_now()
+                self._build_now()
             self._logs += buffer.getvalue()
         else:
-            self._instance = self._build_now()
+            self._build_now()
         self._camera_set.lock()
         if self._world is not None:
             self._world._mark_built()
-        return self._instance
+        return self
 
-    def _build_now(self) -> RunInstance:
-        """Run the one existing construction path (``build_instance``)."""
-        _LOG.debug("Run(%s): building instance lazily", self._display_name())
-        from unigym.run.build import build_instance
+    def _build_now(self) -> None:
+        """Run the one existing construction path (``build_live``)."""
+        _LOG.debug("Run(%s): building live resources lazily", self._display_name())
+        from unigym.run.build import build_live
 
-        return build_instance(self.spec)
+        live = build_live(self.spec)
+        self._env = live.env
+        self._runner = live.runner
+        self._bridge = live.bridge
+        self._artifact_paths = (live.artifacts_dir, live.out_dir)
+        self._runner_kind = "sync"
 
     def close(self) -> None:
-        """Close the runner/instance once; repeated calls are no-ops."""
+        """Close runner -> bridge -> env once; repeated calls are no-ops.
+
+        ``_env`` is retained after close so static ``run.model`` reads remain
+        valid (the model set is pure data, not a live handle).
+        """
         if self._closed:
             return
         self._closed = True
-        instance = self._instance
-        active = self._runner
+        runner = self._runner
         self._runner = None
         try:
-            if active is not None:
-                active.close()
+            if runner is not None:
+                runner.close()
         finally:
             try:
-                # The build-owned sync runner always exists behind the shell;
-                # close it even when an external runner is active so its
-                # recorder (never closed by RunInstance) is released.
-                if instance is not None and instance.runner is not active:
-                    if instance.runner is not None:
-                        instance.runner.close()
+                if self._bridge is not None:
+                    self._bridge.close()
             finally:
-                if instance is not None:
-                    instance.close()
+                if self._env is not None:
+                    self._env.close()
 
     def __enter__(self) -> Run:
         """Enter the session (the run builds on first live access)."""
@@ -1324,8 +1366,8 @@ class Run:
 
     @property
     def built(self) -> bool:
-        """True once the live instance has been constructed."""
-        return self._instance is not None
+        """True once the live env/runner/bridge have been constructed."""
+        return self._env is not None
 
     # ------------------------------------------------------------------ #
     # introspection (static)
@@ -1338,30 +1380,6 @@ class Run:
         return self._spec
 
     @property
-    def controls(self) -> dict[tuple[str, str], ControlRuntime]:
-        """The neutral control runtime views by ``(articulation, name)``.
-
-        A bare group name is never a key: two articulations may both declare
-        ``legs``, and that pair is their authoritative identity.
-        """
-        return dict(self.build().env.controls)
-
-    @property
-    def plan(self) -> ResolvedControlPlan | None:
-        """The frozen :class:`ResolvedControlPlan` of this run (read-only).
-
-        Built once with the run instance from the resolved controls; the
-        joints/drive/target/q0/provenance are never re-inferred here.
-        """
-        return self.build().plan
-
-    @property
-    def resolved_controls(self) -> tuple[ResolvedControl, ...]:
-        """The plan's :class:`ResolvedControl` rows (read-only tuple)."""
-        plan = self.plan
-        return () if plan is None else tuple(plan.controls)
-
-    @property
     def cfg(self) -> dict[str, JsonValue]:
         """The normalized effective config mapping.
 
@@ -1370,6 +1388,33 @@ class Run:
         writes.
         """
         return self.spec.cfg
+
+    @property
+    def env(self) -> EnvBackend:
+        """The live backend env (builds on first access)."""
+        if self._env is None:
+            self.build()
+        env = self._env
+        if env is None:
+            raise RuntimeError("Run has no live env; build the run first")
+        return env
+
+    @property
+    def runner(self) -> Runner:
+        """The active runner (builds the sync runner on first access)."""
+        if self._runner is None:
+            return self.select_runner("sync")
+        return self._runner
+
+    @property
+    def bridge(self) -> Bridge:
+        """The live run bridge (builds on first access)."""
+        if self._bridge is None:
+            self.build()
+        bridge = self._bridge
+        if bridge is None:
+            raise RuntimeError("Run has no live bridge; build the run first")
+        return bridge
 
     @property
     def model(self):
@@ -1381,9 +1426,40 @@ class Run:
         the set the env already assembled, so it stays valid after
         :meth:`close` (pure data, no native state).
         """
-        if self._instance is not None:
-            return self._instance.model
-        return self.build().model
+        if self._env is not None:
+            return self._env.model
+        return self.build().env.model
+
+    @property
+    def query(self) -> Query:
+        """The trait-gated on-demand runtime query facade.
+
+        The query object is owned by the live env and reused for the lifetime
+        of that env.  It is not an observation channel and never publishes or
+        records.
+
+        Raises:
+            NotImplementedError: The live backend does not declare the
+                ``RUNTIME_QUERY`` trait (or exposes no query face).
+            QueryStaleError: This run is already closed.
+        """
+        if self._closed:
+            raise QueryStaleError(
+                f"run.query for backend {self.spec.backend!r} is stale: the run is closed"
+            )
+        live = self.spec.backend
+        info = backend_spec(live)
+        if Trait.RUNTIME_QUERY not in info.traits:
+            raise NotImplementedError(
+                f"backend {live!r} does not declare the RUNTIME_QUERY trait "
+                f"(run.query is optional and this backend declares it absent)"
+            )
+        env_query = getattr(self.env, "query", None)
+        if env_query is None:
+            raise NotImplementedError(
+                f"backend {live!r} declares RUNTIME_QUERY but its env exposes no query face"
+            )
+        return env_query
 
     def native(self, backend: str) -> NativeHandle:
         """Return the live backend's unstable native escape hatch.
@@ -1410,7 +1486,39 @@ class Run:
                 "Run is closed: native handles are unavailable; the live "
                 "engine objects were released"
             )
-        return self.build().native(backend)
+        live = self.spec.backend
+        if not isinstance(backend, str) or backend not in CANONICAL_BACKENDS:
+            raise ValueError(
+                f"native(backend={backend!r}) is not a canonical backend | "
+                f"hint: pass exactly one of: {', '.join(CANONICAL_BACKENDS)} "
+                "(the 'isaaclab' / 'isaaclab3' aliases were removed)"
+            )
+        requested = backend
+        if requested != live:
+            raise ValueError(
+                f"native(backend={backend!r}) does not match this run's live "
+                f"backend {live!r} (canonical requested {requested!r})"
+            )
+        if Trait.NATIVE_HANDLE not in backend_spec(live).traits:
+            raise NotImplementedError(
+                f"backend {live!r} does not declare the NATIVE_HANDLE trait "
+                f"(env.native is an external-pack-only escape hatch)"
+            )
+        method = getattr(self.env, "native", None)
+        if not callable(method):
+            raise NotImplementedError(
+                f"backend {live!r} declares NATIVE_HANDLE but its env exposes "
+                f"no native() method"
+            )
+        from unigym.env.native import NativeHandle
+
+        handle = method(live)
+        if not isinstance(handle, NativeHandle):
+            raise TypeError(
+                f"backend {live!r} native() returned {type(handle).__name__}, "
+                "expected NativeHandle"
+            )
+        return handle
 
     def model_edit(self):
         """Open one global model-edit transaction (``Trait.MODEL_EDIT``).
@@ -1431,66 +1539,24 @@ class Run:
             raise RuntimeError(
                 "Run is closed: model edits are unavailable; static .model " "reads remain valid"
             )
-        return self.build().model_edit()
-
-    @property
-    def articulations(self) -> list[dict[str, JsonValue]]:
-        """The neutral per-articulation views derived from the live runtime.
-
-        One entry per ``env.articulations`` runtime: name/model/root/joints/
-        q0/base_body/foot_bodies/body_sets/contacts/spawn plus the owning
-        body control's action group.  This is NOT a copy of a
-        ``ModelIR.meta`` annotation; body facts are canonical effective ids.
-        """
-        env = self.build().env
-        controls = getattr(env, "controls", {}) or {}
-        views: list[dict[str, JsonValue]] = []
-        for name, art in (getattr(env, "articulations", {}) or {}).items():
-            body = next(
-                (c for c in controls.values() if c.articulation == name and c.role == "body"),
-                None,
+        live = self.spec.backend
+        if Trait.MODEL_EDIT not in backend_spec(live).traits:
+            raise NotImplementedError(
+                f"backend {live!r} does not declare the MODEL_EDIT trait "
+                f"(run.model_edit is optional and this backend declares it absent)"
             )
-            model = getattr(art, "model", None)
-            model_to_dict = getattr(model, "to_dict", None)
-            model_view = model_to_dict() if callable(model_to_dict) else None
-            views.append(
-                {
-                    "name": str(name),
-                    "role": "articulation",
-                    "model": (None if model_view is None else _json_object(model_view)),
-                    "root": _optional_str(getattr(art, "root", None)),
-                    "base_body": _optional_str(getattr(art, "base_body_id", None)),
-                    "joints": _json_list(_str_values(getattr(art, "joint_names", ()))),
-                    "foot_bodies": _json_list(_str_values(getattr(art, "foot_bodies", ()))),
-                    "body_sets": {
-                        str(set_name): _json_list(_str_values(bodies))
-                        for set_name, bodies in (getattr(art, "body_sets", {}) or {}).items()
-                    },
-                    "contacts": (
-                        None
-                        if getattr(art, "contacts", None) is None
-                        else getattr(art, "contacts").to_dict()
-                    ),
-                    "spawn": _json_object(getattr(art, "spawn", {})),
-                    "action_group": (None if body is None else _optional_str(body.name)),
-                }
+        method = getattr(self.env, "model_edit", None)
+        if not callable(method):
+            raise NotImplementedError(
+                f"backend {live!r} declares MODEL_EDIT but its env exposes "
+                f"no model_edit() method"
             )
-        return views
-
-    @property
-    def cameras(self) -> CameraSet:
-        """The DECLARED camera set (``run.model.cameras`` = compiled table)."""
-        return self._camera_set
-
-    @property
-    def adapter(self) -> Adapter:
-        """The live adapter of the built instance (builds on first access)."""
-        return self.build().adapter
+        return method()
 
     # ------------------------------------------------------------------ #
     # live faces
     # ------------------------------------------------------------------ #
-    def runner(
+    def select_runner(
         self,
         kind: str | None = None,
         *,
@@ -1499,6 +1565,9 @@ class Run:
         **kwargs: JsonValue,
     ) -> Runner:
         """Build or return this run's active :class:`Runner`.
+
+        This is the transitional dynamic selector; it is replaced by a
+        required runner at construction in a later phase.
 
         Args:
             kind: Runner kind (``sync`` / ``external``).  ``None`` returns
@@ -1535,18 +1604,25 @@ class Run:
                 )
             if kind == self._runner_kind and not extra and action_fn is None:
                 return self._runner
-        instance = self.build()
+        self.build()
         from unigym.runner import make_runner
+        from unigym.runner.sync import SyncRunner
 
         if kind == "external":
-            if not self._stepped and instance.runner is not None:
-                instance.runner.close()
-            runner = make_runner(instance.env, kind=kind, action_fn=action_fn, options=extra)
+            if not self._stepped and self._runner_kind == "sync" and self._runner is not None:
+                self._runner.close()
+                self._runner = None
+            runner = make_runner(self.env, kind=kind, action_fn=action_fn, options=extra)
         else:
+            if not isinstance(self._runner, SyncRunner):
+                raise RuntimeError(
+                    "this run has no build-owned sync runner left (an external "
+                    "runner replaced it); create a new Run to select sync again"
+                )
             runner = make_runner(
-                instance.env,
+                self.env,
                 kind=kind,
-                sync_runner=instance.runner,
+                sync_runner=self._runner,
                 action_fn=action_fn,
                 options=extra,
             )
@@ -1560,14 +1636,14 @@ class Run:
         action_fn: ActionFn | None = None,
         **kwargs: JsonValue,
     ) -> Runner:
-        """Convenience alias for ``runner("external", **kwargs)``."""
-        return self.runner("external", action_fn=action_fn, options=kwargs)
+        """Convenience alias for ``select_runner("external", **kwargs)``."""
+        return self.select_runner("external", action_fn=action_fn, options=kwargs)
 
     def _default_runner(self) -> Runner:
         """Return the cached active runner, creating sync on first use."""
         runner = self._runner
         if runner is None:
-            runner = self.runner("sync")
+            runner = self.select_runner("sync")
         return runner
 
     def reset(self, env_ids: Sequence[int] | None = None) -> StepResult:
@@ -1601,7 +1677,7 @@ class Run:
             if actions is None:
                 raise RuntimeError(
                     "the external runner has no policy clock: pass "
-                    "actions=... to Run.step(); use Run.runner('sync') for "
+                    "actions=... to Run.step(); use Run.select_runner('sync') for "
                     "an adapter-driven tick"
                 )
             self._stepped = True

@@ -37,7 +37,7 @@ Reset policy (yaml ``runner:`` section, optional):
 Backend dispatch: the yaml ``env.backend`` key selects the collection backend
 (required, canonical only); the backend is built through
 ``unigym.env.backends.build_env_backend(...)`` (now called from
-``unigym.run.build.build_instance`` -- the one construction point) and only
+``unigym.run.build.build_live`` -- the one construction point) and only
 talks to the engine
 through the EnvBackend contract (docs/contracts/backend_contract.md).  All isaaclab
 imports stay inside the isaaclab branch so other backends never touch the kit.
@@ -502,14 +502,14 @@ def main():
         ),
     )
 
-    # the only construction point: spec -> live resources
-    from unigym.run.build import build_instance
+    # the only construction point: spec -> live session
+    from unigym.run.build import build_run
+    from unigym.runner.sync import SyncRunner
 
-    instance = build_instance(spec)
-
-    from unigym.runner import make_runner
-
-    engine = make_runner(instance.env, "sync", sync_runner=instance.runner)
+    run = build_run(spec)
+    engine = run.runner
+    if not isinstance(engine, SyncRunner):
+        raise RuntimeError(f"collect_cli built {type(engine).__name__}, expected the sync runner")
     # rewind face (Round B B1): snapshot/rewind/snapshots handlers on the
     # bridge dispatch table; the two-level gate (backend SNAPSHOT trait +
     # adapter rewindable) fails fast at command time with {error, hint}.
@@ -518,22 +518,22 @@ def main():
     from unigym.runtime.rewind import attach as attach_rewind
 
     attach_rewind(
-        instance.bridge,
-        env=instance.env,
-        adapter=instance.adapter,
+        run.bridge,
+        env=run.env,
+        adapter=engine.adapter,
         engine=engine,
         backend_label=spec.backend,
-        providers=instance.rewind_providers,
+        providers=engine.rewind_providers,
     )
     try:
-        engine.run(stop_when=instance.stop_when)
-        if instance.replay is not None:
-            for line in instance.replay.report_lines():
+        engine.run(stop_when=engine.stop_when)
+        if engine.replay is not None:
+            for line in engine.replay.report_lines():
                 print(line, flush=True)
     finally:
         # normal path: on_run_end already closed the worker (idempotent);
         # exception path: still DONE + unlink so no zombie segment is left
-        instance.close()
+        run.close()
 
 
 if __name__ == "__main__":

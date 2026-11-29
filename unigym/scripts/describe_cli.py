@@ -1,7 +1,7 @@
 """`unigym describe` -- print a config's assembled ``ModelIR`` in-process.
 
 The command walks the SAME construction path as ``collect_cli`` (yaml load
--> ``build_spec`` -> ``build_instance``) and never spawns a run or talks to
+-> ``build_spec`` -> ``build_live``) and never spawns a run or talks to
 the daemon, so the tables answer the static-model question ("which joints /
 bodies / cameras / actuators does this config assemble, with what
 addresses?") without stepping physics.
@@ -129,7 +129,7 @@ def _set_json(model_set) -> dict:
     return document
 
 
-def _compiled_model(instance):
+def _compiled_model(run):
     """Return the compiled-model description for the live env.
 
     Resolves the backend's ``model_handle`` face from the registry
@@ -140,23 +140,23 @@ def _compiled_model(instance):
     """
     from unigym.backends.compose import backend_runtime
 
-    bindings = backend_runtime(instance.spec.backend).bindings
+    bindings = backend_runtime(run.spec.backend).bindings
     if bindings.model_handle is None:
         raise SystemExit(
             f"[describe] error: --compiled is unavailable for backend "
-            f"{instance.spec.backend!r} | hint: drop --compiled for the "
+            f"{run.spec.backend!r} | hint: drop --compiled for the "
             f"declared IR"
         )
-    model = bindings.model_handle()(instance.env)
+    model = bindings.model_handle()(run.env)
     if model is None:
         raise SystemExit(
-            f"[describe] error: backend {instance.spec.backend!r} exposed no "
+            f"[describe] error: backend {run.spec.backend!r} exposed no "
             f"compiled model | hint: drop --compiled for the declared IR"
         )
     factory = bindings.model_provider
     if factory is None:
         raise SystemExit(
-            f"[describe] error: backend {instance.spec.backend!r} declares " f"no model provider"
+            f"[describe] error: backend {run.spec.backend!r} declares " f"no model provider"
         )
     return factory()().describe(model)
 
@@ -172,10 +172,10 @@ def cmd_describe(a: argparse.Namespace, extra: list[str]) -> int:
     runtime = discover(entry_points=True)
     runtime.activate_all()
     tmp_dir = tempfile.mkdtemp(prefix="unigym_describe_")
-    instance = None
+    run = None
     try:
         from unigym.backends.compose import backend_runtime
-        from unigym.run.build import build_instance
+        from unigym.run.build import build_run
         from unigym.run.spec import build_spec, require_backend
 
         backend = require_backend(cfg["env"], a.config)
@@ -186,15 +186,15 @@ def cmd_describe(a: argparse.Namespace, extra: list[str]) -> int:
                 runtime=runtime,
                 content_router=backend_runtime(backend).bindings.content_router,
             )
-            instance = build_instance(spec)
+            run = build_run(spec)
         if a.compiled:
-            model = _compiled_model(instance)
+            model = _compiled_model(run)
         else:
-            model = instance.model
+            model = run.model
     finally:
-        if instance is not None:
+        if run is not None:
             with contextlib.redirect_stdout(sys.stderr):
-                instance.close()
+                run.close()
         shutil.rmtree(tmp_dir, ignore_errors=True)
     if a.json:
         if a.compiled:

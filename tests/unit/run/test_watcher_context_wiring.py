@@ -85,23 +85,23 @@ def test_watcher_attach_takes_no_env_or_signal_transport():
     assert params == {"bridge", "adapter", "out_dir", "event_log", "specs"}
 
 
-def test_watcher_engine_and_sampler_share_the_instance_store(tmp_path):
+def test_watcher_engine_and_sampler_share_the_run_store(tmp_path):
     """The build attaches watchers without env or signal transport."""
     run = _run(tmp_path)
     try:
-        instance = run.build(inspect=True)
+        run.build(inspect=True)
 
-        assert not hasattr(instance, "signals")
-        providers = {provider.name: provider for provider in instance.rewind_providers}
+        assert not hasattr(run, "signals")
+        providers = {provider.name: provider for provider in run.runner.rewind_providers}
         assert "signals" not in providers
-        assert providers["values"] is instance.values
+        assert providers["values"] is run.runner.values
         watchers = providers["watchers"]
-        assert watchers.adapter is instance.adapter
+        assert watchers.adapter is run.runner.adapter
         assert not hasattr(watchers, "signals")
         assert not hasattr(watchers, "env")
 
-        sampler = instance.sampler
+        sampler = run.runner.sampler
         assert isinstance(sampler, RecordingSampler)
-        assert sampler.value_views == [instance.values]
+        assert sampler.value_views == [run.runner.values]
     finally:
         run.close()

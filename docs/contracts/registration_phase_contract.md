@@ -13,7 +13,7 @@ MANIFEST -> ACTIVATE -> SPEC -> ASSEMBLE -> BACKEND_BUILD -> RUNTIME
 - Contexts may only enter forward; entering the current phase is a no-op.
 - Bootstrap (`phase is None`) allows core built-in imports.  The first
   explicit phase entered by a run takes over.
-- `RUNTIME` is terminal and sticky: after a live `RunInstance` is built no
+- `RUNTIME` is terminal and sticky: after a live `Run` is built no
   registry may mutate.  `RegistrationGate.seal_runtime()` records it.
 - Tests reset the gate through the autouse fixture in `tests/conftest.py`.
 

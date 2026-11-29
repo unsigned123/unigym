@@ -86,12 +86,11 @@ def test_run_profile_path_builds_with_profile_assets_and_actuation(tmp_path: Pat
         assert articulation.actuation is None  # profile actuation, not an inline copy
 
         run.build(inspect=True)
-        control = run.controls[("tiny", "tiny")]
+        control = run.env.controls[("tiny", "tiny")]
         assert control.joint_names == JOINTS
         assert control.q0.tolist() == pytest.approx([0.1, -0.2])
-        view = run.articulations[0]
-        assert view["name"] == "tiny"
-        assert view["joints"] == list(JOINTS)
+        articulation_runtime = run.env.articulations["tiny"]
+        assert articulation_runtime.joint_names == JOINTS
     finally:
         run.close()
 
@@ -128,7 +127,7 @@ def test_profile_release_assets_resolve_only_at_build(
         assert run.spec.articulations[0].model.mjcf == "release:tiny-arm"
 
         run.build(inspect=True)
-        control = run.controls[("tiny", "tiny")]
+        control = run.env.controls[("tiny", "tiny")]
         assert control.joint_names == JOINTS
     finally:
         run.close()
@@ -157,11 +156,11 @@ def test_mujoco_build_does_not_resolve_an_unselected_release_format(
         inspect=True,
     )
     try:
-        instance = run.build(inspect=True)
+        run.build(inspect=True)
         assert requested == []
-        assert instance.spec.articulations[0].model is not None
-        assert instance.spec.articulations[0].model.usd == "release:g1-29dof-usd"
-        assert instance.spec.articulations[0].model.mjcf == str(TINY_ARM)
+        assert run.spec.articulations[0].model is not None
+        assert run.spec.articulations[0].model.usd == "release:g1-29dof-usd"
+        assert run.spec.articulations[0].model.mjcf == str(TINY_ARM)
     finally:
         run.close()
 
@@ -356,15 +355,14 @@ def test_config_mode_composes_the_selected_profile_asset(
         inspect=True,
     )
     try:
-        instance = run.build(inspect=True)
-        model = instance.spec.articulations[0].model
+        run.build(inspect=True)
+        articulation_runtime = run.env.articulations["tiny"]
+        model = articulation_runtime.model
         assert model is not None
         assert model.mjcf == str(TINY_ARM)
         assert model.usd == "release:g1-29dof-usd"
         assert requested == []
-        view = run.articulations[0]
-        assert view["name"] == "tiny"
-        assert view["joints"] == list(JOINTS)
+        assert articulation_runtime.joint_names == JOINTS
     finally:
         run.close()
 

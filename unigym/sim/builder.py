@@ -664,14 +664,14 @@ class SimulationBuilder:
             device=self._device,
         )
         try:
-            instance = run.build()
-            runner = run.runner("external")
+            run.build()
+            runner = run.select_runner("external")
             if not isinstance(runner, ExternalRunner):
                 raise RuntimeError(
                     f"SimulationBuilder.runner('external') returned "
                     f"{type(runner).__name__}, expected ExternalRunner"
                 )
-            state = instance.env.record()
+            state = run.env.record()
             sim = Simulation(
                 backend=self._backend,
                 num_envs=self._num_envs,
@@ -680,11 +680,11 @@ class SimulationBuilder:
                 cameras=tuple(self._cameras),
                 action_spec=self._declared_action_spec(),
                 runner=runner,
-                env=instance.env,
+                env=run.env,
                 run=run,
                 owner=self._owner,
                 state=state,
-                obs=instance.env.obs.snapshot(),
+                obs=run.env.obs.snapshot(),
                 t=0,
             )
         except BaseException:
@@ -709,14 +709,14 @@ class SimulationBuilder:
         from unigym.world import World
 
         try:
-            instance = run.build()
-            runner = run.runner("external")
+            run.build()
+            runner = run.select_runner("external")
             if not isinstance(runner, ExternalRunner):
                 raise RuntimeError(
                     f"SimulationBuilder.runner('external') returned "
                     f"{type(runner).__name__}, expected ExternalRunner"
                 )
-            articulations, action_spec = self._adopt_config_articulations(instance.env, spec)
+            articulations, action_spec = self._adopt_config_articulations(run.env, spec)
             cameras = self._adopt_config_cameras(spec)
             try:
                 world = World.from_config(spec.cfg, runtime=spec.pack_runtime)
@@ -733,11 +733,11 @@ class SimulationBuilder:
                 cameras=cameras,
                 action_spec=action_spec,
                 runner=runner,
-                env=instance.env,
+                env=run.env,
                 run=run,
                 owner=self._owner,
-                state=instance.env.record(),
-                obs=instance.env.obs.snapshot(),
+                state=run.env.record(),
+                obs=run.env.obs.snapshot(),
                 t=0,
             )
         except BaseException:

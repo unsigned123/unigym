@@ -98,10 +98,10 @@ def _run_selected_sink(run: Run) -> None:
         return (NamedAction.zeros(1, "tiny", _JOINTS, "position"),)
 
     try:
-        instance = run.build(inspect=True)
-        runner = run.runner("sync")
+        run.build(inspect=True)
+        runner = run.select_runner("sync")
         t = 0
-        while t < int(instance.spec.total_steps) and not instance.stop_when():
+        while t < int(run.spec.total_steps) and not run.runner.stop_when():
             runner.tick(actions_override=zero_actions(t))
             t += 1
     finally:

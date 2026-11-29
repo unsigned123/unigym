@@ -1,13 +1,10 @@
-"""SyncRunner owns the sync output stack; the instance shell only forwards."""
+"""SyncRunner owns the sync output stack; Run stores no second copy."""
 
 from __future__ import annotations
-
-from types import SimpleNamespace
 
 from tests._support.fakes.backend import FakeBackend
 from tests._support.fakes.closing import RecordingClose
 from unigym.adapters.manual import ManualAdapter
-from unigym.run.instance import RunInstance
 from unigym.runner.sync import SyncRunner
 from unigym.terminations import TerminationGroup
 
@@ -38,17 +35,8 @@ def _runner(
     )
 
 
-def _instance(env: FakeBackend, runner: SyncRunner) -> RunInstance:
-    return RunInstance(
-        spec=SimpleNamespace(backend="mujoco"),
-        env=env,
-        bridge=None,
-        runner=runner,
-    )
-
-
-def test_instance_forwards_the_single_runner_output_stack() -> None:
-    """Every compatibility property reads the runner-owned object, not a copy."""
+def test_runner_owns_the_single_output_stack() -> None:
+    """Every output/control face lives on the one runner, not a Run copy."""
     env = FakeBackend()
     sink = object()
     writer = object()
@@ -68,18 +56,16 @@ def test_instance_forwards_the_single_runner_output_stack() -> None:
         rewind_providers=providers,
         stop_when=stop_when,
     )
-    instance = _instance(env, runner)
-
-    assert instance.adapter is runner.adapter
-    assert instance.sampler is runner.sampler
-    assert instance.term_group is runner.term_group
-    assert runner.sink is instance.sink
-    assert runner.writer is instance.writer
-    assert runner.logger is instance.logger
-    assert runner.recorder is instance.recorder
-    assert runner.rewind_providers is instance.rewind_providers
-    assert runner.stop_when is instance.stop_when
-    assert instance.reset_on_termination is True
+    assert runner.adapter is not None
+    assert runner.sampler is None
+    assert runner.term_group is not None
+    assert runner.sink is sink
+    assert runner.writer is writer
+    assert runner.logger is logger
+    assert runner.recorder is recorder
+    assert runner.rewind_providers is providers
+    assert runner.stop_when is stop_when
+    assert runner.reset_on_termination is True
 
 
 def test_close_closes_the_recorder_once_and_keeps_the_env_open() -> None:

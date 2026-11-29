@@ -130,8 +130,8 @@ def test_world_flat_builds_with_a_profile_asset_on_mujoco(robot_asset: Path) -> 
         inspect=True,
     )
     try:
-        instance = run.build()
-        model = instance.env.mj_model
+        run.build()
+        model = run.env.mj_model
 
         assert run.cfg["world_base"]["mjcf"].endswith("flat_ground.xml")
         assert [entry["name"] for entry in run.cfg["articulations"]] == ["flatbot"]

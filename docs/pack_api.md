@@ -463,7 +463,7 @@ plan.resolve_document(mjcf_text) # placeholders + pack: file leaves resolved
 Rules:
 
 - `RunSpec.pack_runtime` carries the loader without serialization;
-  `build_instance` builds the plan from it and hands it to `PropManager` and
+  `build_live` builds the plan from it and hands it to `PropManager` and
   the env backend;
 - `build_spec(..., runtime=...)` builds an `AssetPlan` and passes it to
   `expand_placeholders`; `Run`, `collect_cli` and `describe_cli` build

@@ -39,7 +39,7 @@ from unigym.query import (
 )
 from unigym.query.errors import QueryStaleError
 from unigym.robots.base import BodyBinding, CanonicalBodyId, RobotProfile
-from unigym.run.instance import RunInstance
+from unigym.run.api import Run
 from unigym.sites import SiteSpec
 
 _QUAT_WXYZ = torch.tensor(
@@ -1075,15 +1075,12 @@ def test_unknown_actuator_names_the_available_rows() -> None:
 def test_run_query_reuses_the_isaaclab_handle() -> None:
     """run.query returns the exact IsaacLab env.query object."""
     query, _ = _query("isaaclab2")
-    instance = RunInstance(
-        spec=SimpleNamespace(backend="isaaclab2"),
-        env=SimpleNamespace(query=query),
-        bridge=None,
-        runner=None,
-    )
+    run = Run({"env": {"backend": "isaaclab2"}})
+    run._spec = SimpleNamespace(backend="isaaclab2")
+    run._env = SimpleNamespace(query=query)
 
-    assert instance.query is query
-    assert instance.query is instance.query
+    assert run.query is query
+    assert run.query is run.query
 
 
 def test_close_invalidates_the_query_handle() -> None:
