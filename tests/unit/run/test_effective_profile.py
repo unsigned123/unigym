@@ -23,7 +23,7 @@ from unigym.run._spec.robot import (
     prepare_articulation_models,
 )
 from unigym.cameras.config import mount_body_cameras
-from unigym.run._build.sensing import _fixture_prop_names
+from unigym.contacts.config import fixture_prop_names
 from unigym.scenes.articulation import (
     ArticulationSpec,
     ContactSensorGroup,
@@ -485,5 +485,5 @@ def test_fixture_contact_ownership_is_anchored_articulated_props_only():
             SimpleNamespace(name="crate", type="rigid_object"),
         ]
     )
-    assert _fixture_prop_names(props) == {"microwave", "door"}
-    assert _fixture_prop_names(None) == set()
+    assert fixture_prop_names(props) == {"microwave", "door"}
+    assert fixture_prop_names(None) == set()

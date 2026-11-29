@@ -14,6 +14,7 @@ from unigym.contacts.manager import build_contact_manager
 from unigym.props import build_prop_manager
 from unigym.runtime.actions import NamedAction
 from unigym.runtime.scene import contact_groups_state
+from unigym.contacts.config import parse_contact_config
 
 _ANCHORED_ASSET = """
 <mujoco model="panel">
@@ -104,14 +105,17 @@ def _prop_manager(tmp_path):
 
 def _contact_manager():
     return build_contact_manager(
-        [
-            {
-                "name": "crate_floor",
-                "sensor_refs": [{"owner": "object", "name": "crate"}],
-                "filter_refs": [{"owner": "environment", "body": "world"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "crate_floor",
+                    "sensor_refs": [{"owner": "object", "name": "crate"}],
+                    "filter_refs": [{"owner": "environment", "body": "world"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="mujoco",
         contact_factory=backend_runtime("mujoco").bindings.contact_backend,
         articulation_names=("tiny",),

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from unigym.backends.compose import BackendRuntime
     from unigym.cameras.config import CameraConfig
     from unigym.cameras.manager import CameraManager
+    from unigym.contacts.config import ContactConfig
     from unigym.contacts.manager import ContactManager
     from unigym.env.obs import ObservationConfig
     from unigym.props.base import PropManager
@@ -32,19 +33,6 @@ class _SensingBundle(TypedDict):
     """The sync output recorder; ``None`` for an external-only build."""
 
 
-def _fixture_prop_names(prop_manager: PropManager | None) -> set[str]:
-    """Contact-owner fixture classification for the declared props.
-
-    Anchored articulated props (``articulation`` / ``usd_articulation``) are
-    fixtures; every free/rigid kind -- including ``free_articulation`` -- is an
-    object.  A fixture ref for a free prop therefore fails inventory resolution
-    with candidates instead of silently flipping ownership.
-    """
-    if prop_manager is None:
-        return set()
-    return {s.name for s in prop_manager.specs if s.type in ("articulation", "usd_articulation")}
-
-
 def _build_sensing(
     spec: RunSpec,
     cfg: dict[str, JsonValue],
@@ -52,6 +40,7 @@ def _build_sensing(
     device: str,
     num_envs: int,
     camera_config: CameraConfig,
+    contact_config: ContactConfig | None,
     articulation_body_sets: Mapping[str, Mapping[str, tuple[str, ...]]],
     contact_assets: Mapping[str, str],
     prop_manager: PropManager | None,
@@ -74,6 +63,7 @@ def _build_sensing(
     # rig (not consumed by the adapter) is instantiated too.
     from unigym.cameras import build_camera_manager
     from unigym.contacts import build_contact_manager
+    from unigym.contacts.config import fixture_prop_names
 
     rec_cfg = _config_dict(cfg.get("recorder")) or {}
     camera_face = runtime.bindings.camera_backend
@@ -98,13 +88,15 @@ def _build_sensing(
     # supplies the articulation order/body-set table and the declared prop
     # names, and the backend resolves refs against its native inventory.
     contact_manager = build_contact_manager(
-        cfg.get("contacts"),
+        contact_config,
         backend=backend_label,
         device=device,
         articulation_names=tuple(art.name for art in spec.articulations),
         articulation_body_sets=articulation_body_sets,
         prop_names=([s.name for s in prop_manager.specs] if prop_manager is not None else None),
-        articulated_props=(_fixture_prop_names(prop_manager) if prop_manager is not None else None),
+        articulated_props=(
+            set(fixture_prop_names(prop_manager)) if prop_manager is not None else None
+        ),
         contact_assets=dict(contact_assets),
         contact_factory=runtime.bindings.contact_backend,
     )

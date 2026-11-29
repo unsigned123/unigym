@@ -16,6 +16,7 @@ from unigym.capabilities.traits import CANONICAL_BACKENDS
 from unigym.contacts.manager import build_contact_manager
 from unigym.props import build_prop_manager
 from unigym.runtime.scene import build_scene_ops
+from unigym.contacts.config import parse_contact_config
 
 
 def test_prop_manager_requires_an_injected_prop_face() -> None:
@@ -33,13 +34,16 @@ def test_contact_manager_requires_an_injected_contact_face() -> None:
     """A contact build without a composition face fails fast."""
     with pytest.raises(NotImplementedError, match="contacts are not implemented"):
         build_contact_manager(
-            [
-                {
-                    "name": "feet",
-                    "sensor_refs": [{"owner": "robot", "body": "foot"}],
-                    "frame": "world",
-                }
-            ],
+            parse_contact_config(
+                [
+                    {
+                        "name": "feet",
+                        "sensor_refs": [{"owner": "robot", "body": "foot"}],
+                        "frame": "world",
+                    }
+                ],
+                config_path="<test>",
+            ),
             backend="mujoco",
             articulation_names=("arm",),
         )

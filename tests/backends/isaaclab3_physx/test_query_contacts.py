@@ -22,6 +22,7 @@ from unigym.backends.shared.isaaclab3_common.contacts import (
     MANIFOLD_MAX_CONTACT_DATA_COUNT_PER_PRIM,
 )
 from unigym.query import QueryCapabilityError
+from unigym.contacts.config import parse_contact_config
 
 pytestmark = [
     pytest.mark.sim,
@@ -73,15 +74,18 @@ def _crate_pair_manager():
     from unigym.contacts.manager import build_contact_manager
 
     return build_contact_manager(
-        [
-            {
-                "name": "crate_pair",
-                "sensor_refs": [{"owner": "object", "name": SENSOR_PROP}],
-                "filter_refs": [{"owner": "object", "name": FILTER_PROP}],
-                "frame": "world",
-                "manifold": True,
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "crate_pair",
+                    "sensor_refs": [{"owner": "object", "name": SENSOR_PROP}],
+                    "filter_refs": [{"owner": "object", "name": FILTER_PROP}],
+                    "frame": "world",
+                    "manifold": True,
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="isaaclab3_physx",
         contact_factory=backend_runtime("isaaclab3_physx").bindings.contact_backend,
         articulation_names=(ARTICULATION,),

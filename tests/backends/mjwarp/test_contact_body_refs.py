@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from unigym.contacts.manager import build_contact_manager
+from unigym.contacts.config import parse_contact_config
 
 pytestmark = pytest.mark.sim
 
@@ -36,14 +37,17 @@ def _mjcf(tmp_path: Path, extra: str = "") -> Path:
 def test_mjwarp_object_sensor_and_environment_filter(tmp_path, tiny_env_factory):
     mjcf = _mjcf(tmp_path, PROP_CRATE)
     manager = build_contact_manager(
-        [
-            {
-                "name": "crate_floor",
-                "sensor_refs": [{"owner": "object", "name": "crate"}],
-                "filter_refs": [{"owner": "environment", "body": "world"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "crate_floor",
+                    "sensor_refs": [{"owner": "object", "name": "crate"}],
+                    "filter_refs": [{"owner": "environment", "body": "world"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="mjwarp",
         contact_factory=backend_runtime("mjwarp").bindings.contact_backend,
         articulation_names=("tiny",),
@@ -59,20 +63,23 @@ def test_mjwarp_object_sensor_and_environment_filter(tmp_path, tiny_env_factory)
 def test_mjwarp_declaration_order_across_owner_scopes(tmp_path, tiny_env_factory):
     mjcf = _mjcf(tmp_path, PROP_CRATE + "\n" + SUPPORT_TABLE)
     manager = build_contact_manager(
-        [
-            {
-                "name": "mixed",
-                "sensor_refs": [
-                    {"owner": "robot", "body": "tip"},
-                    {"owner": "object", "name": "crate"},
-                ],
-                "filter_refs": [
-                    {"owner": "support", "name": "table_main_group_main"},
-                    {"owner": "environment", "body": "world"},
-                ],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "mixed",
+                    "sensor_refs": [
+                        {"owner": "robot", "body": "tip"},
+                        {"owner": "object", "name": "crate"},
+                    ],
+                    "filter_refs": [
+                        {"owner": "support", "name": "table_main_group_main"},
+                        {"owner": "environment", "body": "world"},
+                    ],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="mjwarp",
         contact_factory=backend_runtime("mjwarp").bindings.contact_backend,
         articulation_names=("tiny",),
@@ -93,7 +100,9 @@ def test_mjwarp_declaration_order_across_owner_scopes(tmp_path, tiny_env_factory
 def test_mjwarp_rejects_legacy_syntax():
     with pytest.raises(ValueError, match="removed keys"):
         build_contact_manager(
-            [{"name": "x", "sensor_bodies": ["tip"], "frame": "world"}],
+            parse_contact_config(
+                [{"name": "x", "sensor_bodies": ["tip"], "frame": "world"}], config_path="<test>"
+            ),
             backend="mjwarp",
             contact_factory=backend_runtime("mjwarp").bindings.contact_backend,
         )

@@ -10,6 +10,7 @@ import pytest
 
 from unigym.contacts.manager import build_contact_manager
 from unigym.runtime.actions import NamedAction
+from unigym.contacts.config import parse_contact_config
 
 
 def _mjcf(tmp_path: Path, extra: str = "") -> Path:
@@ -39,7 +40,7 @@ FIXTURE = """    <body name="Prop_microwave_microwave_main" pos="0.5 0 0.5">
 
 def _manager(groups, *, props=None, articulated=None, names=("tiny",)):
     manager = build_contact_manager(
-        groups,
+        parse_contact_config(groups, config_path="<test>"),
         backend="mujoco",
         contact_factory=backend_runtime("mujoco").bindings.contact_backend,
         articulation_names=names,
@@ -241,7 +242,7 @@ def test_robot_wildcard_keeps_model_order_and_collisionless_rows(tiny_env):
 def test_legacy_syntax_is_rejected(entry):
     with pytest.raises(ValueError, match="removed keys"):
         build_contact_manager(
-            [entry],
+            parse_contact_config([entry], config_path="<test>"),
             backend="mujoco",
             contact_factory=backend_runtime("mujoco").bindings.contact_backend,
         )

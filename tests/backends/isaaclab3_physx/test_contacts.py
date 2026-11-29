@@ -6,6 +6,7 @@ from unigym.backends.compose import backend_runtime
 
 import pytest
 import torch
+from unigym.contacts.config import parse_contact_config
 
 pytestmark = [
     pytest.mark.sim,
@@ -55,13 +56,16 @@ def test_contact_all_world_group_reads_world_forces(cartpole_usd, env_factory):
     }
 
     manager = build_contact_manager(
-        [
-            {
-                "name": "all",
-                "sensor_refs": [{"owner": "robot", "articulation": ARTICULATION, "body": "*"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "all",
+                    "sensor_refs": [{"owner": "robot", "articulation": ARTICULATION, "body": "*"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="isaaclab3_physx",
         contact_factory=backend_runtime("isaaclab3_physx").bindings.contact_backend,
         articulation_names=(ARTICULATION,),

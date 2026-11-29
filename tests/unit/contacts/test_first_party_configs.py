@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
+from unigym.contacts.config import parse_contact_config
 
 yaml = pytest.importorskip("yaml")
 
@@ -49,7 +50,7 @@ def test_first_party_contact_section_builds(name):
         if "articulation" in str(item.get("type", "")) or item.get("template")
     }
     manager = build_contact_manager(
-        contacts,
+        parse_contact_config(contacts, config_path="<test>"),
         backend="mujoco",
         articulation_names=tuple(item["name"] for item in articulations),
         prop_names=props,

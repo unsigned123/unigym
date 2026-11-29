@@ -9,6 +9,7 @@ import math
 from dataclasses import replace
 
 import pytest
+from unigym.contacts.config import parse_contact_config
 
 pytestmark = [
     pytest.mark.sim,
@@ -269,13 +270,16 @@ def test_g1_contact_all_materializes_the_robot_inventory(g1_usd):
     assert "right_hand/right_hand_palm_link" in paths
 
     manager = build_contact_manager(
-        [
-            {
-                "name": "all",
-                "sensor_refs": [{"owner": "robot", "articulation": "g1", "body": "*"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "all",
+                    "sensor_refs": [{"owner": "robot", "articulation": "g1", "body": "*"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="isaaclab2",
         contact_factory=backend_runtime("isaaclab2").bindings.contact_backend,
         articulation_names=("g1",),

@@ -9,13 +9,14 @@ import pytest
 from tests._support.backends import contact_factory
 from tests._support.fakes.isaaclab import _Cfg, _RigidObjectCfg
 from unigym.contacts.manager import build_contact_manager
+from unigym.contacts.config import parse_contact_config
 
 _DEFAULT_CONTACT_ASSETS = {"tiny": "/tmp/tiny.usd"}
 
 
 def _manager(groups, *, props=None, articulated=None, contact_assets=_DEFAULT_CONTACT_ASSETS):
     manager = build_contact_manager(
-        groups,
+        parse_contact_config(groups, config_path="<test>"),
         backend="isaaclab2",
         articulation_names=("tiny",),
         prop_names=props,
@@ -83,13 +84,16 @@ def test_single_articulation_body_set_omits_the_owner(fake_isaaclab, monkeypatch
     monkeypatch.setattr(contacts_module, "robot_body_inventory", lambda path: inventory)
 
     manager = build_contact_manager(
-        [
-            {
-                "name": "grasp",
-                "sensor_refs": [{"owner": "robot", "body_set": "grasp"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "grasp",
+                    "sensor_refs": [{"owner": "robot", "body_set": "grasp"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="isaaclab2",
         articulation_names=("tiny",),
         articulation_body_sets={"tiny": {"grasp": ("tip", "base")}},

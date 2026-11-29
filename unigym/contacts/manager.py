@@ -8,9 +8,9 @@ or mujoco) owns ALL simulator interaction and only produces RAW force arrays
 
 Lifecycle (driven by the env backends, mirroring props/cameras):
 
-* ``build_contact_manager(cfg, backend, device, ...)`` — collect_cli entry
-  point; a missing/empty ``contacts:`` section returns ``None`` (zero-change
-  guarantee for every existing config).
+* ``build_contact_manager(config, backend, device, ...)`` — collect_cli entry
+  point; a missing config (``parse_contact_config`` returned ``None``) returns
+  ``None`` (zero-change guarantee for every existing config).
 * ``setup_scene() -> {field: ContactSensorCfg}`` — isaaclab only; the env
   backend merges the returned dict into the scene cfg BEFORE cloning
   (same ``setattr`` pattern as props).
@@ -30,7 +30,7 @@ selected values into the typed observation registry.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Callable, Optional, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Callable, Optional, Protocol, cast, runtime_checkable
 
 import numpy as np
 import torch
@@ -44,6 +44,9 @@ from .base import (
     contact_force_facts,
     contact_key,
 )
+
+if TYPE_CHECKING:
+    from .config import ContactConfig
 
 
 @runtime_checkable
@@ -283,7 +286,7 @@ def _validate_refs(
 
 
 def build_contact_manager(
-    cfg: JsonValue,
+    config: ContactConfig | None,
     backend: str,
     device: str = "cpu",
     articulation_names: Optional[Sequence[str]] = None,
@@ -296,10 +299,10 @@ def build_contact_manager(
     """collect_cli entry point.
 
     Args:
-        cfg: yaml ``contacts:`` section (list of group dicts) or None.
-            None/empty -> ``None`` (no manager, zero code paths).  Each
-            entry declares ``sensor_refs`` / ``filter_refs`` with explicit
-            typed refs; legacy keys are rejected with teaching errors.
+        config: the parsed ``contacts:`` declaration, or ``None``.
+            ``None`` -> ``None`` (no manager, zero code paths).  Every entry
+            declares ``sensor_refs`` / ``filter_refs`` with explicit typed
+            refs; legacy keys are rejected by the parser with teaching errors.
         backend: env backend name (``mujoco`` | ``mjwarp`` | ``isaaclab2``);
             anything else raises NotImplementedError BEFORE any sim state
             exists.
@@ -317,13 +320,9 @@ def build_contact_manager(
         contact_factory: the injected zero-argument contact-face factory from
             the composition boundary (no registry lookup here).
     """
-    if not cfg:
+    if config is None:
         return None
-    specs = [ContactGroupSpec.from_yaml(e) for e in cfg]
-    names = [s.name for s in specs]
-    if len(set(names)) != len(names):
-        dupes = sorted({n for n in names if names.count(n) > 1})
-        raise ValueError(f"duplicate contact group names in yaml: {dupes}")
+    specs = list(config.groups)
     scope_names = _validate_refs(specs, articulation_names)
     be = build_contact_backend(
         backend,

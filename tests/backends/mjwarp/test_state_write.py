@@ -9,6 +9,7 @@ import pytest
 import torch
 
 from unigym.backends.mjwarp.env import BACKEND_CAPABILITIES
+from unigym.contacts.config import parse_contact_config
 
 ARTICULATION = "tiny"
 
@@ -363,17 +364,20 @@ def test_settle_refreshes_obs_contacts_and_keeps_episode_bookkeeping(tiny_env_fa
     from unigym.contacts.manager import build_contact_manager
 
     manager = build_contact_manager(
-        [
-            {
-                "name": "robot",
-                "sensor_refs": [
-                    {"owner": "robot", "articulation": "tiny", "body": "base"},
-                    {"owner": "robot", "articulation": "tiny", "body": "link"},
-                    {"owner": "robot", "articulation": "tiny", "body": "tip"},
-                ],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "robot",
+                    "sensor_refs": [
+                        {"owner": "robot", "articulation": "tiny", "body": "base"},
+                        {"owner": "robot", "articulation": "tiny", "body": "link"},
+                        {"owner": "robot", "articulation": "tiny", "body": "tip"},
+                    ],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="mjwarp",
         contact_factory=backend_runtime("mjwarp").bindings.contact_backend,
         articulation_names=(ARTICULATION,),

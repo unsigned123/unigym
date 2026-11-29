@@ -2,8 +2,8 @@
 
 Public surface:
 
-* :func:`build_contact_manager` — collect_cli entry point; parses the yaml
-  ``contacts:`` section into specs and dispatches the backend object
+* :func:`build_contact_manager` — collect_cli entry point; consumes the parsed
+  :class:`contacts.config.ContactConfig` and dispatches the backend object
   (``mujoco`` | ``mjwarp`` | ``isaaclab2``).  A missing/empty section returns
   ``None`` — no manager, zero code paths (baseline protocol).
 * :class:`ContactManager` — holds the specs, serves ``contact/<name>``

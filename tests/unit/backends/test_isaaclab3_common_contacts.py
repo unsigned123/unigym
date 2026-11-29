@@ -14,11 +14,12 @@ from unigym.backends.shared.isaaclab3_common.contacts import (
     IsaacLabContactBackend,
 )
 from unigym.contacts.manager import build_contact_manager
+from unigym.contacts.config import parse_contact_config
 
 
 def _manager(groups, *, props=None, articulated=None, names=("tiny",)):
     manager = build_contact_manager(
-        groups,
+        parse_contact_config(groups, config_path="<test>"),
         backend="isaaclab3_physx",
         articulation_names=names,
         prop_names=props,
@@ -86,13 +87,16 @@ def test_robot_refs_use_declaration_order_and_articulation_leaf(fake_isaaclab):
 
 def test_body_set_expands_to_a_union_path(fake_isaaclab):
     manager = build_contact_manager(
-        [
-            {
-                "name": "grasp",
-                "sensor_refs": [{"owner": "robot", "articulation": "g1", "body_set": "grasp"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "grasp",
+                    "sensor_refs": [{"owner": "robot", "articulation": "g1", "body_set": "grasp"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="isaaclab3_physx",
         articulation_names=("g1",),
         articulation_body_sets={"g1": {"grasp": ("index_0", "thumb_2")}},
@@ -170,13 +174,16 @@ def test_cross_articulation_filter_paths(fake_isaaclab):
 
 def test_single_articulation_body_set_omits_the_owner(fake_isaaclab):
     manager = build_contact_manager(
-        [
-            {
-                "name": "grasp",
-                "sensor_refs": [{"owner": "robot", "body_set": "grasp"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "grasp",
+                    "sensor_refs": [{"owner": "robot", "body_set": "grasp"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="isaaclab3_physx",
         articulation_names=("tiny",),
         articulation_body_sets={"tiny": {"grasp": ("tip", "base")}},

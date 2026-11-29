@@ -5,6 +5,7 @@ from __future__ import annotations
 from unigym.backends.compose import backend_runtime
 
 import pytest
+from unigym.contacts.config import parse_contact_config
 
 pytestmark = [
     pytest.mark.sim,
@@ -139,34 +140,37 @@ def test_two_real_articulations_read_independent_per_articulation_contact_all(
     g1_realization = _g1_realization(g1_spec, g1_profile)
 
     manager = build_contact_manager(
-        [
-            {
-                "name": "cart_all",
-                "sensor_refs": [{"owner": "robot", "articulation": CARTPOLE, "body": "*"}],
-                "frame": "world",
-            },
-            {
-                "name": "humanoid_all",
-                "sensor_refs": [{"owner": "robot", "articulation": G1, "body": "*"}],
-                "frame": "world",
-            },
-            {
-                "name": "humanoid_feet",
-                "sensor_refs": [
-                    {
-                        "owner": "robot",
-                        "articulation": G1,
-                        "body": "left_ankle_roll_link",
-                    },
-                    {
-                        "owner": "robot",
-                        "articulation": G1,
-                        "body": "right_ankle_roll_link",
-                    },
-                ],
-                "frame": "world",
-            },
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "cart_all",
+                    "sensor_refs": [{"owner": "robot", "articulation": CARTPOLE, "body": "*"}],
+                    "frame": "world",
+                },
+                {
+                    "name": "humanoid_all",
+                    "sensor_refs": [{"owner": "robot", "articulation": G1, "body": "*"}],
+                    "frame": "world",
+                },
+                {
+                    "name": "humanoid_feet",
+                    "sensor_refs": [
+                        {
+                            "owner": "robot",
+                            "articulation": G1,
+                            "body": "left_ankle_roll_link",
+                        },
+                        {
+                            "owner": "robot",
+                            "articulation": G1,
+                            "body": "right_ankle_roll_link",
+                        },
+                    ],
+                    "frame": "world",
+                },
+            ],
+            config_path="<test>",
+        ),
         backend="isaaclab2",
         contact_factory=backend_runtime("isaaclab2").bindings.contact_backend,
         articulation_names=(CARTPOLE, G1),

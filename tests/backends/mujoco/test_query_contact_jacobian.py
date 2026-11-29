@@ -20,6 +20,7 @@ from unigym.query import (
     QueryStaleError,
 )
 from unigym.runtime.actions import NamedAction
+from unigym.contacts.config import parse_contact_config
 
 PROP_CRATE = """    <body name="Prop_crate" pos="0.3 0 0.05">
       <freejoint/>
@@ -62,14 +63,17 @@ def _mjcf(tmp_path: Path, *, name: str = "query_contact_jacobian.xml", **options
 
 def _manager():
     manager = build_contact_manager(
-        [
-            {
-                "name": "tip_floor",
-                "sensor_refs": [{"owner": "robot", "articulation": "tiny", "body": "tip"}],
-                "filter_refs": [{"owner": "environment", "body": "world"}],
-                "frame": "world",
-            }
-        ],
+        parse_contact_config(
+            [
+                {
+                    "name": "tip_floor",
+                    "sensor_refs": [{"owner": "robot", "articulation": "tiny", "body": "tip"}],
+                    "filter_refs": [{"owner": "environment", "body": "world"}],
+                    "frame": "world",
+                }
+            ],
+            config_path="<test>",
+        ),
         backend="mujoco",
         contact_factory=backend_runtime("mujoco").bindings.contact_backend,
         articulation_names=("tiny",),

@@ -18,6 +18,7 @@ from unigym.assets.plan import build_asset_plan
 from unigym.backends.compose import backend_runtime
 from unigym.camera import CameraSet
 from unigym.cameras.config import mount_body_cameras, parse_camera_config, policy_hz
+from unigym.contacts.config import parse_contact_config
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
 from unigym.env.backends.base import assert_run_env_ownership
@@ -265,6 +266,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         policy_hz=policy_hz(policy_dt),
         config_path=spec.config_path,
     )
+    contact_config = parse_contact_config(cfg.get("contacts"), config_path=spec.config_path)
     sensing = _build_sensing(
         spec,
         cfg,
@@ -272,6 +274,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         device,
         num_envs,
         camera_config,
+        contact_config,
         robot["articulation_body_sets"],
         robot["contact_assets"],
         prop_manager,
