@@ -492,3 +492,100 @@ def test_scan_projection_is_field_exact_against_the_mjdata_reference(
 
     _assert_points_equal(scanned, _reference_contacts(env))
     assert scanned.points
+
+
+def _effective_contact_rows(model, dim: int) -> int:
+    """The direct friction-cone row count for one contact dimension."""
+    cone = int(model.opt.cone)
+    if cone == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
+        return dim
+    if cone == int(mujoco.mjtCone.mjCONE_PYRAMIDAL):
+        return max(1, 2 * (dim - 1))
+    raise AssertionError(f"unexpected friction cone {cone}")
+
+
+def _contact_layout_columns(env, layout):
+    """The articulation DOF columns the contact rows are scoped to."""
+    art = env.articulations["tiny"]
+    columns: list[int] = []
+    if layout.base_dofs:
+        assert art.free_dof_adr is not None
+        columns.extend(range(int(art.free_dof_adr), int(art.free_dof_adr) + 6))
+    columns.extend(int(env.mj_model.joint(name).dofadr.item()) for name in layout.joint_names)
+    assert len(columns) == layout.nv
+    return columns
+
+
+def _direct_contact_block(env, point, columns):
+    """The direct dense ``efc_J`` block and ``efc_force`` slice for one point."""
+    data = env.mj_data
+    model = env.mj_model
+    address = int(data.contact.efc_address[point.contact_id])
+    rows = _effective_contact_rows(model, int(data.contact.dim[point.contact_id]))
+    dense = np.asarray(data.efc_J, dtype=np.float64).reshape(int(data.nefc), int(model.nv))
+    force = np.asarray(data.efc_force, dtype=np.float64).reshape(-1)[address : address + rows]
+    return dense[address : address + rows, :][:, columns], force
+
+
+def _tip_manager():
+    """Declare the arm tip against the world floor for a nonzero row block."""
+    return build_contact_manager(
+        [
+            {
+                "name": "tip_floor",
+                "sensor_refs": [{"owner": "robot", "articulation": "tiny", "body": "tip"}],
+                "filter_refs": [{"owner": "environment", "body": "world"}],
+                "frame": "world",
+            }
+        ],
+        backend="mujoco",
+        contact_factory=backend_runtime("mujoco").bindings.contact_backend,
+        articulation_names=("tiny",),
+    )
+
+
+def _tip_env(tiny_env_factory, tmp_path):
+    """Build a tiny arm env that has settled its tip onto the floor."""
+    env = _env(tiny_env_factory, tmp_path, _tip_manager())
+    _step(env, 30)
+    return env
+
+
+def test_contact_jacobian_and_wrench_match_the_direct_efc_rows(tiny_env_factory, tmp_path) -> None:
+    """A manifold point's rows/force equal the direct ``efc_J``/``efc_force``."""
+    env = _tip_env(tiny_env_factory, tmp_path)
+    query = MujocoQuery(env)
+    point = query.contacts.manifold("tip_floor").points[0]
+
+    jacobian = query.contacts.jacobian(point, "tiny")
+    wrench = query.contacts.wrench_to_joint(point, "tiny")
+
+    columns = _contact_layout_columns(env, jacobian.layout)
+    block, force = _direct_contact_block(env, point, columns)
+    assert np.count_nonzero(block) > 0
+    np.testing.assert_array_equal(jacobian.rows.numpy(), block)
+    np.testing.assert_array_equal(wrench.numpy(), block.T @ force)
+    assert float(np.linalg.norm(wrench.numpy())) > 0.0
+
+
+def test_scratch_contact_jacobian_and_wrench_match_the_direct_efc_rows(
+    tiny_env_factory,
+) -> None:
+    """A scratch manifold point reads the scratch copy's dense constraint rows."""
+    env = tiny_env_factory(contact_manager=_tip_manager())
+    _step(env, 30)
+    query = MujocoQuery(env)
+    live_point = query.contacts.manifold("tip_floor").points[0]
+    live_jacobian = query.contacts.jacobian(live_point, "tiny")
+
+    with query.scratch(0) as scratch:
+        point = scratch.contacts().manifold("tip_floor").points[0]
+        jacobian = scratch.contacts().jacobian(point, "tiny")
+        wrench = scratch.contacts().wrench_to_joint(point, "tiny")
+
+    columns = _contact_layout_columns(env, live_jacobian.layout)
+    block, force = _direct_contact_block(env, live_point, columns)
+    assert np.count_nonzero(block) > 0
+    assert jacobian.layout == live_jacobian.layout
+    np.testing.assert_array_equal(jacobian.rows.numpy(), block)
+    np.testing.assert_array_equal(wrench.numpy(), block.T @ force)

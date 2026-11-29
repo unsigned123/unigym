@@ -39,8 +39,12 @@ from unigym.env.backends.quantity import (
     UnsupportedQuantityError,
 )
 from unigym.query.base import CONTACT_SCAN_GROUP
+from unigym.query.errors import QueryCapabilityError, QueryReferenceError, QueryShapeError
 
 __all__ = ["AabbGeom", "JacobianTarget", "MjFamilyQuantity"]
+
+# MuJoCo's ``mjJAC_AUTO`` stores a sparse efc_J at or above this DOF count.
+_AUTO_SPARSE_NV = 60
 
 _JOINT_LEAVES: dict[str, tuple[str, str, str]] = {
     "joint_position": ("jadr_art", "qpos", "rad"),
@@ -176,6 +180,16 @@ class _MjContactList(Protocol):
         """Per-contact signed surface separation."""
         ...
 
+    @property
+    def efc_address(self) -> np.ndarray:
+        """Per-contact start row in the constraint vector."""
+        ...
+
+    @property
+    def dim(self) -> np.ndarray:
+        """Per-contact contact dimensionality."""
+        ...
+
 
 class _MjData(Protocol):
     """The MjData fields this primitive reads."""
@@ -261,6 +275,21 @@ class _MjData(Protocol):
         ...
 
     @property
+    def nefc(self) -> int:
+        """Constraint-row count."""
+        ...
+
+    @property
+    def efc_J(self) -> np.ndarray:
+        """Constraint Jacobian storage (dense ``nefc * nv`` when dense)."""
+        ...
+
+    @property
+    def efc_force(self) -> np.ndarray:
+        """Constraint-space force per constraint row."""
+        ...
+
+    @property
     def contact(self) -> _MjContactList:
         """The active contact table."""
         ...
@@ -322,8 +351,27 @@ class _MjGeomRow(Protocol):
         ...
 
 
+class _MjOption(Protocol):
+    """The compiled option fields the contact-constraint read uses."""
+
+    @property
+    def cone(self) -> int:
+        """Friction-cone model."""
+        ...
+
+    @property
+    def jacobian(self) -> int:
+        """Constraint-Jacobian storage mode."""
+        ...
+
+
 class _MjModel(Protocol):
     """The compiled model fields this primitive reads."""
+
+    @property
+    def opt(self) -> _MjOption:
+        """Compiled solver options."""
+        ...
 
     @property
     def nsite(self) -> int:
@@ -482,11 +530,22 @@ class _MjQuantityEnv(Protocol):
 class MjFamilyQuantity:
     """Canonical quantity reads over the MuJoCo-family env state."""
 
-    def __init__(self, env: _MjQuantityEnv, *, datas: Sequence[_MjData] | None = None) -> None:
-        """Bind the primitive to one env; *datas* optionally selects a state view."""
+    def __init__(
+        self,
+        env: _MjQuantityEnv,
+        *,
+        datas: Sequence[_MjData] | None = None,
+        backend: str | None = None,
+    ) -> None:
+        """Bind the primitive to one env; *datas* optionally selects a state view.
+
+        *backend* labels capability errors; the query passes its own backend
+        label so a contact-constraint failure keeps the concrete backend name.
+        """
         self._env = env
         self._bound = datas is not None
         self._datas = env.mj_datas if datas is None else datas
+        self._backend = backend
 
     def quantities(self) -> Mapping[str, QuantitySpec]:
         """Return joint, torque, free-root, free-prop, site, body and actuator quantities."""
@@ -1154,6 +1213,147 @@ class MjFamilyQuantity:
             geom1=tuple(geom_names.get(value) for value in geom1),
             geom2=tuple(geom_names.get(value) for value in geom2),
         )
+
+    def read_contact_block(
+        self,
+        env_ids: Sequence[int],
+        contact_id: int,
+        expected: tuple[str, str | None, str, str | None],
+        columns: np.ndarray,
+        *,
+        op: str,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Read one contact's constraint rows and force for the selected env.
+
+        ``contact_id`` indexes the selected env's current contact list;
+        ``expected`` is the ``(body1, geom1, body2, geom2)`` neutral name tuple
+        the caller resolved for that id, and it guards against a reordered
+        list.  ``columns`` scopes the rows to the caller's DOF layout.  The
+        result is a detached float64 ``(rows, cols)`` block and ``(rows,)``
+        force; no engine state is written.
+        """
+        ids = self._env_ids(env_ids)
+        if len(ids) != 1:
+            raise QueryShapeError("env_ids", "exactly one selected env", str(ids))
+        data = self._datas[ids[0]]
+        model = self._env.mj_model
+        contact = data.contact
+        contact_id = int(contact_id)
+        ncon = int(data.ncon)
+        if contact_id < 0 or contact_id >= ncon:
+            raise QueryReferenceError(
+                op,
+                f"contact_id={contact_id}",
+                (str(index) for index in range(ncon)),
+                f"the current contact list has {ncon} entries",
+            )
+        geom1 = int(contact.geom[contact_id, 0])
+        geom2 = int(contact.geom[contact_id, 1])
+        body_names, geom_names = resolve_scene_names(self._env.model_set, model)
+        current = (
+            body_names[int(model.geom_bodyid[geom1])],
+            geom_names.get(geom1),
+            body_names[int(model.geom_bodyid[geom2])],
+            geom_names.get(geom2),
+        )
+        if current != expected:
+            raise QueryReferenceError(
+                op,
+                f"contact_id={contact_id}",
+                (),
+                f"the current contact is {current!r}, but the point describes "
+                f"{expected!r}; refetch the contact manifold",
+            )
+        address = int(contact.efc_address[contact_id])
+        rows_count = self._effective_row_count(model, int(contact.dim[contact_id]), op)
+        nefc = int(data.nefc)
+        if address < 0 or address + rows_count > nefc:
+            raise QueryCapabilityError(
+                self._capability_backend(),
+                op,
+                "unsupported",
+                f"contact {contact_id} has no resolvable constraint rows "
+                f"(efc_address={address}, rows={rows_count}, nefc={nefc})",
+            )
+        efc_j = self._dense_efc_j(model, data, nefc, op)
+        block = np.array(
+            efc_j[address : address + rows_count, :][:, columns],
+            dtype=np.float64,
+            copy=True,
+        )
+        force = np.array(
+            np.asarray(data.efc_force, dtype=np.float64).reshape(-1)[
+                address : address + rows_count
+            ],
+            dtype=np.float64,
+            copy=True,
+        )
+        return block, force
+
+    def _capability_backend(self) -> str:
+        """Return the backend label a contact capability error names."""
+        return self._backend if self._backend is not None else "mujoco-family"
+
+    def _effective_row_count(self, model: _MjModel, dim: int, op: str) -> int:
+        """Return the constraint-row count for one contact's friction cone.
+
+        ``contact.dim`` is the contact dimensionality, not the number of
+        ``efc_J`` rows: a pyramidal cone uses paired friction rows
+        (``2 * (dim - 1)``), while an elliptic cone uses one row per dimension.
+        """
+        import mujoco
+
+        cone = int(model.opt.cone)
+        if cone == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
+            return dim
+        if cone == int(mujoco.mjtCone.mjCONE_PYRAMIDAL):
+            return max(1, 2 * (dim - 1))
+        raise QueryCapabilityError(
+            self._capability_backend(),
+            op,
+            "unsupported",
+            f"unknown friction cone {cone}",
+        )
+
+    def _dense_efc_j(
+        self,
+        model: _MjModel,
+        data: _MjData,
+        nefc: int,
+        op: str,
+    ) -> np.ndarray:
+        """Return the dense ``(nefc, nv)`` constraint Jacobian.
+
+        MuJoCo stores a sparse constraint Jacobian in a compressed layout even
+        though the Python buffer is flat; this read maps only the dense layout
+        and fails loudly for a sparse solve instead of reshaping compressed
+        values as if they were dense rows.  ``mjJAC_AUTO`` selects sparse when
+        ``nv >= 60``.
+        """
+        import mujoco
+
+        mode = int(model.opt.jacobian)
+        sparse = mode == int(mujoco.mjtJacobian.mjJAC_SPARSE) or (
+            mode == int(mujoco.mjtJacobian.mjJAC_AUTO) and int(model.nv) >= _AUTO_SPARSE_NV
+        )
+        if sparse:
+            raise QueryCapabilityError(
+                self._capability_backend(),
+                op,
+                "unsupported",
+                "sparse efc_J is not mapped; only dense constraint Jacobians are supported",
+            )
+        dense = np.asarray(data.efc_J, dtype=np.float64)
+        expected = nefc * int(model.nv)
+        if dense.size != expected:
+            raise QueryCapabilityError(
+                self._capability_backend(),
+                op,
+                "unsupported",
+                f"efc_J has {dense.size} values but nefc={nefc} and nv={model.nv} "
+                f"require {expected}",
+            )
+        return dense.reshape(nefc, int(model.nv))
 
     def read_many(
         self, qids: Sequence[str], env_ids: Sequence[int] | None = None

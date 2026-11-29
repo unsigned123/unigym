@@ -966,6 +966,12 @@ _CONTACT_XML = """
 </mujoco>
 """
 
+_CONTACT_SPARSE_XML = _CONTACT_XML.replace(
+    "<mujoco>",
+    '<mujoco>\n  <option jacobian="sparse"/>',
+    1,
+)
+
 
 class _ContactInventoryBackend:
     """The minimal contact backend inventory face the group resolver reads."""
@@ -1037,9 +1043,11 @@ def _contact_specs() -> list[ContactGroupSpec]:
 def _contact_env(
     num_envs: int = 1,
     lifted: tuple[tuple[str, int], ...] = (),
+    *,
+    sparse: bool = False,
 ):
     """Build a live env face with two spheres resting on a floor plane."""
-    model = mujoco.MjModel.from_xml_string(_CONTACT_XML)
+    model = mujoco.MjModel.from_xml_string(_CONTACT_SPARSE_XML if sparse else _CONTACT_XML)
     datas = [mujoco.MjData(model) for _ in range(num_envs)]
     for data in datas:
         for _ in range(60):
@@ -1387,3 +1395,146 @@ def test_aabb_geom_rejects_bad_id_and_half_and_empty_aabb_fails():
     env, _ = _env()
     with pytest.raises(UnknownQuantityError, match="at least one geom"):
         MjFamilyQuantity(env).read_aabb([])
+
+
+def _effective_contact_rows(model, dim: int) -> int:
+    """The direct friction-cone row count for one contact dimension."""
+    cone = int(model.opt.cone)
+    if cone == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
+        return dim
+    if cone == int(mujoco.mjtCone.mjCONE_PYRAMIDAL):
+        return max(1, 2 * (dim - 1))
+    raise AssertionError(f"unexpected friction cone {cone}")
+
+
+def _contact_row(env, geom: str = "ball_geom"):
+    """Return ``(contact_id, expected)`` for a scan contact owning *geom*."""
+    chunk = _scan_chunk(env)
+    for index in range(chunk.contact_id.size):
+        if geom in (chunk.geom1[index], chunk.geom2[index]):
+            expected = (
+                chunk.body1[index],
+                chunk.geom1[index],
+                chunk.body2[index],
+                chunk.geom2[index],
+            )
+            return int(chunk.contact_id[index]), expected
+    raise AssertionError(f"no active contact owns geom {geom!r}")
+
+
+def _direct_contact_block(env, contact_id: int, columns: np.ndarray):
+    """The direct dense ``efc_J`` block and ``efc_force`` slice for one contact."""
+    data = env.mj_datas[0]
+    model = env.mj_model
+    address = int(data.contact.efc_address[contact_id])
+    rows = _effective_contact_rows(model, int(data.contact.dim[contact_id]))
+    dense = np.asarray(data.efc_J, dtype=np.float64).reshape(int(data.nefc), int(model.nv))
+    force = np.asarray(data.efc_force, dtype=np.float64).reshape(-1)[address : address + rows]
+    return dense[address : address + rows, :][:, columns], force
+
+
+def test_read_contact_block_matches_direct_efc_rows_and_force():
+    """A live contact block is the dense ``efc_J`` rows and ``efc_force`` slice."""
+    env = _contact_env()
+    contact_id, expected = _contact_row(env)
+    columns = np.arange(env.mj_model.nv, dtype=np.int64)
+    primitive = MjFamilyQuantity(env, backend="mujoco")
+
+    block, force = primitive.read_contact_block(
+        [0], contact_id, expected, columns, op="contacts.jacobian"
+    )
+
+    expected_block, expected_force = _direct_contact_block(env, contact_id, columns)
+    assert block.dtype == np.float64
+    assert force.dtype == np.float64
+    np.testing.assert_array_equal(block, expected_block)
+    np.testing.assert_array_equal(force, expected_force)
+    live = np.asarray(env.mj_datas[0].efc_J, dtype=np.float64).copy()
+    block[0, 0] = 99.0
+    np.testing.assert_array_equal(np.asarray(env.mj_datas[0].efc_J), live)
+
+
+def test_read_contact_block_column_scopes_the_rows():
+    """``columns`` scopes the returned block without changing the force rows."""
+    env = _contact_env()
+    contact_id, expected = _contact_row(env)
+    columns = np.asarray([0, 2, 4], dtype=np.int64)
+    primitive = MjFamilyQuantity(env, backend="mujoco")
+
+    block, _ = primitive.read_contact_block(
+        [0], contact_id, expected, columns, op="contacts.jacobian"
+    )
+
+    full, _ = _direct_contact_block(env, contact_id, np.arange(env.mj_model.nv))
+    np.testing.assert_array_equal(block, full[:, columns])
+
+
+def test_read_contact_block_bound_view_reads_the_selected_copy():
+    """A bound ``datas`` view reads its own env row, not the live row zero."""
+    env = _contact_env(num_envs=2)
+    chunk = MjFamilyQuantity(env).read_contacts(CONTACT_SCAN_GROUP, [1])[0]
+    index = next(
+        index
+        for index in range(chunk.contact_id.size)
+        if "ball_geom" in (chunk.geom1[index], chunk.geom2[index])
+    )
+    contact_id = int(chunk.contact_id[index])
+    expected = (
+        chunk.body1[index],
+        chunk.geom1[index],
+        chunk.body2[index],
+        chunk.geom2[index],
+    )
+    columns = np.arange(env.mj_model.nv, dtype=np.int64)
+    bound = MjFamilyQuantity(env, datas=[env.mj_datas[1]], backend="mujoco")
+
+    block, force = bound.read_contact_block(
+        [0], contact_id, expected, columns, op="contacts.jacobian"
+    )
+
+    data = env.mj_datas[1]
+    address = int(data.contact.efc_address[contact_id])
+    rows = _effective_contact_rows(env.mj_model, int(data.contact.dim[contact_id]))
+    dense = np.asarray(data.efc_J, dtype=np.float64).reshape(int(data.nefc), int(env.mj_model.nv))
+    np.testing.assert_array_equal(block, dense[address : address + rows, :])
+    np.testing.assert_array_equal(
+        force,
+        np.asarray(data.efc_force, dtype=np.float64).reshape(-1)[address : address + rows],
+    )
+
+
+def test_read_contact_block_rejects_a_reordered_contact_pair():
+    """An in-range id that names a different pair is a refetch reference error."""
+    env = _contact_env()
+    contact_id, expected = _contact_row(env)
+    columns = np.arange(env.mj_model.nv, dtype=np.int64)
+    stale = ("decoy", expected[1], expected[2], expected[3])
+
+    with pytest.raises(QueryReferenceError, match="refetch"):
+        MjFamilyQuantity(env, backend="mujoco").read_contact_block(
+            [0], contact_id, stale, columns, op="contacts.jacobian"
+        )
+
+
+def test_read_contact_block_rejects_an_out_of_range_contact_id():
+    """A contact id outside the current list is a reference error."""
+    env = _contact_env()
+    _, expected = _contact_row(env)
+    columns = np.arange(env.mj_model.nv, dtype=np.int64)
+
+    with pytest.raises(QueryReferenceError, match="contact_id"):
+        MjFamilyQuantity(env, backend="mujoco").read_contact_block(
+            [0], int(env.mj_datas[0].ncon), expected, columns, op="contacts.jacobian"
+        )
+
+
+def test_read_contact_block_refuses_a_sparse_constraint_jacobian():
+    """A sparse ``efc_J`` is a typed capability error, never a dense reshape."""
+    env = _contact_env(sparse=True)
+    contact_id, expected = _contact_row(env)
+    columns = np.arange(env.mj_model.nv, dtype=np.int64)
+
+    with pytest.raises(QueryCapabilityError, match="sparse"):
+        MjFamilyQuantity(env, backend="mujoco").read_contact_block(
+            [0], contact_id, expected, columns, op="contacts.jacobian"
+        )

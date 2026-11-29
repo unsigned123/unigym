@@ -124,8 +124,6 @@ _JOINT_TYPE_NAMES = {
 _ONE_DOF_JOINT_TYPES = frozenset(
     {int(mujoco.mjtJoint.mjJNT_SLIDE), int(mujoco.mjtJoint.mjJNT_HINGE)}
 )
-# MuJoCo's ``mjJAC_AUTO`` stores a sparse efc_J at or above this DOF count.
-_AUTO_SPARSE_NV = 60
 
 
 def _joint_type_name(joint_type: int) -> str:
@@ -260,12 +258,6 @@ class _QueryPart:
         if self._scratch is not None and self._scratch._closed:
             raise QueryStaleError("scratch world is closed")
 
-    def _frames(self, env: EnvSelection) -> tuple[torch.Tensor, list[mujoco.MjData]]:
-        ids, datas = self._selection(env)
-        if datas is not None:
-            return ids, datas
-        return ids, [self._env.mj_datas[int(index)] for index in ids.tolist()]
-
     def _selection(
         self,
         env: EnvSelection,
@@ -303,9 +295,13 @@ class _QueryPart:
         single row, while the output ids keep the scratch env id.
         """
         ids, datas = self._selection(env)
+        # A concrete backend sets its label; a bare shared query has none.
+        backend = getattr(self._query, "backend", None)
         if datas is None:
-            return ids, MjFamilyQuantity(self._env), [int(value) for value in ids.tolist()]
-        return ids, MjFamilyQuantity(self._env, datas=datas), list(range(len(datas)))
+            primitive = MjFamilyQuantity(self._env, backend=backend)
+            return ids, primitive, [int(value) for value in ids.tolist()]
+        primitive = MjFamilyQuantity(self._env, datas=datas, backend=backend)
+        return ids, primitive, list(range(len(datas)))
 
     def _model_set(self) -> ModelSet:
         return self._env.model_set
@@ -1483,128 +1479,16 @@ class _ContactQuery(_QueryPart):
                 (str(index) for index in range(num_envs)),
                 f"the point names an env outside this run (num_envs={num_envs})",
             )
-        _, datas = self._frames(point.env_id)
-        data = datas[0]
-        model = self._env.mj_model
-        ncon = int(data.ncon)
-        if point.contact_id >= ncon:
-            raise QueryReferenceError(
-                op,
-                f"contact_id={point.contact_id}",
-                (str(index) for index in range(ncon)),
-                f"the current contact list has {ncon} entries",
-            )
-        self._verify_contact_point(point, data, model, op)
-        address = int(data.contact.efc_address[point.contact_id])
-        rows_count = self._effective_row_count(model, int(data.contact.dim[point.contact_id]), op)
-        nefc = int(data.nefc)
-        if address < 0 or address + rows_count > nefc:
-            raise QueryCapabilityError(
-                self._query.backend,
-                op,
-                "unsupported",
-                f"contact {point.contact_id} has no resolvable constraint rows "
-                f"(efc_address={address}, rows={rows_count}, nefc={nefc})",
-            )
-        efc_j = self._dense_efc_j(model, data, nefc, op)
-        block = np.array(
-            efc_j[address : address + rows_count, :],
-            dtype=np.float64,
-            copy=True,
-        )
-        force = np.array(
-            np.asarray(data.efc_force, dtype=np.float64).reshape(-1)[
-                address : address + rows_count
-            ],
-            dtype=np.float64,
-            copy=True,
-        )
-        return block[:, columns], force, layout
-
-    def _effective_row_count(self, model: mujoco.MjModel, dim: int, op: str) -> int:
-        """Return the constraint-row count for one contact's friction cone.
-
-        ``contact.dim`` is the contact dimensionality, not the number of
-        ``efc_J`` rows: a pyramidal cone uses paired friction rows
-        (``2 * (dim - 1)``), while an elliptic cone uses one row per dimension.
-        """
-        cone = int(model.opt.cone)
-        if cone == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
-            return dim
-        if cone == int(mujoco.mjtCone.mjCONE_PYRAMIDAL):
-            return max(1, 2 * (dim - 1))
-        raise QueryCapabilityError(
-            self._query.backend,
-            op,
-            "unsupported",
-            f"unknown friction cone {cone}",
-        )
-
-    def _dense_efc_j(
-        self,
-        model: mujoco.MjModel,
-        data: mujoco.MjData,
-        nefc: int,
-        op: str,
-    ) -> np.ndarray:
-        """Return the dense ``(nefc, nv)`` constraint Jacobian.
-
-        MuJoCo stores a sparse constraint Jacobian in a compressed layout even
-        though the Python buffer is flat; this query maps only the dense
-        layout and fails loudly for a sparse solve instead of reshaping
-        compressed values as if they were dense rows.  ``mjJAC_AUTO`` selects
-        sparse when ``nv >= 60``.
-        """
-        mode = int(model.opt.jacobian)
-        sparse = mode == int(mujoco.mjtJacobian.mjJAC_SPARSE) or (
-            mode == int(mujoco.mjtJacobian.mjJAC_AUTO) and int(model.nv) >= _AUTO_SPARSE_NV
-        )
-        if sparse:
-            raise QueryCapabilityError(
-                self._query.backend,
-                op,
-                "unsupported",
-                "sparse efc_J is not mapped; only dense constraint Jacobians are supported",
-            )
-        dense = np.asarray(data.efc_J, dtype=np.float64)
-        expected = nefc * int(model.nv)
-        if dense.size != expected:
-            raise QueryCapabilityError(
-                self._query.backend,
-                op,
-                "unsupported",
-                f"efc_J has {dense.size} values but nefc={nefc} and nv={model.nv} "
-                f"require {expected}",
-            )
-        return dense.reshape(nefc, int(model.nv))
-
-    def _verify_contact_point(
-        self,
-        point: ContactPoint,
-        data: mujoco.MjData,
-        model: mujoco.MjModel,
-        op: str,
-    ) -> None:
-        """Reject a point whose contact id now names a different contact pair."""
-        contact_id = point.contact_id
-        geom1 = int(data.contact.geom[contact_id, 0])
-        geom2 = int(data.contact.geom[contact_id, 1])
-        body_names, geom_names = self._scene_names()
-        current = (
-            body_names[int(model.geom_bodyid[geom1])],
-            geom_names.get(geom1),
-            body_names[int(model.geom_bodyid[geom2])],
-            geom_names.get(geom2),
-        )
+        _, primitive, selection = self._primitive(point.env_id)
         expected = (point.body1, point.geom1, point.body2, point.geom2)
-        if current != expected:
-            raise QueryReferenceError(
-                op,
-                f"contact_id={contact_id}",
-                (),
-                f"the current contact is {current!r}, but the point describes "
-                f"{expected!r}; refetch the contact manifold",
-            )
+        block, force = primitive.read_contact_block(
+            selection,
+            point.contact_id,
+            expected,
+            columns,
+            op=op,
+        )
+        return block, force, layout
 
 
 def _actuator_facts(row: Actuator) -> ActuatorFacts:
