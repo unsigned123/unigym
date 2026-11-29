@@ -522,6 +522,103 @@ def test_aabb_covers_a_capsule_geometry(tiny_env) -> None:
     np.testing.assert_allclose(box.max_w[0].numpy(), center + half)
 
 
+def _direct_distance(model, data, a_id: int, b_id: int, limit: float):
+    """The direct ``mj_geomDistance`` distance, closest points, normal and cap."""
+    fromto = np.zeros(6, dtype=np.float64)
+    raw = float(mujoco.mj_geomDistance(model, data, a_id, b_id, limit, fromto))
+    delta = fromto[3:6] - fromto[0:3]
+    length = float(np.linalg.norm(delta))
+    normal = delta / length if length > 1e-12 else np.zeros(3, dtype=np.float64)
+    return raw, fromto[0:3].copy(), fromto[3:6].copy(), normal, raw >= limit
+
+
+def test_geometry_distance_matches_direct_mj_geom_distance(tiny_env) -> None:
+    """Distance, closest points and normal are element-exact against MuJoCo."""
+    query = _query(tiny_env)
+    model = tiny_env.mj_model
+    a_id = int(model.geom("base_geom").id)
+    b_id = int(model.geom("tip_geom").id)
+
+    result = query.geometry.distance(
+        EntityRef("geom", "base_geom"),
+        EntityRef("geom", "tip_geom"),
+        max_distance_m=10.0,
+    )
+
+    raw, closest_a, closest_b, normal, capped = _direct_distance(
+        model, tiny_env.mj_data, a_id, b_id, 10.0
+    )
+    np.testing.assert_array_equal(result.signed_distance_m.numpy(), [raw])
+    np.testing.assert_array_equal(result.closest_a_w.numpy()[0], closest_a)
+    np.testing.assert_array_equal(result.closest_b_w.numpy()[0], closest_b)
+    np.testing.assert_array_equal(result.normal_w.numpy()[0], normal)
+    assert result.capped.tolist() == [capped]
+
+
+def test_geometry_distance_follows_env_order_element_exact(tiny_env_factory) -> None:
+    """Distance rows follow the requested env order against direct MuJoCo reads."""
+    env = tiny_env_factory(num_envs=2)
+    query = _query(env)
+    model = env.mj_model
+    a_id = int(model.geom("base_geom").id)
+    b_id = int(model.geom("tip_geom").id)
+
+    result = query.geometry.distance(
+        EntityRef("geom", "base_geom"),
+        EntityRef("geom", "tip_geom"),
+        env=[1, 0],
+        max_distance_m=10.0,
+    )
+
+    expected = [_direct_distance(model, env.mj_datas[index], a_id, b_id, 10.0) for index in (1, 0)]
+    assert result.env_ids.tolist() == [1, 0]
+    np.testing.assert_array_equal(result.signed_distance_m.numpy(), [row[0] for row in expected])
+    np.testing.assert_array_equal(
+        result.closest_a_w.numpy(), np.stack([row[1] for row in expected])
+    )
+    np.testing.assert_array_equal(
+        result.closest_b_w.numpy(), np.stack([row[2] for row in expected])
+    )
+    np.testing.assert_array_equal(result.normal_w.numpy(), np.stack([row[3] for row in expected]))
+    assert result.capped.tolist() == [row[4] for row in expected]
+
+
+def test_all_pairs_rows_are_element_exact_against_direct_distance(tiny_env) -> None:
+    """Every scan row matches the direct per-pair ``mj_geomDistance`` read."""
+    query = _query(tiny_env)
+    model = tiny_env.mj_model
+
+    scan = query.geometry.all_pairs(max_distance_m=10.0)
+
+    for pair in scan.pairs:
+        a_id = int(model.geom(pair.geom_a).id)
+        b_id = int(model.geom(pair.geom_b).id)
+        raw, _, _, _, capped = _direct_distance(model, tiny_env.mj_data, a_id, b_id, 10.0)
+        np.testing.assert_array_equal(pair.signed_distance_m.numpy(), [raw])
+        assert pair.capped.tolist() == [capped]
+
+
+def test_aabb_follows_env_order_element_exact(tiny_env_factory) -> None:
+    """AABB rows preserve env order against direct ``geom_xpos``/``geom_xmat``."""
+    env = tiny_env_factory(num_envs=2)
+    query = _query(env)
+    model = env.mj_model
+    geom_id = int(model.geom("base_geom").id)
+    half = np.asarray(model.geom_size[geom_id], dtype=np.float64).copy()
+
+    box = query.geometry.aabb(EntityRef("body", "base"), env=[1, 0])
+
+    expected = []
+    for data in (env.mj_datas[1], env.mj_datas[0]):
+        center = np.asarray(data.geom_xpos[geom_id], dtype=np.float64)
+        rotation = np.asarray(data.geom_xmat[geom_id], dtype=np.float64).reshape(3, 3)
+        world_half = np.abs(rotation) @ half
+        expected.append((center - world_half, center + world_half))
+    assert box.env_ids.tolist() == [1, 0]
+    np.testing.assert_array_equal(box.min_w.numpy(), np.stack([row[0] for row in expected]))
+    np.testing.assert_array_equal(box.max_w.numpy(), np.stack([row[1] for row in expected]))
+
+
 def test_body_jacobian_matches_mj_jacbody(tiny_env) -> None:
     """The body Jacobian/layout agree with the MuJoCo call."""
     query = _query(tiny_env)

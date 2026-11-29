@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 import numpy as np
 import torch
 
-from unigym.backends.shared.mjfamily.quantity import JacobianTarget, MjFamilyQuantity
+from unigym.backends.shared.mjfamily.quantity import AabbGeom, JacobianTarget, MjFamilyQuantity
 from unigym.contacts.points import ContactPoints, resolve_scene_names
 from unigym.core import quat as quat_math
 from unigym.env.backends.base import normalize_state_env_ids
@@ -197,13 +197,6 @@ def _target_articulation(target: EntityRef | ComRef | PointRef) -> str | None:
     if isinstance(target, PointRef):
         return target.entity.articulation
     return target.articulation
-
-
-def _stack(values: list[np.ndarray], width: int) -> np.ndarray:
-    """Stack per-env rows, preserving the ``(0, width)`` empty selection."""
-    if not values:
-        return np.empty((0, width), dtype=np.float64)
-    return np.stack(values, axis=0).astype(np.float64, copy=False)
 
 
 def _identity_quats(rows: int) -> np.ndarray:
@@ -1235,30 +1228,16 @@ class _GeometryQuery(_QueryPart):
         limit = _distance_limit(max_distance_m)
         geom_a = self._require_geom(a)
         geom_b = self._require_geom(b)
-        ids, datas = self._frames(env)
-        model = self._env.mj_model
-        distances: list[float] = []
-        closest_a: list[np.ndarray] = []
-        closest_b: list[np.ndarray] = []
-        normals: list[np.ndarray] = []
-        capped: list[bool] = []
-        for data in datas:
-            fromto = np.zeros(6, dtype=np.float64)
-            raw = float(mujoco.mj_geomDistance(model, data, geom_a, geom_b, limit, fromto))
-            delta = fromto[3:6] - fromto[0:3]
-            norm = float(np.linalg.norm(delta))
-            normal = delta / norm if norm > 1e-12 else np.zeros(3, dtype=np.float64)
-            distances.append(raw)
-            closest_a.append(fromto[0:3].copy())
-            closest_b.append(fromto[3:6].copy())
-            normals.append(normal)
-            capped.append(raw >= limit)
+        ids, primitive, selection = self._primitive(env)
+        raw, closest_a, closest_b, normals, capped = primitive.read_distance(
+            geom_a, geom_b, selection, limit
+        )
         return DistanceResult(
             ids,
-            _tensor(np.asarray(distances, dtype=np.float64)),
-            _tensor(_stack(closest_a, 3)),
-            _tensor(_stack(closest_b, 3)),
-            _tensor(_stack(normals, 3)),
+            _tensor(raw),
+            _tensor(closest_a),
+            _tensor(closest_b),
+            _tensor(normals),
             torch.tensor(capped, dtype=torch.bool),
             mesh_exact=False,
         )
@@ -1281,22 +1260,15 @@ class _GeometryQuery(_QueryPart):
         self._query.capabilities.require("geometry.all_pairs")
         limit = _distance_limit(max_distance_m)
         pair_specs = self._collision_pairs()
-        ids, datas = self._frames(env)
-        model = self._env.mj_model
+        ids, primitive, selection = self._primitive(env)
         pairs: list[DistancePair] = []
         for name_a, name_b, geom_a, geom_b in pair_specs:
-            distances: list[float] = []
-            capped: list[bool] = []
-            for data in datas:
-                fromto = np.zeros(6, dtype=np.float64)
-                raw = float(mujoco.mj_geomDistance(model, data, geom_a, geom_b, limit, fromto))
-                distances.append(raw)
-                capped.append(raw >= limit)
+            raw, _, _, _, capped = primitive.read_distance(geom_a, geom_b, selection, limit)
             pairs.append(
                 DistancePair(
                     name_a,
                     name_b,
-                    _tensor(np.asarray(distances, dtype=np.float64)),
+                    _tensor(raw),
                     torch.tensor(capped, dtype=torch.bool),
                 )
             )
@@ -1305,15 +1277,11 @@ class _GeometryQuery(_QueryPart):
     def aabb(self, entity: EntityRef, *, env: EnvSelection = None) -> AABB:
         self._open()
         rows = self._entity_geoms(entity)
-        ids, datas = self._frames(env)
         model = self._env.mj_model
-        lower: list[np.ndarray] = []
-        upper: list[np.ndarray] = []
-        for data in datas:
-            bounds = [self._geom_bounds(model, data, row) for row in rows]
-            lower.append(np.min([bound[0] for bound in bounds], axis=0))
-            upper.append(np.max([bound[1] for bound in bounds], axis=0))
-        return AABB(ids, _tensor(_stack(lower, 3)), _tensor(_stack(upper, 3)))
+        geoms = [AabbGeom(self._geom_id(row), self._geom_half(model, row)) for row in rows]
+        ids, primitive, selection = self._primitive(env)
+        lower, upper = primitive.read_aabb(geoms, selection)
+        return AABB(ids, _tensor(lower), _tensor(upper))
 
     def _collision_pairs(self) -> list[tuple[str, str, int, int]]:
         """Return the stable collision-geom pair list with neutral names.
@@ -1387,34 +1355,25 @@ class _GeometryQuery(_QueryPart):
             "AABB is defined for geom and body references",
         )
 
-    def _geom_bounds(
-        self,
-        model: mujoco.MjModel,
-        data: mujoco.MjData,
-        row: Geom,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def _geom_half(self, model: mujoco.MjModel, row: Geom) -> np.ndarray:
+        """Return one IR geom row's local axis-aligned half extent."""
         geom_id = self._geom_id(row)
         size = np.asarray(row.size, dtype=np.float64)
         if row.type == "sphere":
-            half = np.full(3, size[0], dtype=np.float64)
-        elif row.type in ("capsule", "cylinder"):
-            half = np.asarray([size[0], size[0], size[1] + size[0]], dtype=np.float64)
-        elif row.type in ("ellipsoid", "box"):
-            half = size.copy()
-        elif row.type == "mesh":
+            return np.full(3, size[0], dtype=np.float64)
+        if row.type in ("capsule", "cylinder"):
+            return np.asarray([size[0], size[0], size[1] + size[0]], dtype=np.float64)
+        if row.type in ("ellipsoid", "box"):
+            return size.copy()
+        if row.type == "mesh":
             radius = float(model.geom_rbound[geom_id])
-            half = np.full(3, radius, dtype=np.float64)
-        else:
-            raise QueryCapabilityError(
-                self._query.backend,
-                "geometry.aabb",
-                "unsupported",
-                f"geom {row.name!r} has type {row.type!r} with no finite AABB",
-            )
-        rotation = np.asarray(data.geom_xmat[geom_id], dtype=np.float64).reshape(3, 3)
-        center = np.asarray(data.geom_xpos[geom_id], dtype=np.float64)
-        world_half = np.abs(rotation) @ half
-        return center - world_half, center + world_half
+            return np.full(3, radius, dtype=np.float64)
+        raise QueryCapabilityError(
+            self._query.backend,
+            "geometry.aabb",
+            "unsupported",
+            f"geom {row.name!r} has type {row.type!r} with no finite AABB",
+        )
 
 
 class _ContactQuery(_QueryPart):

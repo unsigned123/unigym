@@ -8,7 +8,11 @@ import mujoco
 import numpy as np
 import pytest
 
-from unigym.backends.shared.mjfamily.quantity import JacobianTarget, MjFamilyQuantity
+from unigym.backends.shared.mjfamily.quantity import (
+    AabbGeom,
+    JacobianTarget,
+    MjFamilyQuantity,
+)
 from unigym.contacts.base import ContactGroupSpec
 from unigym.contacts.inventory import ContactBodyAddress, ContactInventory
 from unigym.contacts.manager import ContactManager
@@ -1203,3 +1207,183 @@ def test_read_contacts_scan_with_no_active_contacts_is_empty():
 
     assert chunk.contact_id.size == 0
     assert chunk.pos.shape == (0, 3)
+
+
+_GEOM_XML = """
+<mujoco>
+  <asset>
+    <mesh name="tetra" vertex="0 0 0  .1 0 0  0 .2 0  0 0 .3"/>
+  </asset>
+  <worldbody>
+    <body name="plinth" pos="-0.3 0.15 0.4" euler="0 0.3 0">
+      <geom name="box_geom" type="box" size=".1 .2 .3"/>
+    </body>
+    <body name="rock" pos="0.1 0.2 0.5" euler="0.2 0 0.1">
+      <geom name="mesh_geom" type="mesh" mesh="tetra"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def _geom_env():
+    """Build a minimal env face whose boxes and meshes have world poses."""
+    model = mujoco.MjModel.from_xml_string(_GEOM_XML)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    env = SimpleNamespace(mj_model=model, mj_datas=[data], num_envs=1)
+    return env, data
+
+
+def _body_geom_ids(model, body_name: str) -> list[int]:
+    """Return the compiled geom ids owned by one body."""
+    body_id = int(model.body(body_name).id)
+    return [index for index in range(model.ngeom) if int(model.geom_bodyid[index]) == body_id]
+
+
+def _distance_reference(model, data, a_id: int, b_id: int, limit: float):
+    """The direct ``mj_geomDistance`` distance, closest points, normal and cap."""
+    fromto = np.zeros(6, dtype=np.float64)
+    raw = float(mujoco.mj_geomDistance(model, data, a_id, b_id, limit, fromto))
+    delta = fromto[3:6] - fromto[0:3]
+    length = float(np.linalg.norm(delta))
+    normal = delta / length if length > 1e-12 else np.zeros(3, dtype=np.float64)
+    return raw, fromto[0:3].copy(), fromto[3:6].copy(), normal, raw >= limit
+
+
+def _aabb_reference(model, data, geom_id: int, half: np.ndarray):
+    """The direct ``geom_xpos``/``geom_xmat`` world box for one geom."""
+    rotation = np.asarray(data.geom_xmat[geom_id], dtype=np.float64).reshape(3, 3)
+    center = np.asarray(data.geom_xpos[geom_id], dtype=np.float64)
+    world_half = np.abs(rotation) @ half
+    return center - world_half, center + world_half
+
+
+@pytest.mark.parametrize("limit", [10.0, 0.2])
+def test_read_distance_matches_direct_mj_geom_distance(limit):
+    """Distance, closest points, normal and cap match ``mj_geomDistance``."""
+    env, data = _env()
+    model = env.mj_model
+    a_id = _body_geom_ids(model, "base")[0]
+    b_id = _body_geom_ids(model, "Prop_crate")[0]
+
+    raw, closest_a, closest_b, normal, capped = MjFamilyQuantity(env).read_distance(
+        a_id, b_id, None, limit
+    )
+
+    expected = _distance_reference(model, data, a_id, b_id, limit)
+    np.testing.assert_array_equal(raw, [expected[0]])
+    np.testing.assert_array_equal(closest_a[0], expected[1])
+    np.testing.assert_array_equal(closest_b[0], expected[2])
+    np.testing.assert_array_equal(normal[0], expected[3])
+    assert capped.tolist() == [expected[4]]
+    assert capped.dtype == np.bool_
+
+
+def test_read_distance_selects_env_rows_in_order_and_keeps_empty():
+    """Distance rows follow the selected env order and an empty selection."""
+    env, _ = _env(num_envs=3)
+    model = env.mj_model
+    a_id = _body_geom_ids(model, "base")[0]
+    b_id = _body_geom_ids(model, "Prop_crate")[0]
+    primitive = MjFamilyQuantity(env)
+
+    raw, closest_a, closest_b, normal, capped = primitive.read_distance(a_id, b_id, [2, 0], 10.0)
+    expected = [
+        _distance_reference(model, env.mj_datas[index], a_id, b_id, 10.0) for index in (2, 0)
+    ]
+    np.testing.assert_array_equal(raw, [row[0] for row in expected])
+    np.testing.assert_array_equal(closest_a, np.stack([row[1] for row in expected]))
+    np.testing.assert_array_equal(closest_b, np.stack([row[2] for row in expected]))
+    np.testing.assert_array_equal(normal, np.stack([row[3] for row in expected]))
+    assert capped.tolist() == [row[4] for row in expected]
+
+    empty = primitive.read_distance(a_id, b_id, [], 10.0)
+    assert empty[0].shape == (0,)
+    assert empty[1].shape == (0, 3)
+    assert empty[2].shape == (0, 3)
+    assert empty[3].shape == (0, 3)
+    assert empty[4].shape == (0,)
+
+
+def test_read_distance_bound_view_reads_the_selected_copy():
+    """A bound ``datas`` view reads its own row, not the live state."""
+    env, _ = _env(num_envs=3)
+    model = env.mj_model
+    a_id = _body_geom_ids(model, "base")[0]
+    b_id = _body_geom_ids(model, "Prop_crate")[0]
+    bound = MjFamilyQuantity(env, datas=[env.mj_datas[2]])
+
+    raw, closest_a, _, _, _ = bound.read_distance(a_id, b_id, [0], 10.0)
+
+    expected = _distance_reference(model, env.mj_datas[2], a_id, b_id, 10.0)
+    np.testing.assert_array_equal(raw, [expected[0]])
+    np.testing.assert_array_equal(closest_a[0], expected[1])
+
+
+def test_read_aabb_box_and_mesh_use_the_resolved_half_extent():
+    """Box half extent and mesh rbound drive the world AABB."""
+    env, data = _geom_env()
+    model = env.mj_model
+    primitive = MjFamilyQuantity(env)
+
+    box_id = _body_geom_ids(model, "plinth")[0]
+    box_half = np.asarray(model.geom_size[box_id], dtype=np.float64).copy()
+    lower, upper = primitive.read_aabb([AabbGeom(box_id, box_half)])
+    expected = _aabb_reference(model, data, box_id, box_half)
+    np.testing.assert_array_equal(lower[0], expected[0])
+    np.testing.assert_array_equal(upper[0], expected[1])
+
+    mesh_id = _body_geom_ids(model, "rock")[0]
+    mesh_half = np.full(3, float(model.geom_rbound[mesh_id]), dtype=np.float64)
+    lower, upper = primitive.read_aabb([AabbGeom(mesh_id, mesh_half)])
+    expected = _aabb_reference(model, data, mesh_id, mesh_half)
+    np.testing.assert_array_equal(lower[0], expected[0])
+    np.testing.assert_array_equal(upper[0], expected[1])
+
+
+def test_read_aabb_sphere_unions_rows_in_env_order_and_is_empty():
+    """Sphere AABB rows follow the env order and an empty selection stays shaped."""
+    env, _ = _env(num_envs=3)
+    model = env.mj_model
+    geom_id = _body_geom_ids(model, "base")[0]
+    half = np.full(3, float(model.geom_size[geom_id][0]), dtype=np.float64)
+    primitive = MjFamilyQuantity(env)
+
+    lower, upper = primitive.read_aabb([AabbGeom(geom_id, half)], [2, 0])
+
+    expected = [_aabb_reference(model, env.mj_datas[index], geom_id, half) for index in (2, 0)]
+    np.testing.assert_array_equal(lower, np.stack([row[0] for row in expected]))
+    np.testing.assert_array_equal(upper, np.stack([row[1] for row in expected]))
+
+    empty_lower, empty_upper = primitive.read_aabb([AabbGeom(geom_id, half)], [])
+    assert empty_lower.shape == (0, 3)
+    assert empty_upper.shape == (0, 3)
+
+
+def test_read_aabb_bound_view_reads_the_selected_copy():
+    """A bound ``datas`` view reads the selected copy's geom pose."""
+    env, _ = _env(num_envs=3)
+    model = env.mj_model
+    geom_id = _body_geom_ids(model, "base")[0]
+    half = np.full(3, float(model.geom_size[geom_id][0]), dtype=np.float64)
+    bound = MjFamilyQuantity(env, datas=[env.mj_datas[2]])
+
+    lower, upper = bound.read_aabb([AabbGeom(geom_id, half)], [0])
+
+    expected = _aabb_reference(model, env.mj_datas[2], geom_id, half)
+    np.testing.assert_array_equal(lower[0], expected[0])
+    np.testing.assert_array_equal(upper[0], expected[1])
+
+
+def test_aabb_geom_rejects_bad_id_and_half_and_empty_aabb_fails():
+    """A malformed descriptor and an empty geom set are fail-fast."""
+    with pytest.raises(ValueError, match="geom_id"):
+        AabbGeom(-1, np.zeros(3))
+    with pytest.raises(ValueError, match="shape"):
+        AabbGeom(0, np.zeros(2))
+    with pytest.raises(ValueError, match="finite"):
+        AabbGeom(0, np.array([0.0, np.inf, 0.0]))
+    env, _ = _env()
+    with pytest.raises(UnknownQuantityError, match="at least one geom"):
+        MjFamilyQuantity(env).read_aabb([])

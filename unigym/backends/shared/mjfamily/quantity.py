@@ -40,7 +40,7 @@ from unigym.env.backends.quantity import (
 )
 from unigym.query.base import CONTACT_SCAN_GROUP
 
-__all__ = ["JacobianTarget", "MjFamilyQuantity"]
+__all__ = ["AabbGeom", "JacobianTarget", "MjFamilyQuantity"]
 
 _JOINT_LEAVES: dict[str, tuple[str, str, str]] = {
     "joint_position": ("jadr_art", "qpos", "rad"),
@@ -120,6 +120,39 @@ class JacobianTarget:
         object.__setattr__(self, "point", point)
 
 
+@dataclass(frozen=True, eq=False)
+class AabbGeom:
+    """One compiled geom resolved by the caller for an AABB read.
+
+    ``geom_id`` is the compiled geom id and ``half`` is the local axis-aligned
+    half extent in ``(3,)`` float64 order.  The primitive applies the live
+    ``geom_xpos``/``geom_xmat``; the half-extent rules stay with the caller.
+    """
+
+    geom_id: int
+    half: np.ndarray
+
+    def __post_init__(self) -> None:
+        """Reject a bad id and a malformed or non-finite half extent."""
+        if isinstance(self.geom_id, bool) or not isinstance(self.geom_id, int):
+            raise ValueError(f"AabbGeom.geom_id must be an int, got {type(self.geom_id).__name__}")
+        if self.geom_id < 0:
+            raise ValueError(f"AabbGeom.geom_id must be >= 0, got {self.geom_id}")
+        half = np.ascontiguousarray(self.half, dtype=np.float64)
+        if half.shape != (3,):
+            raise ValueError(f"AabbGeom.half must have shape (3,), got {half.shape}")
+        if not np.isfinite(half).all():
+            raise ValueError(f"AabbGeom.half must be finite, got {half.tolist()}")
+        object.__setattr__(self, "half", half)
+
+
+def _stack_rows(rows: Sequence[np.ndarray], width: int) -> np.ndarray:
+    """Stack per-env rows, preserving the ``(0, width)`` empty selection."""
+    if not rows:
+        return np.empty((0, width), dtype=np.float64)
+    return np.stack(rows, axis=0).astype(np.float64, copy=False)
+
+
 class _MjContactList(Protocol):
     """The MjData contact table fields this primitive reads."""
 
@@ -165,6 +198,16 @@ class _MjData(Protocol):
     @property
     def site_xmat(self) -> np.ndarray:
         """Per-site world rotation matrices, row-major."""
+        ...
+
+    @property
+    def geom_xpos(self) -> np.ndarray:
+        """Per-geom world positions."""
+        ...
+
+    @property
+    def geom_xmat(self) -> np.ndarray:
+        """Per-geom world rotation matrices, row-major."""
         ...
 
     @property
@@ -862,6 +905,90 @@ class MjFamilyQuantity:
         else:
             raise UnknownQuantityError(f"unknown actuator field {field!r}")
         return float(source[actuator_id])
+
+    def read_distance(
+        self,
+        a_id: int,
+        b_id: int,
+        env_ids: Sequence[int] | None,
+        limit: float,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Read one geom pair's distance and closest points per selected env.
+
+        Calls ``mj_geomDistance`` with ``limit`` and returns detached float64
+        ``raw (N,)``, ``closest_a (N, 3)``, ``closest_b (N, 3)``, ``normal
+        (N, 3)`` and bool ``capped (N,)`` rows in the caller's env order.
+        """
+        import mujoco
+
+        a_id = int(a_id)
+        b_id = int(b_id)
+        limit = float(limit)
+        model = self._env.mj_model
+        ngeom = int(model.ngeom)
+        for geom_id in (a_id, b_id):
+            if geom_id < 0 or geom_id >= ngeom:
+                raise UnknownQuantityError(f"geom id {geom_id} outside [0, {ngeom})")
+        raw: list[float] = []
+        closest_a: list[np.ndarray] = []
+        closest_b: list[np.ndarray] = []
+        normals: list[np.ndarray] = []
+        capped: list[bool] = []
+        for index in self._env_ids(env_ids):
+            data = self._datas[index]
+            if not isinstance(model, mujoco.MjModel) or not isinstance(data, mujoco.MjData):
+                raise UnsupportedQuantityError(
+                    "geometry distance reads require compiled MuJoCo model and data objects"
+                )
+            fromto = np.zeros(6, dtype=np.float64)
+            value = float(mujoco.mj_geomDistance(model, data, a_id, b_id, limit, fromto))
+            delta = fromto[3:6] - fromto[0:3]
+            length = float(np.linalg.norm(delta))
+            normal = delta / length if length > 1e-12 else np.zeros(3, dtype=np.float64)
+            raw.append(value)
+            closest_a.append(fromto[0:3].copy())
+            closest_b.append(fromto[3:6].copy())
+            normals.append(normal)
+            capped.append(value >= limit)
+        return (
+            np.asarray(raw, dtype=np.float64),
+            _stack_rows(closest_a, 3),
+            _stack_rows(closest_b, 3),
+            _stack_rows(normals, 3),
+            np.asarray(capped, dtype=np.bool_),
+        )
+
+    def read_aabb(
+        self,
+        geoms: Sequence[AabbGeom],
+        env_ids: Sequence[int] | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Read the union AABB of the resolved geoms per selected env.
+
+        Applies each geom's live ``geom_xpos``/``geom_xmat`` to its local half
+        extent and unions the resulting boxes.  Returns detached float64
+        ``lower (N, 3)`` and ``upper (N, 3)`` rows in the caller's env order.
+        """
+        specs = tuple(geoms)
+        if not specs:
+            raise UnknownQuantityError("AABB reads require at least one geom")
+        ngeom = int(self._env.mj_model.ngeom)
+        for spec in specs:
+            if spec.geom_id < 0 or spec.geom_id >= ngeom:
+                raise UnknownQuantityError(f"geom id {spec.geom_id} outside [0, {ngeom})")
+        lower: list[np.ndarray] = []
+        upper: list[np.ndarray] = []
+        for index in self._env_ids(env_ids):
+            data = self._datas[index]
+            bounds: list[tuple[np.ndarray, np.ndarray]] = []
+            for spec in specs:
+                rotation = np.asarray(data.geom_xmat[spec.geom_id], dtype=np.float64).reshape(3, 3)
+                center = np.asarray(data.geom_xpos[spec.geom_id], dtype=np.float64)
+                world_half = np.abs(rotation) @ spec.half
+                bounds.append((center - world_half, center + world_half))
+            lower.append(np.min([bound[0] for bound in bounds], axis=0))
+            upper.append(np.max([bound[1] for bound in bounds], axis=0))
+        return _stack_rows(lower, 3), _stack_rows(upper, 3)
 
     def read_contacts(
         self,
