@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+Breaking: sink, output and replay configuration are runner-owned.
+
+- `RunSpec` no longer has `output`, `replay`, `sinks` or `custom_sink`.
+  `Run.spec` is session/engine intent only.  After a build, read the resolved
+  paths from `run.out_dir` / `run.artifacts_dir` (read-only) or
+  `run.runner.out_dir` / `run.runner.artifacts_dir`.
+- `Run` no longer has `sink=` / `sinks=` keywords.  The config keys `sink` /
+  `sinks` remain the declaration surface and are reachable programmatically
+  through `Run(..., sink={...})` / `Run(..., sinks=[...])` as ordinary
+  top-level config overrides.  `Run.minimal`, `Run.from_config` and `load`
+  have no sink keyword.
+- `unigym.run` exports only `RunSpec` and `build_spec`; `unigym/run/sink.py`
+  is removed.  Sink declarations moved to `unigym.runner.sinks`
+  (`SinkSpec`, `CollectSinkSpec`, `SinkContext`, `SinkFactory`,
+  `SinkDeclaration`, validation and factory resolution).  There is no
+  compatibility shim for the old import paths.
+- `OutputSpec` / `ReplaySpec` are gone.  Their replacements are
+  `SyncOutputSpec` / `SyncReplaySpec`, with the parsed declaration set in
+  `unigym.runner.sync_config.SyncConfig`.  `parse_sync_config` is the single
+  owner of the `sink:` / `sinks:` grammar, output paths and `--replay*`
+  options.
+- `build_live(spec, sync)` / `build_run(spec, sync)` require the parsed
+  `SyncConfig`; there is no implicit default.  `Run` keeps the sync config
+  only until a successful build and then drops it.
+- An external run rejects `sink:` / `sinks:` / `replay:` with a teaching
+  `ConfigError` (external owns no output stack or replay).  Output path knobs
+  (`output_dir`, `no_artifacts`, `output_root`) stay accepted for env
+  scene-artifact resolution.
+- Inspect builds replace the runner output config with a temporary directory
+  before any env is created.
+
+Migration:
+
+| Old | New |
+|---|---|
+| `from unigym.run import SinkSpec` | `from unigym.runner.sinks import SinkSpec` |
+| `from unigym.run.sink import ...` | `from unigym.runner.sinks.declarations import ...` |
+| `from unigym.run.spec import OutputSpec` | `from unigym.runner.sync_config import SyncOutputSpec` |
+| `from unigym.run.spec import ReplaySpec` | `from unigym.runner.sync_config import SyncReplaySpec` |
+| `Run(sink=SinkSpec(...))` | `sink:` in config, or `Run(..., sink={"factory": "pkg.mod:make_sink"})` |
+| `Run(sinks=[...])` | `sinks:` in config, or `Run(..., sinks=[{...}])` |
+| `Run.from_config(path, sink=...)` | edit the config's `sink:` / `sinks:` section |
+| `build_run(spec)` / `build_live(spec)` | `build_run(spec, sync)` / `build_live(spec, sync)` |
+| `spec.output` / `spec.replay` / `spec.sinks` | `run.out_dir` / `run.runner.*` after build, or `SyncConfig` at the build boundary |
+
 Breaking: state writes are env-owned.
 
 - Removed `Run.set_root_state`, `Run.set_joint_state` and `Run.settle`.  Build

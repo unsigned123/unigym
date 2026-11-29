@@ -199,8 +199,7 @@ never includes sink terminal env ids.
 
 ## Custom sinks
 
-A run may inject one custom sink by API
-(`Run(..., sink=SinkSpec(factory=...))`) or by the top-level config section:
+A run declares one custom sink with the top-level config section:
 
 ```yaml
 sink:
@@ -209,9 +208,13 @@ sink:
     target_episodes: 10
 ```
 
-A string factory is `module:callable`; a callable is API-only.  The factory is
-resolved before env construction and called exactly once as
-`factory(ctx: SinkContext) -> Sink`.  `SinkContext` carries construction
+The factory is a `module:callable` string; the same key is reachable
+programmatically through `Run(..., sink={...})` **as config data**, not as a
+named `sink=` parameter.  The runner-owned parser
+(`unigym.runner.sync_config.parse_sync_config`) validates it before env
+construction, and the factory is called exactly once as
+`factory(ctx: SinkContext) -> Sink`.  `SinkContext` is imported from
+`unigym.runner.sinks` and carries construction
 metadata: `spec`, `out_dir`, `num_envs`, `policy_dt`, `seed`, `action_groups`,
 `run_identity`, `options` and the run's write-only `values` face.  It deliberately contains no live env, writer, logger or bridge; a sink
 receives runner-owned resources through the callback bundle, never at
@@ -269,12 +272,17 @@ change then waits for the next `update` return (the polling path).
 
 Sink selection is explicit and mode-free:
 
-- an explicit `sinks:` list (or `Run(sinks=...)`) is the ordered composition:
-  each entry is the built-in `kind: collect` sink or a custom `factory:` sink;
+- an explicit `sinks:` list is the ordered composition: each entry is the
+  built-in `kind: collect` sink or a custom `factory:` sink (the same key is
+  reachable programmatically through `Run(..., sinks=[...])` as config data);
 - an absent selection keeps the historical default: one built-in
   `CollectSink`;
-- the one-custom-sink `sink:` shorthand (or `Run(sink=...)`) selects that
-  custom sink as the sole sink.
+- the one-custom-sink `sink:` shorthand selects that custom sink as the sole
+  sink.
+
+The declaration types (`SinkSpec`, `CollectSinkSpec`, `SinkContext`,
+`SinkFactory`, `SinkDeclaration`) live in `unigym.runner.sinks`; the build
+consumes them as `SyncConfig` and never stores them on `RunSpec`.
 
 A custom sink therefore never silently gains or loses a `CollectSink`; declare
 both entries in `sinks:` when both are wanted.  Adapter `extra_sinks` stay
