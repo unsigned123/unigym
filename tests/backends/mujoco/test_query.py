@@ -923,11 +923,9 @@ def test_run_query_is_lazy_reused_and_closed_with_the_run(tiny_env) -> None:
     """RunInstance.query uses the registry factory and reuses one object."""
     instance = RunInstance(
         spec=SimpleNamespace(backend="mujoco"),
-        adapter=None,
-        sampler=None,
-        term_group=None,
         env=tiny_env,
         bridge=None,
+        runner=None,
     )
 
     first = instance.query

@@ -24,7 +24,6 @@ def _drive(ticks: int) -> tuple[ValueStore, ClosedLoopValueSampler, ValuePublish
     env = FakeBackend()
     runner = SyncRunner(
         cfg={"collect": {"steps": ticks}},
-        profile=None,
         adapter=ManualAdapter(num_envs=1),
         sampler=sampler,
         term_group=TerminationGroup(),
@@ -127,7 +126,6 @@ def _drive_subscribing(
     env = FakeBackend()
     runner = SyncRunner(
         cfg={"collect": {"steps": ticks}},
-        profile=None,
         adapter=ManualAdapter(num_envs=1),
         sampler=sampler,
         term_group=TerminationGroup(),

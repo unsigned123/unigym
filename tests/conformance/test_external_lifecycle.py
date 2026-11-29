@@ -66,7 +66,6 @@ def _actions() -> tuple[NamedAction, ...]:
 def _runner(env: FakeBackend, sink, *, auto_reset: bool = True) -> SyncRunner:
     return SyncRunner(
         cfg={"collect": {"steps": 4}},
-        profile=None,
         adapter=ManualAdapter(),
         sampler=None,
         term_group=TerminationGroup(),

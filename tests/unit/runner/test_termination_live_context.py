@@ -108,7 +108,6 @@ def test_runner_evaluates_one_live_detail_pass_and_reuses_its_view_for_the_sink(
     sink = _CaptureSink(record_term)
     runner = SyncRunner(
         cfg={"collect": {"steps": 1}},
-        profile=None,
         adapter=_OneJointAdapter(),
         sampler=None,
         term_group=TerminationGroup([record_term, always_term]),

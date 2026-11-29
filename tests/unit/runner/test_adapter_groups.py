@@ -44,7 +44,6 @@ def _named(articulation="arm", joints=("shoulder",), kind="position", rows=1):
 def _runner(adapter_joint_targets):
     return SyncRunner(
         cfg={"collect": {"steps": 1}},
-        profile=None,
         adapter=SimpleNamespace(_unigym_name="manual"),
         sampler=None,
         term_group=TerminationGroup(),
@@ -227,26 +226,34 @@ def test_adapter_joint_targets_rejects_malformed_partitions(targets, match):
         _adapter_joint_targets(instance)
 
 
-def test_sync_runner_from_instance_rejects_multiple_policy_adapters():
+def test_sync_runner_from_build_rejects_multiple_policy_adapters():
     """SyncRunner v0 is single-adapter; a composite adapter is required."""
-    instance = SimpleNamespace(
-        spec=SimpleNamespace(runner={}),
-        env=FakeBackend(),
-        adapter=SimpleNamespace(_unigym_name="manual"),
-        profile=None,
-        sampler=None,
-        term_group=TerminationGroup(),
-        sink=SimpleNamespace(),
-        reset_on_termination=False,
-        replay=None,
-    )
-    instance.env.adapter_groups = {
+    env = FakeBackend()
+    env.adapter_groups = {
         "a": (("arm", "arm"),),
         "b": (("arm", "hand"),),
     }
 
     with pytest.raises(ValueError, match="exactly one policy adapter"):
-        SyncRunner.from_instance(instance)
+        SyncRunner.from_build(
+            {"collect": {"steps": 1}},
+            {},
+            env,
+            adapter=SimpleNamespace(_unigym_name="manual"),
+            sampler=None,
+            termination=TerminationGroup(),
+            sink=SimpleNamespace(),
+            writer=None,
+            logger=None,
+            recorder=None,
+            replay=None,
+            values=None,
+            rewind_providers=[],
+            stop_when=None,
+            artifacts_dir=None,
+            out_dir=None,
+            reset_on_termination=False,
+        )
 
 
 def test_external_runner_unions_every_adapter_joint_partition():
@@ -260,7 +267,6 @@ def test_external_runner_unions_every_adapter_joint_partition():
         spec=SimpleNamespace(runner={}, cfg={"collect": {"steps": 1}}),
         env=env,
         adapter=SimpleNamespace(_unigym_name="manual"),
-        profile=None,
         sampler=None,
         term_group=TerminationGroup(),
         sink=SimpleNamespace(),
@@ -388,7 +394,6 @@ def _tick_runner(action_groups):
     sink = _CaptureSink()
     runner = SyncRunner(
         cfg={"collect": {"steps": 1}},
-        profile=None,
         adapter=ManualAdapter(),
         sampler=None,
         term_group=TerminationGroup(),

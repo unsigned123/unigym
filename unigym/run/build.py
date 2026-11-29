@@ -2141,27 +2141,50 @@ def build_instance(spec: RunSpec) -> RunInstance:
     if sampler is not None:
         sampler.bind_env(env)
         sampler.bind_values(values)
-    # the store joins the checkpoint payload once (instance-owned provider);
+    # the store joins the checkpoint payload once (runner-owned provider);
     # its values persist until overwritten -- no automatic clear/reset.
     wiring["rewind_providers"].append(values)
-    return RunInstance(
-        spec=spec,
+
+    # The one default SyncRunner owns the policy output stack.  It receives
+    # every constructed resource exactly once; the compatibility shell below
+    # forwards reads to it instead of storing a second copy.
+    from unigym.runner.sync import SyncRunner, _adapter_joint_targets_for
+    from unigym.runtime.rewind_providers import RunnerLifecycleProvider
+
+    runner_cfg = spec.runner
+    runner = SyncRunner.from_build(
+        cfg,
+        runner_cfg,
+        env,
         adapter=adapter,
         sampler=sampler,
-        values=values,
-        term_group=term_group,
-        env=env,
-        recorder=sensing["recorder"],
-        director=sinks["director"],
-        bridge=wiring["bridge"],
+        termination=term_group,
         sink=wiring["sink"],
         writer=writer,
         logger=logger,
+        recorder=sensing["recorder"],
         replay=wiring["replay"],
+        values=values,
         rewind_providers=wiring["rewind_providers"],
-        query_backend=runtime.bindings.query_backend,
         stop_when=wiring["stop_when"],
         artifacts_dir=built["artifacts_dir"],
         out_dir=built["out_dir"],
         reset_on_termination=reset_on_termination,
+        reset_mask_fn=runner_cfg.get("reset_mask_fn"),
+        auto_reset=bool(runner_cfg.get("auto_reset", True)),
+        adapter_joint_targets=_adapter_joint_targets_for(
+            env,
+            spec.adapter_name or getattr(adapter, "_unigym_name", None),
+        ),
+        action_groups=effective_groups,
+        control_dt=policy_dt,
+    )
+    wiring["rewind_providers"].append(RunnerLifecycleProvider(runner))
+    return RunInstance(
+        spec=spec,
+        env=env,
+        bridge=wiring["bridge"],
+        runner=runner,
+        director=sinks["director"],
+        query_backend=runtime.bindings.query_backend,
     )

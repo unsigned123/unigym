@@ -16,6 +16,7 @@ from unigym.run.api import Run
 from unigym.run.sink import SinkSpec
 from unigym.runner import make_runner
 from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
+from unigym.runtime.rewind_providers import RunnerLifecycleProvider
 from unigym.values import ValueStore
 from unigym.world import World
 
@@ -137,7 +138,7 @@ def test_the_store_joins_rewind_providers_exactly_once(tmp_path):
 
 
 def test_two_runners_over_one_instance_do_not_rebind_values(tmp_path):
-    """Runner reuse never calls bind_values a second time."""
+    """The sync selector returns the build-owned runner and binds values once."""
     run = _run(tmp_path)
     try:
         instance = run.build(inspect=True)
@@ -147,8 +148,26 @@ def test_two_runners_over_one_instance_do_not_rebind_values(tmp_path):
         first = make_runner(instance, "sync")
         second = make_runner(instance, "sync")
 
-        assert first is not second
+        assert first is instance.runner
+        assert second is first
         assert sampler.value_views == [instance.values]
+    finally:
+        run.close()
+
+
+def test_build_attaches_the_lifecycle_provider_to_the_one_runner(tmp_path):
+    """The build owns exactly one lifecycle provider for the build-owned runner."""
+    run = _run(tmp_path)
+    try:
+        instance = run.build(inspect=True)
+
+        lifecycle = [
+            provider
+            for provider in instance.rewind_providers
+            if isinstance(provider, RunnerLifecycleProvider)
+        ]
+        assert len(lifecycle) == 1
+        assert lifecycle[0].runner is instance.runner
     finally:
         run.close()
 

@@ -1254,13 +1254,23 @@ class Run:
         if self._closed:
             return
         self._closed = True
-        if self._runner is not None:
+        instance = self._instance
+        active = self._runner
+        self._runner = None
+        try:
+            if active is not None:
+                active.close()
+        finally:
             try:
-                self._runner.close()
+                # The build-owned sync runner always exists behind the shell;
+                # close it even when an external/gym runner is active so its
+                # recorder (never closed by RunInstance) is released.
+                if instance is not None and instance.runner is not active:
+                    if instance.runner is not None:
+                        instance.runner.close()
             finally:
-                self._runner = None
-        if self._instance is not None:
-            self._instance.close()
+                if instance is not None:
+                    instance.close()
 
     def __enter__(self) -> Run:
         """Enter the session (the run builds on first live access)."""

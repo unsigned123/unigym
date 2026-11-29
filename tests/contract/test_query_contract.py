@@ -19,11 +19,9 @@ def _instance(backend: str, env: object = None) -> RunInstance:
     """A RunInstance exposing only the fields the query gate reads."""
     return RunInstance(
         spec=SimpleNamespace(backend=backend),
-        adapter=None,
-        sampler=None,
-        term_group=None,
         env=env,
         bridge=None,
+        runner=None,
     )
 
 

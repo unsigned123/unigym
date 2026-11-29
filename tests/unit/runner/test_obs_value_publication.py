@@ -66,7 +66,6 @@ def _configured_env(
 def _runner(env: FakeBackend, sink, *, values: ValueStore | None) -> SyncRunner:
     return SyncRunner(
         cfg={"collect": {"steps": 4}},
-        profile=None,
         adapter=ManualAdapter(num_envs=1),
         sampler=None,
         term_group=TerminationGroup(),

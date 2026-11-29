@@ -38,7 +38,7 @@ class ExternalRunner(SyncRunner):
 
     @classmethod
     def from_instance(cls, instance, action_fn: Callable | None = None) -> ExternalRunner:
-        """Build from a live RunInstance (mirrors SyncRunner.from_instance)."""
+        """Build from a live RunInstance."""
         spec = instance.spec
         runner_cfg = spec.runner or {}
         auto_reset = getattr(instance, "auto_reset", None)
@@ -46,7 +46,6 @@ class ExternalRunner(SyncRunner):
             auto_reset = runner_cfg.get("auto_reset", True)
         return cls(
             spec.cfg,
-            instance.profile,
             instance.adapter,
             instance.sampler,
             instance.term_group,

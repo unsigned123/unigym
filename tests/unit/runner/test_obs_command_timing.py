@@ -87,7 +87,6 @@ def test_command_observation_carries_the_post_sampler_value() -> None:
     sink = _CaptureSink()
     runner = SyncRunner(
         cfg={"collect": {"steps": 1}},
-        profile=None,
         adapter=_OneJointAdapter(),
         sampler=sampler,
         term_group=TerminationGroup(),
@@ -111,7 +110,6 @@ def test_prev_action_observation_carries_the_adapter_raw_action() -> None:
     sink = _CaptureSink()
     runner = SyncRunner(
         cfg={"collect": {"steps": 1}},
-        profile=None,
         adapter=_OneJointAdapter(),
         sampler=None,
         term_group=TerminationGroup(),

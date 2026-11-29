@@ -422,7 +422,6 @@ def test_composite_adapter_sync_runner_routes_both_legs_groups(tmp_path, tiny_mj
     sink = _CaptureSink()
     runner = SyncRunner(
         cfg={"collect": {"steps": 2}},
-        profile=None,
         adapter=adapter,
         sampler=None,
         term_group=TerminationGroup(),

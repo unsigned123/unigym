@@ -128,7 +128,6 @@ class GymEnvRunner(_GymBase):
         runner_cfg = spec.runner or {}
         super().__init__(
             spec.cfg,
-            instance.profile,
             instance.adapter,
             instance.sampler,
             instance.term_group,
@@ -214,7 +213,6 @@ class GymVectorRunner(_GymBase):
         runner_cfg = spec.runner or {}
         super().__init__(
             spec.cfg,
-            instance.profile,
             instance.adapter,
             instance.sampler,
             instance.term_group,

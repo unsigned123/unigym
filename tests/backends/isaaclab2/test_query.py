@@ -30,11 +30,9 @@ def test_env_query_is_cached_and_matches_run_query(cartpole_env) -> None:
 
     instance = RunInstance(
         spec=SimpleNamespace(backend="isaaclab2"),
-        adapter=None,
-        sampler=None,
-        term_group=None,
         env=cartpole_env,
         bridge=None,
+        runner=None,
     )
     assert instance.query is query
 

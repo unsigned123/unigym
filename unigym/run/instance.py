@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from unigym.query.facade import Query
     from unigym.recorder import Recorder
     from unigym.robots.base import RobotProfile
+    from unigym.runner.sync import SyncRunner
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import Bridge
     from unigym.runtime.controllers import (
@@ -80,36 +81,100 @@ if TYPE_CHECKING:
             ...
 
 
-def _empty_providers() -> list[RewindStateProvider]:
-    """Typed empty default for :attr:`RunInstance.rewind_providers`."""
-    return []
-
-
 @dataclass
 class RunInstance:
-    """Live resources of one run (env / managers / sinks / bridge)."""
+    """Compatibility shell over one env, bridge and the build-owned runner.
+
+    The sync output stack (adapter/sampler/termination/sink/writer/logger/
+    recorder/replay/values/rewind/stop/artifacts) lives on ``runner``; the
+    forwarding properties below preserve the pre-P2 read surface without a
+    second stored copy.
+    """
 
     spec: RunSpec
-    adapter: Adapter
-    sampler: CommandSampler | None
-    term_group: TerminationGroup
     env: RunEnv
     bridge: Bridge
-    values: ValueStore | None = None
-    recorder: Recorder | None = None
+    runner: SyncRunner | None
     director: Director | None = None
-    sink: Sink | None = None
-    writer: ShardWriter | None = None
-    logger: DataCollectLogger | None = None
-    replay: TraceReplay | None = None
-    rewind_providers: list[RewindStateProvider] = field(default_factory=_empty_providers)
-    stop_when: Callable[[], bool] | None = None
-    artifacts_dir: Path | None = None
-    out_dir: str | None = None
-    reset_on_termination: bool = False
     query_backend: Callable[[], Callable[..., Query]] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _query: Query | None = field(default=None, init=False, repr=False)
+
+    def _require_runner(self) -> SyncRunner:
+        """The one build-owned sync runner; direct test doubles may omit it."""
+        if self.runner is None:
+            raise RuntimeError("RunInstance has no runner; build the run through Run.build()")
+        return self.runner
+
+    @property
+    def adapter(self) -> Adapter:
+        """The runner-owned policy adapter (compatibility property)."""
+        return self._require_runner().adapter
+
+    @property
+    def sampler(self) -> CommandSampler | None:
+        """The runner-owned command sampler (compatibility property)."""
+        return self._require_runner().sampler
+
+    @property
+    def term_group(self) -> TerminationGroup:
+        """The runner-owned termination group (compatibility property)."""
+        return self._require_runner().term_group
+
+    @property
+    def sink(self) -> Sink | None:
+        """The runner-owned consumer sink (compatibility property)."""
+        return self._require_runner().sink
+
+    @property
+    def writer(self) -> ShardWriter | None:
+        """The runner-owned shard writer (compatibility property)."""
+        return self._require_runner().writer
+
+    @property
+    def logger(self) -> DataCollectLogger | None:
+        """The runner-owned data logger (compatibility property)."""
+        return self._require_runner().logger
+
+    @property
+    def recorder(self) -> Recorder | None:
+        """The runner-owned recorder (compatibility property)."""
+        return self._require_runner().recorder
+
+    @property
+    def replay(self) -> TraceReplay | None:
+        """The runner-owned trace replay source (compatibility property)."""
+        return self._require_runner().replay
+
+    @property
+    def values(self) -> ValueStore | None:
+        """The runner-owned run value store (compatibility property)."""
+        return self._require_runner().values
+
+    @property
+    def rewind_providers(self) -> list[RewindStateProvider]:
+        """The runner-owned checkpoint provider list (compatibility property)."""
+        return self._require_runner().rewind_providers
+
+    @property
+    def stop_when(self) -> Callable[[], bool] | None:
+        """The runner-owned early-stop predicate (compatibility property)."""
+        return self._require_runner().stop_when
+
+    @property
+    def artifacts_dir(self) -> Path | None:
+        """The runner-owned artifact directory (compatibility property)."""
+        return self._require_runner().artifacts_dir
+
+    @property
+    def out_dir(self) -> str | None:
+        """The runner-owned output directory (compatibility property)."""
+        return self._require_runner().out_dir
+
+    @property
+    def reset_on_termination(self) -> bool:
+        """The runner-owned reset policy flag (compatibility property)."""
+        return self._require_runner().reset_on_termination
 
     @property
     def query(self) -> Query:
@@ -280,7 +345,11 @@ class RunInstance:
         return method()
 
     def close(self) -> None:
-        """Idempotent teardown: bridge -> recorder (if it owns one) -> env."""
+        """Idempotent teardown: bridge -> query -> env.
+
+        The recorder belongs to the runner and is closed by ``Run.close`` /
+        ``runner.close``; this shell never closes it and never closes twice.
+        """
         if self._closed:
             return
         self._closed = True
@@ -289,13 +358,8 @@ class RunInstance:
                 self.bridge.close()
         finally:
             try:
-                close = getattr(self.recorder, "close", None)
-                if callable(close):
-                    close()
+                if self._query is not None:
+                    self._query.close()
             finally:
-                try:
-                    if self._query is not None:
-                        self._query.close()
-                finally:
-                    if self.env is not None:
-                        self.env.close()
+                if self.env is not None:
+                    self.env.close()

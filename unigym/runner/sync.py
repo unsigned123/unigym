@@ -29,10 +29,11 @@ from __future__ import annotations
 
 import math
 import operator
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from types import MappingProxyType
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
@@ -54,6 +55,19 @@ from unigym.runtime.actions import (
 )
 from unigym.runtime.bridge import RewindBoundary
 from unigym.values import StepValues, ValueStore, ValueView
+
+if TYPE_CHECKING:
+    from unigym.adapters.base import Adapter
+    from unigym.commands.base import CommandSampler
+    from unigym.env.backends.base import EnvBackend
+    from unigym.io.writer import ShardWriter
+    from unigym.logger import DataCollectLogger
+    from unigym.recorder import Recorder
+    from unigym.runtime.controllers import ControlRuntime
+    from unigym.runtime.rewind_providers import RewindStateProvider
+    from unigym.sink import Sink
+    from unigym.terminations.composite import TerminationGroup
+    from unigym.trace.replay import TraceReplay
 
 
 def _value_snapshot(store: ValueStore | None) -> ValueView:
@@ -118,7 +132,9 @@ def _normalize_joint_targets(targets: object, adapter_name: str) -> dict[tuple[s
     return out
 
 
-def _controls_joint_targets(controls) -> dict[tuple[str, str], str]:
+def _controls_joint_targets(
+    controls: Iterable[ControlRuntime],
+) -> dict[tuple[str, str], str]:
     """Derive ``{(articulation, joint): kind}`` from physical control rows."""
     targets: dict[tuple[str, str], str] = {}
     for control in controls:
@@ -133,22 +149,21 @@ def _controls_joint_targets(controls) -> dict[tuple[str, str], str]:
     return targets
 
 
-def _adapter_joint_targets(instance) -> dict[tuple[str, str], str] | None:
-    """The adapter-owned joint -> kind partition (build-time metadata).
+def _adapter_joint_targets_for(
+    env: EnvBackend | None, name: str | None
+) -> dict[tuple[str, str], str] | None:
+    """The named adapter's joint -> kind partition (build-time metadata).
 
     The run's build step derives ``env.adapter_joint_targets`` from
     ``RunSpec.policies`` plus backend-declared prop controls; this helper
-    reads that partition for the run's adapter.  A run with no controls (test
+    reads that partition for one adapter name.  A run with no controls (test
     doubles) keeps the historical no-validation path returning ``None``.
     """
-    env = getattr(instance, "env", None)
-    controls = getattr(env, "controls", None)
+    if env is None:
+        return None
+    controls = env.controls
     if not controls:
         return None
-    adapter = getattr(instance, "adapter", None)
-    name = getattr(adapter, "_unigym_name", None) or getattr(
-        getattr(instance, "spec", None), "adapter_name", None
-    )
     partitions = getattr(env, "adapter_joint_targets", None)
     if partitions is not None:
         if name in partitions:
@@ -174,6 +189,15 @@ def _adapter_joint_targets(instance) -> dict[tuple[str, str], str] | None:
             f"rows: {[(c.name, c.adapter) for c in controls.values()]}"
         )
     return _controls_joint_targets(owned)
+
+
+def _adapter_joint_targets(instance) -> dict[tuple[str, str], str] | None:
+    """The instance adapter's joint -> kind partition (see :func:`_adapter_joint_targets_for`)."""
+    adapter = getattr(instance, "adapter", None)
+    name = getattr(adapter, "_unigym_name", None) or getattr(
+        getattr(instance, "spec", None), "adapter_name", None
+    )
+    return _adapter_joint_targets_for(getattr(instance, "env", None), name)
 
 
 def _all_adapter_joint_targets(instance) -> dict[tuple[str, str], str] | None:
@@ -261,7 +285,6 @@ class SyncRunner:
     Args:
         cfg: full run config dict (``collect.steps`` supplies the rollout
             length).
-        profile: robot profile; unused by the collect loop itself.
         adapter: Adapter (act / postprocess_action / compute_obs /
             on_reset; ``generates_command``/``last_command`` honoured).
         sampler: command sampler or None (self-commanding adapters).
@@ -306,6 +329,13 @@ class SyncRunner:
             tick snapshots it again into ``bundle["final_step"].values`` after
             ``on_step`` publications.  ``None`` yields an empty
             :class:`~unigym.values.StepValues` and creates no store.
+        writer/logger/recorder: the run's output stack; the runner stores them
+            for consumers and closes only the recorder on :meth:`close`.
+        rewind_providers: the run's checkpoint providers (the build owns the
+            list and appends the runner lifecycle provider once).
+        stop_when: optional sink-owned early-stop predicate.
+        artifacts_dir/out_dir: output locations handed to the runner for its
+            sink/output wiring consumers.
 
     Rewind seam (Round B B1): ``_tick`` is the
     loop counter as INSTANCE state.  The rewind controller sets it back to
@@ -319,74 +349,111 @@ class SyncRunner:
     """
 
     @classmethod
-    def from_instance(cls, instance) -> SyncRunner:
-        """Build a SyncRunner from a live :class:`RunInstance`.
+    def from_build(
+        cls,
+        cfg,
+        runner_cfg: Mapping[str, object],
+        env: EnvBackend,
+        *,
+        adapter: Adapter,
+        sampler: CommandSampler | None,
+        termination: TerminationGroup,
+        sink: Sink,
+        writer: ShardWriter,
+        logger: DataCollectLogger,
+        recorder: Recorder,
+        replay: TraceReplay | None,
+        values: ValueStore,
+        rewind_providers: list[RewindStateProvider],
+        stop_when: Callable[[], bool] | None,
+        artifacts_dir: Path | None,
+        out_dir: str | None,
+        reset_on_termination: bool,
+        reset_mask_fn=None,
+        auto_reset: bool = True,
+        adapter_joint_targets: Mapping[tuple[str, str], str] | None = None,
+        action_groups: Sequence[OrderedActionGroup] | None = None,
+        control_dt: float | None = None,
+    ) -> SyncRunner:
+        """Build the one default SyncRunner from the run's constructed resources.
 
-        The constructor arguments are exactly the ones ``collect_cli`` used
-        to pass inline: the run cfg, the instance's profile/adapter/sampler/
-        term group/env/sink/replay and its reset_on_termination flag.  The
-        reserved ``spec.runner.reset_mask_fn`` injection seam is forwarded
-        as-is (absent -> None).
+        The build composition root constructs every output/rewind resource and
+        passes it here; this factory owns no construction and imports no run
+        module.  A run whose ``adapter_groups`` names more than one policy
+        adapter fails fast: one SyncRunner is exactly one policy adapter.
         """
-        spec = instance.spec
-        runner_cfg = spec.runner or {}
-        declared = getattr(getattr(instance, "env", None), "adapter_groups", None) or {}
+        declared = getattr(env, "adapter_groups", None) or {}
         if len(declared) > 1:
             raise ValueError(
                 "SyncRunner v0 supports exactly one policy adapter; the run "
                 f"declares {sorted(declared)} | hint: bind every action group "
                 "to one composite adapter, or drive the run with ExternalRunner"
             )
-        auto_reset = getattr(instance, "auto_reset", None)
-        if auto_reset is None:
-            auto_reset = runner_cfg.get("auto_reset", True)
         return cls(
-            spec.cfg,
-            instance.profile,
-            instance.adapter,
-            instance.sampler,
-            instance.term_group,
-            instance.env,
-            instance.sink,
-            reset_on_termination=instance.reset_on_termination,
-            reset_mask_fn=runner_cfg.get("reset_mask_fn"),
-            replay=instance.replay,
+            cfg,
+            adapter,
+            sampler,
+            termination,
+            env,
+            sink,
+            reset_on_termination=reset_on_termination,
+            reset_mask_fn=reset_mask_fn,
+            replay=replay,
             auto_reset=auto_reset,
-            adapter_joint_targets=_adapter_joint_targets(instance),
-            action_groups=_instance_action_groups(instance),
-            control_dt=_instance_control_dt(instance),
-            values=instance.values,
+            adapter_joint_targets=adapter_joint_targets,
+            action_groups=action_groups,
+            control_dt=control_dt,
+            values=values,
+            writer=writer,
+            logger=logger,
+            recorder=recorder,
+            rewind_providers=rewind_providers,
+            stop_when=stop_when,
+            artifacts_dir=artifacts_dir,
+            out_dir=out_dir,
         )
 
     def __init__(
         self,
         cfg,
-        profile,
-        adapter,
-        sampler,
-        term_group,
-        env,
-        sink,
+        adapter: Adapter,
+        sampler: CommandSampler | None,
+        term_group: TerminationGroup,
+        env: EnvBackend,
+        sink: Sink | None,
         reset_on_termination: bool = False,
         reset_mask_fn=None,
-        replay=None,
+        replay: TraceReplay | None = None,
         auto_reset: bool = True,
         adapter_joint_targets: Mapping[tuple[str, str], str] | None = None,
         action_groups: Sequence[OrderedActionGroup] | None = None,
         control_dt: float | None = None,
         values: ValueStore | None = None,
+        writer: ShardWriter | None = None,
+        logger: DataCollectLogger | None = None,
+        recorder: Recorder | None = None,
+        rewind_providers: list[RewindStateProvider] | None = None,
+        stop_when: Callable[[], bool] | None = None,
+        artifacts_dir: Path | None = None,
+        out_dir: str | None = None,
     ):
         self.cfg = cfg
-        self.profile = profile
         self.adapter = adapter
         self.sampler = sampler
         self.term_group = term_group
         self.env = env
         self.sink = sink
-        self.reset_on_termination = bool(reset_on_termination)
-        self.reset_mask_fn = reset_mask_fn
+        self.writer = writer
+        self.logger = logger
+        self.recorder = recorder
         self.replay = replay
         self.values = values
+        self.rewind_providers = rewind_providers if rewind_providers is not None else []
+        self.stop_when = stop_when
+        self.artifacts_dir = artifacts_dir
+        self.out_dir = out_dir
+        self.reset_on_termination = bool(reset_on_termination)
+        self.reset_mask_fn = reset_mask_fn
         self.auto_reset = bool(auto_reset)
         self.adapter_name = getattr(adapter, "_unigym_name", None) or type(adapter).__name__
         resolved_dt = control_dt if control_dt is not None else getattr(adapter, "control_dt", None)
@@ -433,6 +500,7 @@ class SyncRunner:
         self._reset_valid: list[bool | None] = [None] * self._num_envs
         self._reset_reason: list[str | None] = [None] * self._num_envs
         self.run_identity = getattr(env, "run_identity", None)
+        self._outputs_closed = False
 
     def _notify_rewind(self, info: dict) -> None:
         """Notify the sink of a rewind; composites forward to their children."""
@@ -1313,4 +1381,14 @@ class SyncRunner:
         )
 
     def close(self) -> None:
-        """No-op: the synchronous runner owns no loop/thread to stop."""
+        """Close the runner-owned recorder idempotently.
+
+        The env is borrowed and stays open; writer finalization belongs to
+        ``CollectSink.on_run_end`` and deliberately never happens here.
+        """
+        if self._outputs_closed:
+            return
+        self._outputs_closed = True
+        close = getattr(self.recorder, "close", None)
+        if callable(close):
+            close()

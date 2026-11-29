@@ -77,11 +77,9 @@ class _EditEnv:
 def _instance(backend: str, env: object) -> RunInstance:
     return RunInstance(
         spec=SimpleNamespace(backend=backend),
-        adapter=None,
-        sampler=None,
-        term_group=None,
         env=env,
         bridge=None,
+        runner=None,
     )
 
 

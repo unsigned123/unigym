@@ -54,11 +54,9 @@ def test_env_query_is_cached_mjwarp_and_matches_run_query(tiny_env) -> None:
     """``env.query`` and ``run.query`` are the same cached mjWarp object."""
     instance = RunInstance(
         spec=SimpleNamespace(backend="mjwarp"),
-        adapter=None,
-        sampler=None,
-        term_group=None,
         env=tiny_env,
         bridge=None,
+        runner=None,
     )
 
     first = instance.query

@@ -105,7 +105,6 @@ def test_external_mode_core_step_reports_no_terminations():
     term_group = _core_termination_group(spec, spec.cfg)
     runner = ExternalRunner(
         {"collect": {"steps": 1}},
-        None,
         ManualAdapter(),
         None,
         term_group,

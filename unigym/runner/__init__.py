@@ -49,29 +49,22 @@ def make_runner(
     ``action_fn`` forwarded).  Unknown kinds fail fast and name the known
     set.
     """
-    try:
-        factory = _RUNNER_KINDS[kind]
-    except KeyError:
+    if kind not in _RUNNER_KINDS:
         known = ", ".join(sorted(_RUNNER_KINDS))
-        raise ValueError(f"unknown runner kind {kind!r} (known: {known})") from None
-    if kind in ("external", "gym", "gym_vector"):
-        runner = factory.from_instance(instance, **kwargs)
-    elif kwargs:
-        unknown = ", ".join(sorted(kwargs))
-        raise TypeError(f"runner kind {kind!r} takes no options (got: {unknown})")
-    else:
-        runner = factory.from_instance(instance)
-    providers = getattr(instance, "rewind_providers", None)
-    if isinstance(providers, list):
-        from unigym.runtime.rewind_providers import RunnerLifecycleProvider
-
-        providers[:] = [
-            provider
-            for provider in providers
-            if getattr(provider, "name", None) != RunnerLifecycleProvider.name
-        ]
-        providers.append(RunnerLifecycleProvider(runner))
-    return runner
+        raise ValueError(f"unknown runner kind {kind!r} (known: {known})")
+    if kind == "sync":
+        if kwargs:
+            unknown = ", ".join(sorted(kwargs))
+            raise TypeError(f"runner kind {kind!r} takes no options (got: {unknown})")
+        runner = instance.runner
+        if runner is None:
+            raise RuntimeError("the RunInstance has no build-owned sync runner")
+        return runner
+    if kind == "external":
+        return ExternalRunner.from_instance(instance, **kwargs)
+    if kind == "gym":
+        return GymEnvRunner.from_instance(instance, **kwargs)
+    return GymVectorRunner.from_instance(instance, **kwargs)
 
 
 __all__ = [

@@ -92,7 +92,7 @@ def test_build_instance_binds_the_sampler_before_any_runner_exists(tmp_path):
 
 
 def test_two_runners_over_one_instance_do_not_rebind_the_sampler(tmp_path):
-    """Run.runner/gym reuse one RunInstance: binding stays exactly once."""
+    """The sync selector returns the build-owned runner; binding stays once."""
     run = _run(tmp_path)
     try:
         instance = run.build(inspect=True)
@@ -102,7 +102,8 @@ def test_two_runners_over_one_instance_do_not_rebind_the_sampler(tmp_path):
         first = make_runner(instance, "sync")
         second = make_runner(instance, "sync")
 
-        assert first is not second
+        assert first is instance.runner
+        assert second is first
         assert sampler.bound_envs == [instance.env]
     finally:
         run.close()

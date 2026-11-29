@@ -76,7 +76,6 @@ def _runner(
 ) -> SyncRunner:
     return SyncRunner(
         cfg={"collect": {"steps": 4}},
-        profile=None,
         adapter=ManualAdapter() if adapter is None else adapter,
         sampler=None,
         term_group=TerminationGroup(),
