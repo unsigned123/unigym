@@ -6,8 +6,6 @@ providers import their native engine only inside their methods.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from .diff import ModelDiff
 from .edit import (
     BodyEdit,
@@ -48,29 +46,6 @@ from .table import Table
 
 from unigym.sites import SiteEntry, SiteSpec
 
-if TYPE_CHECKING:
-    from .live import LiveBody, LiveJoint, LiveModel, LiveTable
-
-
-def __getattr__(name: str) -> object:
-    """Resolve the MuJoCo provider lazily (keeps this import engine-free).
-
-    Args:
-        name: The requested public attribute.
-
-    Returns:
-        The lazily imported MuJoCo provider when *name* asks for it.
-
-    Raises:
-        AttributeError: The name is not exported by this package.
-    """
-    if name in {"LiveModel", "LiveTable", "LiveJoint", "LiveBody"}:
-        from . import live
-
-        return getattr(live, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
 __all__ = [
     "Actuator",
     "Body",
@@ -84,10 +59,6 @@ __all__ = [
     "GeomEditHandle",
     "GeomGroup",
     "Joint",
-    "LiveBody",
-    "LiveJoint",
-    "LiveModel",
-    "LiveTable",
     "Material",
     "MjExt",
     "ModelDiff",

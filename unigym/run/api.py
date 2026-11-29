@@ -30,9 +30,8 @@ The three introspection levels are deliberately separate surfaces:
   the live runtime (never a duplicated ``ModelIR.meta`` list);
 * ``run.cameras`` -- the DECLARED :class:`CameraSet`
   (``run.model.merged.cameras`` is the compiled table);
-* ``run.live_for(name)`` -- zero-copy dynamic proxies bound to the live env
-  (one articulation at a time).  ``run.live`` is the deprecated
-  single-articulation convenience form; typed reads use ``run.build().query``.
+* ``run.build().query`` -- typed on-demand runtime reads (state, kinematics,
+  geometry, contacts, actuators); ``run.model`` stays the static IR source.
 """
 
 from __future__ import annotations
@@ -44,7 +43,6 @@ import json
 import logging
 import os
 import tempfile
-import warnings
 from argparse import Namespace
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -76,7 +74,6 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.env.backends.base import EnvBackend
     from unigym.env.native import NativeHandle
-    from unigym.model.live import LiveModel
     from unigym.run.sink import SinkContext
     from unigym.runtime.actions import NamedAction
     from unigym.runtime.controllers import (
@@ -1360,49 +1357,6 @@ class Run:
         if self._instance is not None:
             return self._instance.model
         return self.build().model
-
-    def live_for(self, name: str | None = None) -> LiveModel:
-        """Zero-copy live proxies for one articulation's IR.
-
-        Args:
-            name: An articulation name; ``None`` binds the single
-                articulation of a one-articulation run.
-
-        Raises:
-            RuntimeError: The run was closed, or *name* was omitted for a
-                multi-articulation run (there is no first-binding fallback).
-        """
-        if self._closed:
-            raise RuntimeError(
-                "Run is closed: live proxies are unavailable; static .model " "reads remain valid"
-            )
-        return self.build().live_for(name)
-
-    @property
-    def live(self) -> LiveModel:
-        """Deprecated: use :meth:`live_for` or ``run.build().query``.
-
-        Emits ``DeprecationWarning`` and preserves the historical binding
-        (built on demand).  Migrate live proxy reads to
-        ``run.live_for(name)`` and typed reads to ``run.build().query``.
-        The deprecation is warning-only: the delegation and returned value
-        are unchanged.  Retained until zero-caller proof; removal requires a
-        separate owner-approved change.
-
-        A one-articulation run binds its only IR; a multi-articulation run
-        requires :meth:`live_for` with an explicit name (no first-binding
-        fallback).
-
-        Raises:
-            RuntimeError: The run was closed or has several articulations.
-        """
-        warnings.warn(
-            "Run.live is deprecated; use run.live_for(name) for live proxies "
-            "and run.build().query for typed reads",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.live_for()
 
     def native(self, backend: str) -> NativeHandle:
         """Return the live backend's unstable native escape hatch.

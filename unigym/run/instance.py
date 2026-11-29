@@ -8,7 +8,6 @@ owned recorder close hook and the env backend (the pre-split
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
     from unigym.env.native import NativeHandle
     from unigym.io.writer import ShardWriter
     from unigym.logger import DataCollectLogger
-    from unigym.model.live import LiveModel
     from unigym.props.base import PropManager
     from unigym.query.facade import Query
     from unigym.recorder import Recorder
@@ -112,7 +110,6 @@ class RunInstance:
     artifacts_dir: Path | None = None
     out_dir: str | None = None
     reset_on_termination: bool = False
-    live_provider: Callable[[], type] | None = field(default=None, repr=False)
     query_backend: Callable[[], Callable[..., Query]] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _query: Query | None = field(default=None, init=False, repr=False)
@@ -195,69 +192,6 @@ class RunInstance:
                 f"ModelSet)"
             )
         return model_set
-
-    def live_for(self, name: str | None = None) -> LiveModel:
-        """Live proxies for one articulation's IR.
-
-        Args:
-            name: An articulation name from ``self.model.names()``.  ``None``
-                binds the single articulation of a one-articulation run (or
-                its merged IR); a multi-articulation run requires an explicit
-                name (there is no first-binding fallback).
-
-        Returns:
-            A :class:`~unigym.model.live.LiveModel` bound to ``self.env``.
-
-        Raises:
-            RuntimeError: *name* was omitted for a multi-articulation run.
-            KeyError: *name* is not a declared articulation.
-        """
-        from unigym.model.live import LiveModel
-
-        model = self.model
-        if name is None:
-            if len(model) != 1:
-                raise RuntimeError(
-                    f"RunInstance.live_for: this run has "
-                    f"{len(model)} articulations {model.names()}; pass an "
-                    f"explicit name (no first-binding fallback)"
-                )
-            ir = next(iter(model.articulations.values()))
-        else:
-            ir = model[name]
-        return LiveModel(ir, self.env, live_provider=self.live_provider)
-
-    @property
-    def live(self) -> LiveModel:
-        """Deprecated: use :meth:`live_for` or :attr:`query`.
-
-        Emits ``DeprecationWarning`` and preserves the historical binding:
-        a fresh zero-copy proxy over the single articulation.  Migrate live
-        proxy reads to ``live_for(name)`` and typed reads to ``query``.  The
-        deprecation is warning-only: the delegation and returned value are
-        unchanged.  Retained until zero-caller proof; removal requires a
-        separate owner-approved change.
-
-        A fresh binding is returned on every access; nothing mutable is
-        cached here, and the proxies hold only a weak reference to the
-        env.  Dynamic reads after :meth:`close` raise
-        :class:`~unigym.model.StaleModelError`.
-
-        Returns:
-            A :class:`~unigym.model.live.LiveModel` bound to ``self.env``.
-
-        Raises:
-            RuntimeError: The run has several articulations (use
-                :meth:`live_for` with a name), or the env's backend has no
-                live binding yet (mujoco/mjwarp today).
-        """
-        warnings.warn(
-            "RunInstance.live is deprecated; use live_for(name) for live "
-            "proxies and query for typed reads",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.live_for()
 
     def native(self, backend: str) -> NativeHandle:
         """Return the live backend's unstable native escape hatch.

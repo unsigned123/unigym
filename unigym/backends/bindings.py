@@ -52,7 +52,6 @@ class BackendBindings:
 
     scene_engine: Callable[[], object] | None = None
     env_class: Callable[[], type] | None = None
-    live_provider: Callable[[], type] | None = None
     model_provider: Callable[[], Callable[[], Any]] | None = None
     model_edit_provider: ModelEditProvider | None = None
     query_backend: Callable[[], QueryBackend] | None = None
@@ -112,13 +111,6 @@ def _isaaclab3_newton_env() -> type:
     from unigym.backends.isaaclab3_newton.env import Isaaclab3NewtonEnv
 
     return Isaaclab3NewtonEnv
-
-
-def _mujoco_live() -> type:
-    """Load the MuJoCo-family live binder lazily (shared with mjwarp)."""
-    from unigym.backends.mujoco.live import MujocoLiveBackend
-
-    return MujocoLiveBackend
 
 
 def _mujoco_model_provider() -> Callable[[], Any]:
@@ -432,7 +424,6 @@ BACKEND_BINDINGS: Mapping[str, BackendBindings] = MappingProxyType(
         "mujoco": BackendBindings(
             scene_engine=_mujoco_scene_engine,
             env_class=_mujoco_env,
-            live_provider=_mujoco_live,
             model_provider=_mujoco_model_provider,
             model_edit_provider=ModelEditProvider(
                 MUJOCO_MODEL_EDIT_FIELDS, _mujoco_model_edit_provider
@@ -450,7 +441,6 @@ BACKEND_BINDINGS: Mapping[str, BackendBindings] = MappingProxyType(
         "mjwarp": BackendBindings(
             scene_engine=_mujoco_scene_engine,
             env_class=_mjwarp_env,
-            live_provider=_mujoco_live,
             model_provider=_mjwarp_model_provider,
             model_edit_provider=ModelEditProvider(
                 MUJOCO_MODEL_EDIT_FIELDS, _mjwarp_model_edit_provider

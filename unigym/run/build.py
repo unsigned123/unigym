@@ -2123,7 +2123,6 @@ def build_instance(spec: RunSpec) -> RunInstance:
         logger=logger,
         replay=wiring["replay"],
         rewind_providers=wiring["rewind_providers"],
-        live_provider=runtime.bindings.live_provider,
         query_backend=runtime.bindings.query_backend,
         stop_when=wiring["stop_when"],
         artifacts_dir=built["artifacts_dir"],

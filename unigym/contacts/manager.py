@@ -210,10 +210,11 @@ class ContactManager:
         detail face fails fast -- a silent empty list would read as 'no
         contact' and poison the slip criterion.
 
-        Do not remove this face until ``query.contacts.manifold`` exposes
-        equivalent fields (including the legacy ``v_t`` detail) and the
-        internal observation providers migrate.  It runs on the per-step
-        observation path, so it deliberately emits no deprecation warning.
+        This face is kept: contacts are query-only at the engine level while
+        the tick observation path uses manager aggregates.  It carries detail
+        fields the manifold does not expose (including the legacy ``v_t``) and
+        is not scheduled for removal.  It runs on the per-step observation
+        path, so it deliberately emits no deprecation warning.
         """
         fn = getattr(self.backend, "read_detail", None)
         if not callable(fn):

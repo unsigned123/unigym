@@ -1,10 +1,10 @@
-"""Errors raised by the model IR and its live proxies.
+"""Errors raised by the model IR and its collections.
 
-They live in their own module so the neutral IR and the backend-bound
-live face share one import site.  ``StaleModelError`` is the lifecycle
-error: a dynamic proxy read after ``env.close()`` must fail loudly rather
-than return a frozen value (design section 9.11).  All three also derive
-from the public :class:`unigym.errors.UniGymError` base (S1a).
+They live in their own module so the neutral IR and its consumers share one
+import site.  ``StaleModelError`` is the lifecycle error for a model-bound
+read after its native world was closed: it must fail loudly rather than return
+a frozen value (design section 9.11).  All three also derive from the public
+:class:`unigym.errors.UniGymError` base (S1a).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ class UnknownExtensionError(ModelIRError):
 
 
 class StaleModelError(UniGymError, RuntimeError):
-    """A dynamic proxy was read after its native world was closed."""
+    """A model-bound read targeted a native world that is already closed."""
 
 
 class ModelEditError(UniGymError, ValueError):

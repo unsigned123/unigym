@@ -56,10 +56,10 @@ In scope:
   unsupported on IsaacLab;
 - P2-B the MuJoCo-family six-column object Jacobian: `jacobian.object` is
   native on MuJoCo and synthetic on mjWarp, with an object-owned `DofLayout`;
-- P2-C cleanup and deprecation only: `run.live` and
-  `ResetPrimitives.probe_candidate` warn and delegate to `run.live_for(name)` /
-  `probe`, and `ContactManager.read_detail` stays until its callers migrate.
-  P2 removes no public operation;
+- P2-C cleanup and deprecation only: `ResetPrimitives.probe_candidate` warns
+  and delegates to `probe`, and `ContactManager.read_detail` remains a
+  supported manager aggregate.  P2 removes no public operation (the deprecated
+  `run.live`/`run.live_for`/`LiveModel` surface was removed later in T9b);
 - P2-D the backend-gap classification in §"P2-D known gaps and classification":
   no gap is promoted to a support claim;
 - P2-E the exact five-backend capability matrix gate
@@ -78,9 +78,9 @@ Out of scope:
 - an IsaacLab subtree COM Jacobian (the engine exposes body COM only);
 - an inactive/near-contact buffer;
 - any pack-specific consumer;
-- deleting `NativeHandle`, `ModelIR`, `run.model`, `run.live`,
-  `probe_candidate`, `ResetPrimitives.probe` or `ContactManager.read_detail`
-  (P2-C is warning-only deprecation, not removal).
+- deleting `NativeHandle`, `ModelIR`, `run.model`, `probe_candidate`,
+  `ResetPrimitives.probe` or `ContactManager.read_detail` (P2-C is
+  warning-only deprecation, not removal; `run.live` was removed later in T9b).
 
 `env.query` is an optional backend face; `EnvBackend` gains no required
 member.  P0A ships the MuJoCo implementation and the neutral contract;
@@ -94,8 +94,7 @@ subset; P1C-2 adds the IsaacLab 3 transaction scratch; P1C-3 adds the PhysX
 filtered pairwise contact manifold (the IsaacLab 2.x / Newton contact manifold
 stays unsupported).  P2-0 adds the object contract skeleton; P2-A adds the
 MuJoCo-family object/root/COM state; P2-B adds the six-column object Jacobian;
-P2-C deprecates (but does not remove) the legacy `run.live`/`probe_candidate`
-faces; P2-D classifies the remaining gaps; P2-E adds the executable matrix gate
+P2-C deprecates (but does not remove) the legacy `probe_candidate` face; P2-D classifies the remaining gaps; P2-E adds the executable matrix gate
 and changes no capability value.
 
 ## 1. Entry points
