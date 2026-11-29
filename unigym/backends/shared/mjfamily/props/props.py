@@ -463,10 +463,17 @@ class MujocoPropBackend:
         env = bound if env is None else env
         datas = getattr(env, "mj_datas", None) or [env.mj_data]
         out: dict[str, tuple] = {}
-        for name, bid in self._ids.items():
+        for name, adr in self._qadr.items():
             out[name] = (
-                np.stack([np.array(d.xpos[bid], dtype=np.float64, copy=True) for d in datas]),
-                np.stack([np.array(d.xquat[bid], dtype=np.float64, copy=True) for d in datas]),
+                np.stack(
+                    [np.array(d.qpos[adr : adr + 3], dtype=np.float64, copy=True) for d in datas]
+                ),
+                np.stack(
+                    [
+                        np.array(d.qpos[adr + 3 : adr + 7], dtype=np.float64, copy=True)
+                        for d in datas
+                    ]
+                ),
             )
         for name, art in self._articulations.items():
             poses = [art.get_world_pose_f64(e) for e in range(len(datas))]

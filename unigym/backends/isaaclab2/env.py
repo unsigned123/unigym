@@ -59,6 +59,7 @@ if TYPE_CHECKING:  # pragma: no cover
         AssetSceneEngine,
         ComposedAssetScene,
     )
+    from unigym.backends.isaaclab2.props import IsaacLabPropBackend
     from unigym.cameras import CameraManager
     from unigym.contacts import ContactManager
     from unigym.query.facade import Query
@@ -460,6 +461,15 @@ class IsaaclabEnv(ManagerBasedEnv):
     ``unigym/env/backends/base.py`` and docs/contracts/backend_contract.md.
     """
 
+    @property
+    def prop_backend(self) -> "IsaacLabPropBackend":
+        """Cached prop backend face for the shared scene-state serializer."""
+        if self._prop_backend_face is None:
+            from .props import build_isaaclab_prop_backend
+
+            self._prop_backend_face = build_isaaclab_prop_backend()
+        return self._prop_backend_face
+
     def __init__(
         self,
         robot_profile,
@@ -700,6 +710,7 @@ class IsaaclabEnv(ManagerBasedEnv):
             cfg.events = events_cfg
         super().__init__(cfg=cfg)
 
+        self._prop_backend_face: IsaacLabPropBackend | None = None
         if self._partitioned:
             self._bind_partitioned(adapter, num_envs)
             return

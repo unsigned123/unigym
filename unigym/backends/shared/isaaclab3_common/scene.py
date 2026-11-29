@@ -248,75 +248,15 @@ class IsaacLabSceneOps:
     # live state (fresh per query; data reads only)
     # ------------------------------------------------------------------ #
     def state(self) -> dict:
-        """Live scene state -- fresh per query, data reads only.
+        """Live scene state -- fresh per query, shared serializer.
 
         Robot base pose (world; m / wxyz) + per-joint pos/vel (rad,
         rad/s), prop poses/joint state, contact-group state (contract
-        §1.23 live-state schema).
+        §1.23 live-state schema) via :func:`unigym.runtime.scene.scene_state`.
         """
-        env = self.env
-        robot = env.robot
-        device = env.device
-        import torch
+        from unigym.runtime.scene import scene_state
 
-        from unigym.core.quat import to_wxyz
-
-        def f(v):
-            return [
-                float(x)
-                for x in torch.as_tensor(_torch_view(v), device=device).reshape(-1).tolist()
-            ]
-
-        joints = {
-            name: {"pos": float(p), "vel": float(v)}
-            for name, p, v in zip(
-                _asset_joint_names(env),
-                _torch_view(robot.data.joint_pos)[0].detach().cpu(),
-                _torch_view(robot.data.joint_vel)[0].detach().cpu(),
-            )
-        }
-        return {
-            "robot": {
-                "base_pos_w": f(_torch_view(robot.data.root_pos_w)[0]),
-                # il3 data is xyzw; the schema is repo-internal wxyz.
-                "base_quat_w": f(to_wxyz(_torch_view(robot.data.root_quat_w)[0])),
-                "joints": joints,
-            },
-            "props": self._props_state(torch),
-            "contacts": self._contacts_state(),
-        }
-
-    def _props_state(self, torch) -> dict:
-        from unigym.core.quat import to_wxyz
-
-        out: dict = {}
-
-        def f(v):
-            t = torch.as_tensor(_torch_view(v)).reshape(-1).detach().cpu()
-            return [float(x) for x in t.tolist()]
-
-        for h in self._handlers():
-            asset = getattr(h, "_asset", None)
-            if asset is None or not hasattr(asset, "data"):
-                continue
-            entry: dict = {
-                "pos": f(_torch_view(asset.data.root_pos_w)[0]),
-                "quat": f(to_wxyz(_torch_view(asset.data.root_quat_w)[0])),
-            }
-            jnames = list(getattr(asset, "joint_names", []) or [])
-            if jnames:
-                jp = _torch_view(asset.data.joint_pos)[0].detach().cpu().tolist()
-                jv = _torch_view(asset.data.joint_vel)[0].detach().cpu().tolist()
-                entry["joints"] = {
-                    n: {"pos": float(p), "vel": float(v)} for n, p, v in zip(jnames, jp, jv)
-                }
-            out[h.spec.name] = entry
-        return out
-
-    def _contacts_state(self) -> dict:
-        from unigym.runtime.scene import contact_groups_state
-
-        return contact_groups_state(getattr(self.env, "contact_manager", None))
+        return scene_state(self.env, self.tree())
 
     # ------------------------------------------------------------------ #
     # ?full=1 raw face: data-level inventory (contract §1.23 declared diff)

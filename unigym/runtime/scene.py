@@ -298,7 +298,7 @@ class _SceneStateEnv(Protocol):
 
     @property
     def prop_backend(self) -> _PropStateAccessors | None:
-        """The prop manager's f64 state accessors (articulated props)."""
+        """The prop manager's f64 state accessors (free and articulated props)."""
         ...
 
     @property
@@ -310,13 +310,12 @@ class _SceneStateEnv(Protocol):
 def scene_state(env: _SceneStateEnv, tree: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
     """Serialize the live scene state from the query and prop managers.
 
-    Engine-free: robot base/joints and rigid free props come from the runtime
-    query; articulated props from the prop manager's f64 accessors; contact
-    groups from :func:`contact_groups_state`.  Row 0 is env 0, matching the
-    historical ``MujocoSceneOps.state`` document.
+    Engine-free: robot base/joints come from the runtime query; all prop
+    poses/joint states from the prop manager's f64 accessors; contact groups
+    from :func:`contact_groups_state`.  Row 0 is env 0, matching the historical
+    ``MujocoSceneOps.state`` document.
     """
     from unigym._typing import is_json_list, is_json_object
-    from unigym.query.base import ObjectRef
 
     robot = tree.get("robot")
     if not is_json_object(robot):
@@ -356,25 +355,20 @@ def scene_state(env: _SceneStateEnv, tree: Mapping[str, JsonValue]) -> dict[str,
         poses = pb.get_world_poses_f64(env)
         art_joints = pb.get_joint_states_f64(env)
         for prop_name, (prop_pos, prop_quat) in poses.items():
-            if prop_name in art_joints:
-                joints = art_joints[prop_name]
-                props_state[prop_name] = {
-                    "pos": [float(v) for v in prop_pos[0]],
-                    "quat": [float(v) for v in prop_quat[0]],
-                    "joints": {
-                        jname: {
-                            "pos": float(joint["pos"][0]),
-                            "vel": float(joint["vel"][0]),
-                        }
-                        for jname, joint in joints.items()
-                    },
+            entry: dict[str, JsonValue] = {
+                "pos": [float(v) for v in prop_pos[0]],
+                "quat": [float(v) for v in prop_quat[0]],
+            }
+            joints = art_joints.get(prop_name)
+            if joints is not None:
+                entry["joints"] = {
+                    jname: {
+                        "pos": float(joint["pos"][0]),
+                        "vel": float(joint["vel"][0]),
+                    }
+                    for jname, joint in joints.items()
                 }
-            else:
-                obj = state.object_state(ObjectRef(prop_name))
-                props_state[prop_name] = {
-                    "pos": [float(v) for v in obj.pos_w[0]],
-                    "quat": [float(v) for v in obj.quat_wxyz[0]],
-                }
+            props_state[prop_name] = entry
 
     return {
         "robot": robot_state,

@@ -24,6 +24,8 @@ from .spawn import _build_actuators, _build_urdf_spawn, _build_usd_spawn, _resol
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    import numpy as np
+    from numpy.typing import NDArray
     from torch import Tensor
 
 
@@ -37,6 +39,19 @@ def _torch_view(value: object) -> Tensor:
     if not isinstance(payload, torch.Tensor):
         raise TypeError(f"expected a torch payload, got {type(payload).__name__}")
     return payload
+
+
+def _prop_handlers(env: object) -> list[PropHandler]:
+    """The prop manager's handlers at call time (empty without a manager)."""
+    manager = getattr(env, "prop_manager", None)
+    return list(getattr(manager, "_handlers", None) or []) if manager is not None else []
+
+
+def _detached_f64(value: object) -> "NDArray[np.float64]":
+    """Detached CPU float64 numpy copy of an IsaacLab 3 ProxyArray payload."""
+    import numpy as np
+
+    return np.array(_torch_view(value).detach().cpu().numpy(), dtype=np.float64, copy=True)
 
 
 class _PropAssetDataLike(Protocol):
@@ -177,6 +192,71 @@ class IsaacLabPropBackend:
             name, cfg = handler.setup_scene(classes=c)
             fields[f"prop_{name}"] = cfg
         return fields
+
+    def get_world_poses_f64(
+        self, env: object
+    ) -> dict[str, tuple["NDArray[np.float64]", "NDArray[np.float64]"]]:
+        """Detached f64 prop poses in env-major order (free and articulated).
+
+        Reads each handler's live ``_asset.data`` root pose through the
+        ProxyArray ``.torch`` payload.  IsaacLab 3 data quaternions are xyzw
+        and are reordered to the repo-internal wxyz schema.  A handler with no
+        spawned asset/data is skipped (no stale fallback).
+        """
+        from unigym.core.quat import to_wxyz
+
+        out: dict[str, tuple[NDArray[np.float64], NDArray[np.float64]]] = {}
+        for handler in _prop_handlers(env):
+            asset = getattr(handler, "_asset", None)
+            data = getattr(asset, "data", None)
+            if data is None:
+                continue
+            root_pos = getattr(data, "root_pos_w", None)
+            root_quat = getattr(data, "root_quat_w", None)
+            if root_pos is None or root_quat is None:
+                continue
+            out[handler.spec.name] = (
+                _detached_f64(root_pos),
+                _detached_f64(to_wxyz(_torch_view(root_quat))),
+            )
+        return out
+
+    def get_joint_states_f64(
+        self, env: object
+    ) -> dict[str, dict[str, dict[str, "NDArray[np.float64]"]]]:
+        """Detached f64 articulated-prop joint pos/vel in env-major order.
+
+        Only handlers with a spawned asset/data and declared joint names are
+        reported; missing live data is skipped (no stale fallback).
+        """
+        out: dict[str, dict[str, dict[str, NDArray[np.float64]]]] = {}
+        for handler in _prop_handlers(env):
+            asset = getattr(handler, "_asset", None)
+            data = getattr(asset, "data", None)
+            names = [str(name) for name in getattr(asset, "joint_names", None) or []]
+            if data is None or not names:
+                continue
+            joint_pos = getattr(data, "joint_pos", None)
+            joint_vel = getattr(data, "joint_vel", None)
+            if joint_pos is None or joint_vel is None:
+                continue
+            pos = _detached_f64(joint_pos)
+            vel = _detached_f64(joint_vel)
+            if (
+                pos.ndim != 2
+                or vel.ndim != 2
+                or pos.shape[1] != len(names)
+                or vel.shape[1] != len(names)
+            ):
+                raise ValueError(
+                    f"prop {handler.spec.name!r}: joint state shapes {pos.shape}/{vel.shape} "
+                    f"do not match {len(names)} declared joints"
+                )
+            out[handler.spec.name] = {
+                name: {"pos": pos[:, index], "vel": vel[:, index]}
+                for index, name in enumerate(names)
+            }
+        return out
 
     def inject_spec(self, manager, mjspec) -> None:
         """No-op: the IsaacLab form is scene-cfg-first (see ``scene_fields``)."""
