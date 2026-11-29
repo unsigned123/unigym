@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from unigym._typing import JsonValue
@@ -46,6 +46,38 @@ if TYPE_CHECKING:
 
 
 _ISAACLAB_FAMILY_BACKENDS = frozenset({"isaaclab2", "isaaclab3_physx", "isaaclab3_newton"})
+
+
+def _json_list(values: Iterable[JsonValue]) -> list[JsonValue]:
+    """Materialize an iterable as a JSON list (the recursive alias's form)."""
+    return list(values)
+
+
+def _section(cfg: dict[str, JsonValue], key: str) -> dict[str, JsonValue]:
+    """Return a nested config section, creating an empty mapping if absent."""
+    value = cfg.get(key)
+    if not isinstance(value, dict):
+        value = {}
+        cfg[key] = value
+    return value
+
+
+def _existing_section(
+    cfg: dict[str, JsonValue],
+    key: str,
+) -> dict[str, JsonValue]:
+    """Return a nested config section without creating it when absent."""
+    value = cfg.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _list_section(cfg: dict[str, JsonValue], key: str) -> list[JsonValue]:
+    """Return a nested config list section, creating one if absent."""
+    value = cfg.get(key)
+    if not isinstance(value, list):
+        value = []
+        cfg[key] = value
+    return value
 
 
 def _config_int(value: JsonValue) -> int:
