@@ -6,7 +6,7 @@ import pytest
 
 from unigym.actuators import ActuationError, ActuationGroup
 from unigym.robots.base import RobotProfile
-from unigym.run._build.robot import _reject_removed_actuator_sources
+from unigym.actuators.config import reject_removed_actuator_sources
 from unigym.run._spec.actuation import build_actuation_plans
 from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec
 from unigym.scenes.articulation import ArticulationSpec, JointSpec
@@ -201,8 +201,8 @@ def test_plan_backend_gate_accepts_mujoco_family_non_standard_laws():
 def test_run_build_rejects_removed_actuator_and_gain_sources():
     """Top-level actuator and env gain knobs are hard rejects."""
     with pytest.raises(ValueError, match="top-level `actuator:`"):
-        _reject_removed_actuator_sources({"actuator": {"type": "implicit_pd"}})
+        reject_removed_actuator_sources({"actuator": {"type": "implicit_pd"}})
 
     for key in ("actuators", "kp", "kd", "hand_kp", "hand_kd"):
         with pytest.raises(ValueError, match="removed actuator/gain keys"):
-            _reject_removed_actuator_sources({"env": {"params": {key: {}}}})
+            reject_removed_actuator_sources({"env": {"params": {key: {}}}})

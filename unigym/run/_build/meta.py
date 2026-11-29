@@ -5,20 +5,25 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
 
 from unigym._typing import JsonValue
+from unigym.actuators.config import reject_removed_actuator_sources
 from unigym.actuators.ir import validate_drive_law_matrix
+from unigym.assets.plan import build_asset_plan
 from unigym.backends.compose import backend_runtime
 from unigym.camera import CameraSet
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
+from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
+from unigym.packs.actuators import materialize_pack_actuators
 from unigym.run._spec.actuation import build_actuation_plans
+from unigym.run._spec.robot import prepare_articulation_models
 from unigym.runtime.action_plan import (
     build_adapter_groups,
     build_adapter_joint_targets,
@@ -42,18 +47,9 @@ from unigym.run._config import (
 from unigym.runner.sinks.declarations import CollectSinkSpec, SinkSpec
 
 from .bridge import _build_bridge_and_wiring
-from .env import (
-    _assert_env_ownership,
-    _build_env_and_sampler,
-    _materialize_pack_actuators,
-)
+from .env import _build_env_and_sampler
 from .output import _build_sinks
-from .robot import (
-    _boundary_asset_plan,
-    _build_robot_and_props,
-    _prepare_articulation_models,
-    _reject_removed_actuator_sources,
-)
+from .robot import build_robot_setup
 from .sensing import _build_sensing
 
 if TYPE_CHECKING:
@@ -139,7 +135,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     require_runner_kind(spec.runner_kind, spec.config_path)
     cfg = spec.cfg
     backend_label = spec.backend
-    _reject_removed_actuator_sources(cfg)
+    reject_removed_actuator_sources(cfg)
     # Explicit selection is verified at the build boundary for the isaaclab
     # family: a missing stack / wrong major / missing newton extra raises
     # ``BackendSelectionError`` here instead of surfacing later as a
@@ -149,7 +145,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     if spec_backend.name in _ISAACLAB_FAMILY_BACKENDS:
         canonical = select_backend(spec_backend.name)
         backend_label = canonical
-        _materialize_pack_actuators(spec, canonical)
+        materialize_pack_actuators(spec.pack_runtime, canonical)
     runtime = backend_runtime(backend_label)
     loader = spec.pack_runtime
     # The runner kind is frozen in the spec.  Only a sync run owns the collect
@@ -203,10 +199,19 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     env_spacing = _config_float(env_cfg.get("env_spacing", 4.0))
     config_dir = os.path.dirname(os.path.abspath(spec.config_path))
 
-    asset_plan = _boundary_asset_plan(loader, env_cfg)
-    spec = _prepare_articulation_models(spec, runtime.spec, asset_plan)
+    env_params = env_cfg.get("params")
+    scene_provider = isinstance(env_params, dict) and env_params.get("scene_provider") is not None
+    asset_plan = build_asset_plan(loader, scene_provider=scene_provider)
+    prepared = prepare_articulation_models(
+        spec.articulations,
+        runtime.spec,
+        asset_plan,
+        spec.robot_profiles,
+    )
+    if prepared != spec.articulations:
+        spec = replace(spec, articulations=prepared)
 
-    robot = _build_robot_and_props(
+    robot = build_robot_setup(
         spec, cfg, runtime, device, num_envs, env_spacing, config_dir, asset_plan
     )
     profile = robot["profile"]
@@ -313,7 +318,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     env.declared_cameras = CameraSet(spec.cameras or [])
     # one-release compatibility alias: consumers move to ``env.action_groups``
     env.effective_action_groups = effective_groups
-    _assert_env_ownership(env)
+    assert_run_env_ownership(env)
     sampler = built["sampler"]
     policy_dt = built["policy_dt"]
 

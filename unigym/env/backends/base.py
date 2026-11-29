@@ -737,3 +737,32 @@ def gate_capabilities(
                 f"declares this trait for N>1 (available backends: "
                 f"{known_backends()})"
             )
+
+
+def assert_run_env_ownership(env: EnvBackend) -> None:
+    """Fail fast when a Run-built env lacks the ownership surface.
+
+    ``assert_backend_contract`` stays minimal so offline fakes that only
+    satisfy the collection contract remain valid; this check runs only at the
+    ``Run`` build boundary after the run layer stamped the plan/action-group/
+    declaration fields.
+    """
+    data_attrs = (
+        "profile",
+        "model_set",
+        "action_groups",
+        "control_plan",
+        "camera_manager",
+        "prop_manager",
+        "contact_manager",
+        "declared_cameras",
+    )
+    missing = [name for name in data_attrs if not hasattr(env, name)]
+    # Property-backed faces are checked on the class so a lazy property
+    # (``query``) is not executed at build time.
+    missing += [name for name in ("model", "query") if not hasattr(type(env), name)]
+    if missing:
+        raise BackendContractError(
+            f"backend env {type(env).__name__} does not implement the Run "
+            f"ownership surface; missing: {missing}"
+        )

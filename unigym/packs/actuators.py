@@ -41,6 +41,7 @@ __all__ = [
     "actuator_implementation_items",
     "load_actuator_law_resource",
     "materialize_actuator_implementations",
+    "materialize_pack_actuators",
 ]
 
 LAW_SCHEMA_ID = "unigym.actuator_law/1"
@@ -250,6 +251,16 @@ def _implementation_selector(item: PackItem) -> tuple[str, str, str | None]:
     if kind is not None and not isinstance(kind, str):
         raise PackError(f"actuator implementation {item.id!r} params kind must be a string")
     return law, backend, kind
+
+
+def materialize_pack_actuators(pack_runtime: PackLoader | None, backend: str) -> None:
+    """Materialize the pack actuator implementations for *backend*.
+
+    The registration gate enforces the backend's legal phase, so this helper
+    is called at ASSEMBLE for IsaacLab and at BACKEND_BUILD for the MuJoCo
+    family.
+    """
+    materialize_actuator_implementations(pack_runtime, backend)
 
 
 def materialize_actuator_implementations(

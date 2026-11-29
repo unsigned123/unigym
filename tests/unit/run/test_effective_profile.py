@@ -15,11 +15,12 @@ from unigym.runtime.controllers import (
     articulation_facts,
 )
 from unigym.run._build.meta import DATA_SCHEMA_VERSION
-from unigym.run._build.robot import (
-    _contact_declarations,
-    _effective_profile,
-    _prepare_articulation_models,
+from unigym.run._spec.robot import (
+    ProfileBuild,
     _required_body_ids,
+    contact_declarations,
+    effective_profile,
+    prepare_articulation_models,
 )
 from unigym.run._build.sensing import (
     _camera_base_mount,
@@ -66,13 +67,13 @@ def _info(asset_format: str) -> BackendSpec:
     return BackendSpec("mujoco", frozenset(), asset_formats=(asset_format,))
 
 
-def _build(profile: RobotProfile, spec: ArticulationSpec, asset_format: str) -> dict:
-    return {
-        "profile": profile,
-        "params": {},
-        "spec": spec,
-        "asset_format": asset_format,
-    }
+def _build(profile: RobotProfile, spec: ArticulationSpec, asset_format: str) -> ProfileBuild:
+    return ProfileBuild(
+        profile=profile,
+        params={},
+        spec=spec,
+        asset_format=asset_format,
+    )
 
 
 def test_data_schema_version_is_v6():
@@ -90,7 +91,7 @@ def test_spec_overrides_win_over_profile_body_facts():
         body_sets={"grasp": ("finger", "palm")},
     )
 
-    effective, asset_format = _effective_profile(spec, profile, _info("mjcf"))
+    effective, asset_format = effective_profile(spec, profile, _info("mjcf"))
 
     assert asset_format == "mjcf"
     assert effective.base_body == "palm"
@@ -106,7 +107,7 @@ def test_none_spec_fields_inherit_the_profile():
     profile = _profile()
     spec = ArticulationSpec(name="arm")
 
-    effective, asset_format = _effective_profile(spec, profile, _info("usd"))
+    effective, asset_format = effective_profile(spec, profile, _info("usd"))
 
     assert asset_format == "usd"
     assert effective.base_body == "base"
@@ -118,12 +119,12 @@ def test_asset_format_selection_is_per_articulation():
     """Each articulation selects its own first compatible declared format."""
     info = BackendSpec("isaaclab2", frozenset(), asset_formats=("usd", "urdf", "mjcf"))
 
-    usd_profile, usd_format = _effective_profile(
+    usd_profile, usd_format = effective_profile(
         ArticulationSpec(name="usd_arm", model=AssetRef(usd="/assets/arm.usd")),
         _profile(),
         info,
     )
-    mjcf_profile, mjcf_format = _effective_profile(
+    mjcf_profile, mjcf_format = effective_profile(
         ArticulationSpec(name="mjcf_arm", model=AssetRef(mjcf="/assets/arm.xml")),
         _profile(),
         info,
@@ -141,7 +142,7 @@ def test_no_effective_asset_uses_the_first_declared_binding_format():
     """A provider/scene-owned asset has no AssetRef; the binding key is the head."""
     info = BackendSpec("fixture", frozenset(), asset_formats=("usd", "urdf", "mjcf"))
 
-    effective, asset_format = _effective_profile(ArticulationSpec(name="arm"), _profile(), info)
+    effective, asset_format = effective_profile(ArticulationSpec(name="arm"), _profile(), info)
 
     assert effective.assets is None
     assert asset_format == "usd"
@@ -163,9 +164,9 @@ def test_selected_backend_format_must_exist_on_every_required_binding():
     )
 
     with pytest.raises(ValueError, match="lack the selected asset format 'usd'"):
-        _effective_profile(ArticulationSpec(name="arm"), bad, _info("usd"))
+        effective_profile(ArticulationSpec(name="arm"), bad, _info("usd"))
     # multiformat profile still passes when the required format is present
-    effective, _ = _effective_profile(ArticulationSpec(name="arm"), profile, _info("usd"))
+    effective, _ = effective_profile(ArticulationSpec(name="arm"), profile, _info("usd"))
     assert effective.base_body == "base"
 
 
@@ -208,10 +209,10 @@ def test_contact_declarations_map_canonical_bodies_through_the_selected_format()
         ),
     )
     spec = ArticulationSpec(name="arm", contacts=inventory)
-    effective, asset_format = _effective_profile(spec, profile, _info("usd"))
+    effective, asset_format = effective_profile(spec, profile, _info("usd"))
     builds = {"arm": _build(effective, spec, asset_format)}
 
-    table, assets = _contact_declarations(builds)
+    table, assets = contact_declarations(builds)
 
     assert table == {
         "arm": {
@@ -238,7 +239,7 @@ def test_all_keeps_the_selected_asset_path_for_backend_inventory():
     spec = ArticulationSpec(name="arm", contacts=ContactSensorInventory(mode="all"))
     builds = {"arm": _build(profile, spec, "usd")}
 
-    body_sets, assets = _contact_declarations(builds)
+    body_sets, assets = contact_declarations(builds)
 
     assert body_sets == {}
     assert assets == {"arm": "/tmp/arm.usd"}
@@ -260,7 +261,7 @@ def test_all_uses_the_per_articulation_selected_asset_format():
     spec = ArticulationSpec(name="arm", contacts=ContactSensorInventory(mode="all"))
     builds = {"arm": _build(profile, spec, "urdf")}
 
-    _, assets = _contact_declarations(builds)
+    _, assets = contact_declarations(builds)
 
     assert assets == {"arm": "/tmp/arm.urdf"}
 
@@ -291,7 +292,7 @@ def test_declared_contacts_groups_and_profile_body_sets_map_to_native_names():
     )
     builds = {"arm": _build(profile, spec, "mjcf")}
 
-    body_sets, _ = _contact_declarations(builds)
+    body_sets, _ = contact_declarations(builds)
 
     assert body_sets == {"arm": {"grasp": ("finger_link",), "hand": ("palm_link",)}}
 
@@ -302,11 +303,11 @@ def test_none_and_omitted_contacts_declare_no_body_sets():
     none_spec = ArticulationSpec(name="arm", contacts=ContactSensorInventory(mode="none"))
     omitted = ArticulationSpec(name="arm")
 
-    body_sets, assets = _contact_declarations({"arm": _build(profile, none_spec, "mjcf")})
+    body_sets, assets = contact_declarations({"arm": _build(profile, none_spec, "mjcf")})
     assert body_sets == {"arm": {"grasp": ("finger_link",)}}
     assert assets == {}
 
-    omitted_sets, _ = _contact_declarations({"arm": _build(profile, omitted, "mjcf")})
+    omitted_sets, _ = contact_declarations({"arm": _build(profile, omitted, "mjcf")})
     assert omitted_sets == {"arm": {"grasp": ("finger_link",)}}
 
 
@@ -341,7 +342,7 @@ def test_effective_profile_respects_asset_backends() -> None:
     )
     info = BackendSpec("mujoco", frozenset(), asset_formats=("mjcf", "usd"))
 
-    effective, asset_format = _effective_profile(ArticulationSpec(name="arm"), profile, info)
+    effective, asset_format = effective_profile(ArticulationSpec(name="arm"), profile, info)
 
     assert asset_format == "usd"
     assert effective.assets is not None
@@ -358,7 +359,7 @@ def test_effective_profile_rejects_formats_restricted_to_other_backends() -> Non
     info = BackendSpec("mujoco", frozenset(), asset_formats=("mjcf",))
 
     with pytest.raises(AssetRefError, match="restrictions"):
-        _effective_profile(ArticulationSpec(name="arm"), profile, info)
+        effective_profile(ArticulationSpec(name="arm"), profile, info)
 
 
 def test_effective_profile_drops_metadata_for_undefined_override_formats() -> None:
@@ -372,7 +373,7 @@ def test_effective_profile_drops_metadata_for_undefined_override_formats() -> No
     spec = ArticulationSpec(name="arm", model=AssetRef(mjcf="/override/arm.xml"))
     info = BackendSpec("mujoco", frozenset(), asset_formats=("mjcf",))
 
-    effective, asset_format = _effective_profile(spec, profile, info)
+    effective, asset_format = effective_profile(spec, profile, info)
 
     assert asset_format == "mjcf"
     assert dict(effective.asset_backends) == {"mjcf": ("mujoco",)}
@@ -408,9 +409,9 @@ def test_prepare_articulation_models_respects_asset_backends() -> None:
     )
     info = BackendSpec("mujoco", frozenset(), asset_formats=("mjcf", "usd"))
 
-    prepared = _prepare_articulation_models(spec, info, _Plan())
+    prepared = prepare_articulation_models(spec.articulations, info, _Plan(), spec.robot_profiles)
 
-    model = prepared.articulations[0].model
+    model = prepared[0].model
     assert model is not None
     assert model.usd == "/resolved/arm.usd"
     assert model.mjcf == "arm.xml"
@@ -429,10 +430,10 @@ def test_prepare_articulation_models_leaves_forbidden_formats_uncomposed() -> No
     )
     info = BackendSpec("mujoco", frozenset(), asset_formats=("mjcf",))
 
-    prepared = _prepare_articulation_models(spec, info, _Plan())
+    prepared = prepare_articulation_models(spec.articulations, info, _Plan(), spec.robot_profiles)
 
-    assert prepared is spec
-    assert prepared.articulations[0].model is None
+    assert prepared == spec.articulations
+    assert prepared[0].model is None
 
 
 def test_v5_articulation_facts_serialize_body_and_contact_vocabulary():

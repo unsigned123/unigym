@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, TypedDict, cast
 
 from unigym._typing import JsonValue
 from unigym.env.backends import build_env_backend
-from unigym.env.backends.base import BackendContractError
+from unigym.packs.actuators import materialize_pack_actuators
 
 from unigym.run._config import (
     _ISAACLAB_FAMILY_BACKENDS,
@@ -93,7 +93,7 @@ def _build_env_and_sampler(
 
     at_least_phase(RegistrationPhase.BACKEND_BUILD)
     if runtime.spec.name not in _ISAACLAB_FAMILY_BACKENDS:
-        _materialize_pack_actuators(spec, runtime.spec.name)
+        materialize_pack_actuators(spec.pack_runtime, runtime.spec.name)
     # the run output dir resolves BEFORE the backend build: the recorded
     # scene artifacts are written during env construction
     # and land under <run output dir>/scene/.  The daemon drops the run.json
@@ -192,44 +192,3 @@ def _build_env_and_sampler(
         "language_gen": language_gen,
         "lang_interval": lang_interval,
     }
-
-
-def _materialize_pack_actuators(spec: RunSpec, backend: str) -> None:
-    """Materialize the pack actuator implementations for *backend*.
-
-    The registration gate enforces the backend's legal phase, so this helper
-    is called at ASSEMBLE for IsaacLab and at BACKEND_BUILD for the MuJoCo
-    family.
-    """
-    from unigym.packs.actuators import materialize_actuator_implementations
-
-    materialize_actuator_implementations(spec.pack_runtime, backend)
-
-
-def _assert_env_ownership(env: RunEnv) -> None:
-    """Fail fast when a Run-built env lacks the ownership surface.
-
-    ``assert_backend_contract`` stays minimal so offline fakes that only
-    satisfy the collection contract remain valid; this check runs only at the
-    ``Run`` build boundary after the run layer stamped the plan/action-group/
-    declaration fields.
-    """
-    data_attrs = (
-        "profile",
-        "model_set",
-        "action_groups",
-        "control_plan",
-        "camera_manager",
-        "prop_manager",
-        "contact_manager",
-        "declared_cameras",
-    )
-    missing = [name for name in data_attrs if not hasattr(env, name)]
-    # Property-backed faces are checked on the class so a lazy property
-    # (``query``) is not executed at build time.
-    missing += [name for name in ("model", "query") if not hasattr(type(env), name)]
-    if missing:
-        raise BackendContractError(
-            f"backend env {type(env).__name__} does not implement the Run "
-            f"ownership surface; missing: {missing}"
-        )

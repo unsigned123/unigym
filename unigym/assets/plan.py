@@ -24,6 +24,7 @@ from unigym.assets.asset_ref import AssetRef, AssetRefError, select_asset_format
 from unigym.core.paths import expand_placeholders
 
 if TYPE_CHECKING:
+    from unigym.packs.loader import PackLoader
     from unigym.props.asset_ir import AssetDefinition
 
 
@@ -159,4 +160,33 @@ def resolve_asset_instance(
     return fmt, path
 
 
-__all__ = ["AssetPlan", "resolve_asset_instance"]
+def build_asset_plan(
+    loader: PackLoader | None,
+    *,
+    scene_provider: bool,
+) -> AssetPlan | None:
+    """Resolve the run's one asset boundary.
+
+    A pack loader owns every reference.  Without one, a routed scene provider
+    still needs a boundary so absolute asset references resolve; an explicit
+    empty discovery does that and fails ``pack:`` references honestly at
+    resolution.  A run with neither has nothing to resolve, so the plan stays
+    ``None``.
+
+    Args:
+        loader: The run's pack loader, or ``None``.
+        scene_provider: True when the run routes a scene-provider content key.
+
+    Returns:
+        The boundary :class:`AssetPlan`, or ``None``.
+    """
+    from unigym.packs.loader import discover
+
+    if loader is not None:
+        return AssetPlan(loader)
+    if scene_provider:
+        return AssetPlan(discover([]))
+    return None
+
+
+__all__ = ["AssetPlan", "build_asset_plan", "resolve_asset_instance"]
