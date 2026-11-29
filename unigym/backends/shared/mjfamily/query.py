@@ -855,14 +855,12 @@ class _StateQuery(_QueryPart):
             )
         body_id = self._com_body_id(ref)
         ids, datas = self._frames(env)
-        positions = [
-            np.asarray(
-                data.subtree_com[body_id] if ref.subtree else data.xipos[body_id],
-                dtype=np.float64,
-            )
-            for data in datas
-        ]
-        return Pose(ids, _tensor(_stack(positions, 3)), _tensor(_identity_quats(len(datas))))
+        values = MjFamilyQuantity(self._env, datas=datas).read_com(
+            body_id,
+            ref.subtree,
+            list(range(len(datas))),
+        )
+        return Pose(ids, _tensor(values[:, :3]), _tensor(_identity_quats(len(datas))))
 
     def com_state(
         self,
@@ -881,23 +879,15 @@ class _StateQuery(_QueryPart):
             )
         body_id = self._com_body_id(ref, op="state.com_state")
         ids, datas = self._frames(env)
-        model = self._env.mj_model
-        positions: list[np.ndarray] = []
-        velocities: list[np.ndarray] = []
-        for data in datas:
-            position = data.subtree_com[body_id] if ref.subtree else data.xipos[body_id]
-            positions.append(np.asarray(position, dtype=np.float64))
-            jacp = np.zeros((3, model.nv), dtype=np.float64)
-            if ref.subtree:
-                mujoco.mj_jacSubtreeCom(model, data, jacp, body_id)
-            else:
-                jacr = np.zeros((3, model.nv), dtype=np.float64)
-                mujoco.mj_jacBodyCom(model, data, jacp, jacr, body_id)
-            velocities.append(np.asarray(jacp @ np.asarray(data.qvel, dtype=np.float64)))
+        values = MjFamilyQuantity(self._env, datas=datas).read_com(
+            body_id,
+            ref.subtree,
+            list(range(len(datas))),
+        )
         return ComState(
             ids,
-            _tensor(_stack(positions, 3)),
-            _tensor(_stack(velocities, 3)),
+            _tensor(values[:, :3]),
+            _tensor(values[:, 3:6]),
             frame,
         )
 
@@ -983,18 +973,13 @@ class _StateQuery(_QueryPart):
 
     def object_com_state(self, ref: ObjectRef, *, env: EnvSelection = None) -> ComState:
         self._open()
-        body_id, _, _ = self._object_addresses("state.object_com_state", ref)
+        self._object_addresses("state.object_com_state", ref)
         ids, datas = self._frames(env)
-        model = self._env.mj_model
-        positions: list[np.ndarray] = []
-        velocities: list[np.ndarray] = []
-        for data in datas:
-            positions.append(np.asarray(data.xipos[body_id], dtype=np.float64))
-            jacp = np.zeros((3, model.nv), dtype=np.float64)
-            jacr = np.zeros((3, model.nv), dtype=np.float64)
-            mujoco.mj_jacBodyCom(model, data, jacp, jacr, body_id)
-            velocities.append(np.asarray(jacp @ np.asarray(data.qvel, dtype=np.float64)))
-        return ComState(ids, _tensor(_stack(positions, 3)), _tensor(_stack(velocities, 3)))
+        values = MjFamilyQuantity(self._env, datas=datas).read(
+            f"object/{ref.name}/com",
+            list(range(len(datas))),
+        )
+        return ComState(ids, _tensor(values[:, :3]), _tensor(values[:, 3:6]))
 
     def joint_position(
         self,

@@ -88,6 +88,8 @@ def _env(num_envs: int = 1):
         jdr_art=jdr,
         free_qpos_adr=free_qpos,
         free_dof_adr=free_dof,
+        base_body="base",
+        base_body_id="base",
     )
     datas = [mujoco.MjData(model) for _ in range(num_envs)]
     for env_index, data in enumerate(datas):
@@ -162,8 +164,11 @@ def test_quantities_lists_joint_torque_base_object_named_body_and_site_leaves():
         "articulation/arm/joint_torque",
         "articulation/arm/base/pose",
         "articulation/arm/base/twist_w",
+        "articulation/arm/com",
+        "articulation/arm/com/subtree",
         "object/crate/pose",
         "object/crate/twist_w",
+        "object/crate/com",
         "site/ee/pose",
         "body/world/pose",
         "body/base/pose",
@@ -646,3 +651,170 @@ def test_read_actuator_by_id_serves_an_unnamed_actuator():
         primitive.read_actuator(model.nu, "ctrl")
     with pytest.raises(UnknownQuantityError, match="unknown actuator channel"):
         primitive.read_actuator(unnamed, "bogus")
+
+
+def _com_reference(model, data, body_id: int, subtree: bool) -> np.ndarray:
+    """The direct ``xipos``/``subtree_com`` + COM Jacobian reference row."""
+    position = data.subtree_com[body_id] if subtree else data.xipos[body_id]
+    jacp = np.zeros((3, model.nv), dtype=np.float64)
+    if subtree:
+        mujoco.mj_jacSubtreeCom(model, data, jacp, body_id)
+    else:
+        jacr = np.zeros((3, model.nv), dtype=np.float64)
+        mujoco.mj_jacBodyCom(model, data, jacp, jacr, body_id)
+    return np.concatenate((np.asarray(position, dtype=np.float64), jacp @ data.qvel))
+
+
+@pytest.mark.parametrize(
+    "qid",
+    [
+        "articulation/arm/com",
+        "articulation/arm/com/tip",
+        "articulation/arm/com/subtree",
+        "articulation/arm/com/tip/subtree",
+        "object/crate/com",
+    ],
+)
+def test_describe_reports_the_com_contract(qid):
+    """A COM quantity is world position + linear velocity, unitless, shape (6,)."""
+    env, _ = _env()
+    spec = MjFamilyQuantity(env).describe(qid)
+    assert spec.qid == qid
+    assert spec.shape == (6,)
+    assert spec.order == ("x", "y", "z", "vx", "vy", "vz")
+    assert spec.frame == "world"
+    assert spec.unit is None
+
+
+def test_quantities_advertises_base_and_object_com_but_not_body_com():
+    """Only the body-less/subtree base and free-prop COM forms are advertised."""
+    env, _ = _env()
+    names = set(MjFamilyQuantity(env).quantities())
+    assert "articulation/arm/com" in names
+    assert "articulation/arm/com/subtree" in names
+    assert "object/crate/com" in names
+    assert "articulation/arm/com/tip" not in names
+
+
+def test_read_body_com_matches_xipos_and_body_com_jacobian():
+    """A body COM is ``xipos`` plus the body-COM Jacobian ``@ qvel``, detached."""
+    env, data = _env()
+    model = env.mj_model
+    body_id = int(model.body("tip").id)
+    expected = _com_reference(model, data, body_id, False)
+    out = MjFamilyQuantity(env).read("articulation/arm/com/tip")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 6)
+    np.testing.assert_array_equal(out[0], expected)
+    out[0, 0] = 99.0
+    assert data.xipos[body_id][0] != 99.0
+
+
+def test_read_body_less_com_uses_the_articulation_base_body():
+    """The body-less articulation COM resolves to the declared base body."""
+    env, data = _env()
+    body_id = int(env.mj_model.body("base").id)
+    out = MjFamilyQuantity(env).read("articulation/arm/com")
+    np.testing.assert_array_equal(out[0], _com_reference(env.mj_model, data, body_id, False))
+
+
+def test_read_subtree_com_matches_subtree_com_and_jacobian():
+    """A subtree COM reads ``subtree_com`` plus the subtree-COM Jacobian row."""
+    env, data = _env()
+    model = env.mj_model
+    body_id = int(model.body("base").id)
+    expected = _com_reference(model, data, body_id, True)
+    primitive = MjFamilyQuantity(env)
+    body_subtree = primitive.read("articulation/arm/com/base/subtree")
+    base_subtree = primitive.read("articulation/arm/com/subtree")
+    np.testing.assert_array_equal(body_subtree[0], expected)
+    np.testing.assert_array_equal(base_subtree[0], expected)
+
+
+def test_com_read_selects_env_rows_and_keeps_empty_selection():
+    """COM reads preserve the caller env order and the empty selection."""
+    env, _ = _env(num_envs=3)
+    model = env.mj_model
+    body_id = int(model.body("base").id)
+    primitive = MjFamilyQuantity(env)
+    out = primitive.read("articulation/arm/com", env_ids=[2, 0])
+    expected = np.stack(
+        [_com_reference(model, env.mj_datas[index], body_id, False) for index in (2, 0)],
+        axis=0,
+    )
+    assert out.shape == (2, 6)
+    np.testing.assert_array_equal(out, expected)
+    assert primitive.read("articulation/arm/com", env_ids=[]).shape == (0, 6)
+    assert primitive.read("articulation/arm/com/subtree", env_ids=[]).shape == (0, 6)
+
+
+def test_read_object_com_matches_xipos_and_body_com_jacobian():
+    """A free-prop COM reads its compiled body ``xipos`` and COM Jacobian."""
+    env, data = _env()
+    model = env.mj_model
+    body_id, _, _ = env.prop_backend.free_addresses("crate")
+    expected = _com_reference(model, data, body_id, False)
+    out = MjFamilyQuantity(env).read("object/crate/com")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 6)
+    np.testing.assert_array_equal(out[0], expected)
+    out[0, 0] = 99.0
+    assert data.xipos[body_id][0] != 99.0
+
+
+def test_unknown_com_body_articulation_and_form_fail_loud():
+    """Unknown COM bodies/articulations and malformed forms are fail-fast."""
+    env, _ = _env()
+    primitive = MjFamilyQuantity(env)
+    with pytest.raises(UnknownQuantityError, match="available"):
+        primitive.read("articulation/arm/com/missing")
+    with pytest.raises(UnknownQuantityError, match="unknown articulation"):
+        primitive.read("articulation/leg/com")
+    with pytest.raises(UnknownQuantityError, match="unknown quantity"):
+        primitive.read("articulation/arm/com/tip/bogus")
+
+
+def test_read_com_by_id_serves_named_and_unnamed_bodies():
+    """The by-id COM reader serves a named and an unnamed compiled body."""
+    env, data = _env()
+    model = env.mj_model
+    primitive = MjFamilyQuantity(env)
+    named = int(model.body("tip").id)
+    np.testing.assert_array_equal(
+        primitive.read_com(named, False)[0], _com_reference(model, data, named, False)
+    )
+    np.testing.assert_array_equal(
+        primitive.read_com(named, True)[0], _com_reference(model, data, named, True)
+    )
+    unnamed = next(index for index in range(model.nbody) if not model.body(index).name)
+    np.testing.assert_array_equal(
+        primitive.read_com(unnamed, False)[0], _com_reference(model, data, unnamed, False)
+    )
+    with pytest.raises(UnknownQuantityError, match="outside"):
+        primitive.read_com(model.nbody)
+    with pytest.raises(UnknownQuantityError, match="outside"):
+        primitive.read_com(-1)
+
+
+def test_body_less_com_without_a_base_body_fails_loud():
+    """An articulation with no base body cannot serve the body-less COM forms."""
+    env, _ = _env()
+    art = env.articulations["arm"]
+    art.base_body = ""
+    art.base_body_id = None
+    primitive = MjFamilyQuantity(env)
+    with pytest.raises(UnsupportedQuantityError, match="base body"):
+        primitive.read("articulation/arm/com")
+    with pytest.raises(UnsupportedQuantityError, match="base body"):
+        primitive.describe("articulation/arm/com")
+    assert "articulation/arm/com" not in primitive.quantities()
+    assert "articulation/arm/com/subtree" not in primitive.quantities()
+
+
+def test_body_less_com_falls_back_to_the_canonical_base_body():
+    """The canonical base body name serves a body-less COM when no native name exists."""
+    env, data = _env()
+    env.articulations["arm"].base_body = ""
+    body_id = int(env.mj_model.body("base").id)
+    out = MjFamilyQuantity(env).read("articulation/arm/com")
+    np.testing.assert_array_equal(out[0], _com_reference(env.mj_model, data, body_id, False))

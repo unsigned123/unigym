@@ -7,11 +7,13 @@ primitive concern.  The free-root base pose and world twist are read at the
 compiled free-joint addresses; a fixed root cannot serve them.  Native model
 sites are read from ``site_xpos`` / ``site_xmat``; body-composed sites are not
 engine sites and stay outside this primitive.  Native model bodies are read from
-``xpos`` / ``xquat`` by compiled body name.  Free rigid props own a compiled
-free joint, so their world pose/twist read at the prop backend's free addresses.
-Applied joint torque reads ``qfrc_actuator`` in full/asset order.  Actuator
-channels read the compiled ``MjData`` ctrl/force/length/velocity arrays by
-native actuator name, or by compiled id for an unnamed actuator.
+``xpos`` / ``xquat`` by compiled body name.  Body and subtree centers of mass
+read ``xipos`` / ``subtree_com`` for position and the COM Jacobian ``@ qvel``
+for linear velocity.  Free rigid props own a compiled free joint, so their
+world pose/twist read at the prop backend's free addresses.  Applied joint
+torque reads ``qfrc_actuator`` in full/asset order.  Actuator channels read the
+compiled ``MjData`` ctrl/force/length/velocity arrays by native actuator name,
+or by compiled id for an unnamed actuator.
 """
 
 from __future__ import annotations
@@ -45,6 +47,9 @@ _OBJECT_LEAVES: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
     "pose": ((7,), ("x", "y", "z", "qw", "qx", "qy", "qz")),
     "twist_w": ((6,), ("vx", "vy", "vz", "wx", "wy", "wz")),
 }
+
+_COM_LEAF = "com"
+_COM_ORDER = ("x", "y", "z", "vx", "vy", "vz")
 
 _SITE_POSE_LEAF = "pose"
 _SITE_POSE_ORDER = ("x", "y", "z", "qw", "qx", "qy", "qz")
@@ -91,6 +96,16 @@ class _MjData(Protocol):
     @property
     def xquat(self) -> np.ndarray:
         """Per-body world quaternions, wxyz."""
+        ...
+
+    @property
+    def xipos(self) -> np.ndarray:
+        """Per-body world center-of-mass positions."""
+        ...
+
+    @property
+    def subtree_com(self) -> np.ndarray:
+        """Per-body world subtree center-of-mass positions."""
         ...
 
     @property
@@ -239,6 +254,16 @@ class _Articulation(Protocol):
         """Free-root dof address, or ``None`` for a fixed root."""
         ...
 
+    @property
+    def base_body(self) -> str:
+        """Backend-native base/root body name (empty when undeclared)."""
+        ...
+
+    @property
+    def base_body_id(self) -> str | None:
+        """Canonical base body name, or ``None`` when undeclared."""
+        ...
+
 
 class _MjPropBackend(Protocol):
     """The prop backend's free-prop declaration face."""
@@ -304,12 +329,18 @@ class MjFamilyQuantity:
                 out[f"articulation/{name}/base/twist_w"] = self.describe(
                     f"articulation/{name}/base/twist_w"
                 )
+            if art.base_body or art.base_body_id is not None:
+                for suffix in ("com", "com/subtree"):
+                    qid = f"articulation/{name}/{suffix}"
+                    out[qid] = self.describe(qid)
         prop_backend = self._env.prop_backend
         if prop_backend is not None:
             for prop_name in prop_backend.free_prop_names():
                 for leaf in _OBJECT_LEAVES:
                     qid = f"object/{prop_name}/{leaf}"
                     out[qid] = self.describe(qid)
+                com_qid = f"object/{prop_name}/{_COM_LEAF}"
+                out[com_qid] = self.describe(com_qid)
         model = self._env.mj_model
         for index in range(int(model.nu)):
             actuator_name = model.actuator(index).name
@@ -355,6 +386,16 @@ class MjFamilyQuantity:
             actuator_name, _ = actuator_qid
             self._actuator_id(qid, actuator_name)
             return QuantitySpec(qid=qid, shape=())
+        com_qid = self._com_qid(qid)
+        if com_qid is not None:
+            art_name, com_body, _ = com_qid
+            art = self._articulation(art_name)
+            self._com_body_id(qid, art, com_body)
+            return QuantitySpec(qid=qid, shape=(6,), order=_COM_ORDER, frame="world")
+        object_com = self._object_com_qid(qid)
+        if object_com is not None:
+            self._object_addresses(qid, object_com)
+            return QuantitySpec(qid=qid, shape=(6,), order=_COM_ORDER, frame="world")
         name, leaf = self._parse(qid)
         art = self._articulation(name)
         if leaf in _BASE_LEAVES:
@@ -398,6 +439,16 @@ class MjFamilyQuantity:
             actuator_name, channel = actuator_qid
             actuator_id = self._actuator_id(qid, actuator_name)
             return self.read_actuator(actuator_id, channel, env_ids)
+        com_qid = self._com_qid(qid)
+        if com_qid is not None:
+            art_name, com_body, com_subtree = com_qid
+            art = self._articulation(art_name)
+            body_id = self._com_body_id(qid, art, com_body)
+            return self._read_com(body_id, com_subtree, self._env_ids(env_ids))
+        object_com = self._object_com_qid(qid)
+        if object_com is not None:
+            body_id, _, _ = self._object_addresses(qid, object_com)
+            return self._read_com(body_id, False, self._env_ids(env_ids))
         name, leaf = self._parse(qid)
         art = self._articulation(name)
         ids = self._env_ids(env_ids)
@@ -526,6 +577,45 @@ class MjFamilyQuantity:
             raise UnknownQuantityError(f"body id {body_id} outside [0, {limit})")
         return self._read_body(body_id, self._env_ids(env_ids))
 
+    def _read_com(self, body_id: int, subtree: bool, ids: list[int]) -> np.ndarray:
+        """Read one body/subtree COM state for the selected env rows."""
+        rows = [self._com_row(self._datas[index], body_id, subtree) for index in ids]
+        if not rows:
+            return np.empty((0, 6), dtype=np.float64)
+        return np.stack(rows, axis=0)
+
+    def _com_row(self, data: _MjData, body_id: int, subtree: bool) -> np.ndarray:
+        """Read one env's COM position and linear velocity as detached float64."""
+        import mujoco
+
+        model = self._env.mj_model
+        if not isinstance(model, mujoco.MjModel) or not isinstance(data, mujoco.MjData):
+            raise UnsupportedQuantityError(
+                "COM jacobians require compiled MuJoCo model and data objects"
+            )
+        position = data.subtree_com[body_id] if subtree else data.xipos[body_id]
+        jacp = np.zeros((3, int(model.nv)), dtype=np.float64)
+        if subtree:
+            mujoco.mj_jacSubtreeCom(model, data, jacp, body_id)
+        else:
+            jacr = np.zeros((3, int(model.nv)), dtype=np.float64)
+            mujoco.mj_jacBodyCom(model, data, jacp, jacr, body_id)
+        velocity = jacp @ np.asarray(data.qvel, dtype=np.float64)
+        return np.concatenate((np.asarray(position, dtype=np.float64), velocity))
+
+    def read_com(
+        self,
+        body_id: int,
+        subtree: bool = False,
+        env_ids: Sequence[int] | None = None,
+    ) -> np.ndarray:
+        """Read one body/subtree COM state by compiled id."""
+        body_id = int(body_id)
+        limit = int(self._env.mj_model.nbody)
+        if body_id < 0 or body_id >= limit:
+            raise UnknownQuantityError(f"body id {body_id} outside [0, {limit})")
+        return self._read_com(body_id, bool(subtree), self._env_ids(env_ids))
+
     def read_site(self, site_id: int, env_ids: Sequence[int] | None = None) -> np.ndarray:
         """Read one native site pose by compiled id."""
         site_id = int(site_id)
@@ -603,7 +693,8 @@ class MjFamilyQuantity:
         legal = " | ".join(sorted((*_JOINT_LEAVES, *_BASE_LEAVES)))
         raise UnknownQuantityError(
             f"unknown quantity {qid!r}; expected articulation/<name>/<{legal}>, "
-            f"object/<name>/pose|twist_w, site/<name>/pose, body/<name>/pose or "
+            f"articulation/<name>/com[/<body>][/subtree], "
+            f"object/<name>/pose|twist_w|com, site/<name>/pose, body/<name>/pose or "
             f"actuator/<name>/ctrl|force|length|velocity"
         )
 
@@ -638,6 +729,43 @@ class MjFamilyQuantity:
         if len(parts) == 3 and parts[0] == "actuator" and parts[2] in _ACTUATOR_LEAVES:
             return parts[1], parts[2]
         return None
+
+    @staticmethod
+    def _com_qid(qid: str) -> tuple[str, str | None, bool] | None:
+        """Return ``(articulation, body, subtree)`` from an articulation COM qid."""
+        parts = qid.split("/")
+        if len(parts) < 3 or parts[0] != "articulation" or parts[2] != _COM_LEAF:
+            return None
+        name = parts[1]
+        if len(parts) == 3:
+            return name, None, False
+        if len(parts) == 4:
+            if parts[3] == "subtree":
+                return name, None, True
+            return name, parts[3], False
+        if len(parts) == 5 and parts[4] == "subtree":
+            return name, parts[3], True
+        return None
+
+    @staticmethod
+    def _object_com_qid(qid: str) -> str | None:
+        """Return the free-prop name from an ``object/<name>/com`` qid, if any."""
+        parts = qid.split("/")
+        if len(parts) == 3 and parts[0] == "object" and parts[2] == _COM_LEAF:
+            return parts[1]
+        return None
+
+    def _com_body_id(self, qid: str, art: _Articulation, body_name: str | None) -> int:
+        """Resolve the body a COM qid addresses (explicit or the articulation base)."""
+        if body_name is not None:
+            return self._body_id(qid, body_name)
+        if art.base_body:
+            return self._body_id(qid, str(art.base_body))
+        if art.base_body_id is not None:
+            return self._body_id(qid, str(art.base_body_id))
+        raise UnsupportedQuantityError(
+            f"{qid!r}: the articulation declares no base body; " f"a body-less COM cannot be served"
+        )
 
     def _object_addresses(self, qid: str, name: str) -> tuple[int, int, int]:
         """Resolve and validate one free prop's compiled addresses."""

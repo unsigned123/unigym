@@ -29,8 +29,8 @@ from unigym.backends.shared.mjfamily.query import MjFamilyQuery
 from unigym.core import quat
 from unigym.env.obs import ObservationConfig, ObservationRegistry
 from unigym.model import ModelSet
-from unigym.query import ObjectRef
-from unigym.query.errors import QueryReferenceError
+from unigym.query import ComRef, ObjectRef
+from unigym.query.errors import QueryCapabilityError, QueryReferenceError
 from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
 _ARM = "arm"
@@ -827,3 +827,128 @@ def test_actuator_state_unnamed_actuator_matches_direct_mjdata_element_exact():
         assert value is not None
         expected = [float(getattr(data, field)[slot]) for data in face.mj_datas]
         np.testing.assert_array_equal(value.numpy(), expected)
+
+
+def _com_reference(face: _EnvFace, body_id: int, subtree: bool) -> np.ndarray:
+    """Direct ``xipos``/``subtree_com`` + COM Jacobian ``@ qvel`` rows."""
+    model = face.mj_model
+    rows: list[np.ndarray] = []
+    for data in face.mj_datas:
+        position = data.subtree_com[body_id] if subtree else data.xipos[body_id]
+        jacp = np.zeros((3, model.nv), dtype=np.float64)
+        if subtree:
+            mujoco.mj_jacSubtreeCom(model, data, jacp, body_id)
+        else:
+            jacr = np.zeros((3, model.nv), dtype=np.float64)
+            mujoco.mj_jacBodyCom(model, data, jacp, jacr, body_id)
+        rows.append(np.concatenate((np.asarray(position, dtype=np.float64), jacp @ data.qvel)))
+    return np.stack(rows, axis=0)
+
+
+def _identity_quats(rows: int) -> torch.Tensor:
+    """Return ``rows`` identity ``(w, x, y, z)`` quaternions."""
+    out = torch.zeros(rows, 4, dtype=torch.float64)
+    out[:, 0] = 1.0
+    return out
+
+
+def test_com_pose_matches_direct_xipos_and_subtree_com_element_exact():
+    """``com_pose`` is the primitive COM position with identity orientation."""
+    face = _face()
+    query = MjFamilyQuery(face)
+    model = face.mj_model
+    body_id = int(model.body("tip").id)
+    body = query.state.com_pose(ComRef(_ARM, body="tip"))
+    expected = _com_reference(face, body_id, False)
+
+    assert body.pos_w.dtype == torch.float64
+    assert torch.equal(body.pos_w, torch.from_numpy(expected[:, :3]))
+    assert torch.equal(body.quat_wxyz, _identity_quats(face.num_envs))
+
+    base_id = int(model.body("base").id)
+    subtree = query.state.com_pose(ComRef(_ARM, body="base", subtree=True))
+    expected_subtree = _com_reference(face, base_id, True)
+    assert torch.equal(subtree.pos_w, torch.from_numpy(expected_subtree[:, :3]))
+
+
+def test_body_less_com_pose_uses_the_articulation_base_body():
+    """A body-less ``com_pose`` reads the articulation's base body COM."""
+    face = _face()
+    query = MjFamilyQuery(face)
+    body_id = int(face.mj_model.body("base").id)
+    com = query.state.com_pose(ComRef(_ARM))
+    np.testing.assert_array_equal(com.pos_w.numpy(), _com_reference(face, body_id, False)[:, :3])
+
+
+def test_com_state_matches_direct_com_position_and_jacobian_element_exact():
+    """``com_state`` equals ``xipos``/``subtree_com`` plus the COM Jacobian."""
+    face = _face()
+    query = MjFamilyQuery(face)
+    body_id = int(face.mj_model.body("base").id)
+
+    body = query.state.com_state(ComRef(_ARM, body="base"))
+    expected_body = _com_reference(face, body_id, False)
+    assert torch.equal(body.pos_w, torch.from_numpy(expected_body[:, :3]))
+    assert torch.equal(body.lin_vel_w, torch.from_numpy(expected_body[:, 3:6]))
+
+    subtree = query.state.com_state(ComRef(_ARM, body="base", subtree=True))
+    expected_subtree = _com_reference(face, body_id, True)
+    assert torch.equal(subtree.pos_w, torch.from_numpy(expected_subtree[:, :3]))
+    assert torch.equal(subtree.lin_vel_w, torch.from_numpy(expected_subtree[:, 3:6]))
+
+
+def test_com_state_env_selection_keeps_caller_row_order_element_exact():
+    """A multi-env ``com_state`` keeps duplicate/ordered rows element-exact."""
+    face = _face()
+    query = MjFamilyQuery(face)
+    body_id = int(face.mj_model.body("base").id)
+    selection = [1, 0, 1]
+
+    state = query.state.com_state(ComRef(_ARM, body="base"), env=selection)
+    expected = _com_reference(face, body_id, False)[selection]
+
+    assert tuple(state.env_ids.tolist()) == (1, 0, 1)
+    assert torch.equal(state.pos_w, torch.from_numpy(expected[:, :3]))
+    assert torch.equal(state.lin_vel_w, torch.from_numpy(expected[:, 3:6]))
+
+
+def test_object_com_state_matches_direct_xipos_and_jacobian_element_exact():
+    """``object_com_state`` equals the prop body ``xipos`` + COM Jacobian."""
+    face = _face(prop="crate")
+    query = MjFamilyQuery(face)
+    assert face.prop_backend is not None
+    body_id, _, _ = face.prop_backend.free_addresses("crate")
+    com = query.state.object_com_state(ObjectRef("crate"))
+    expected = _com_reference(face, body_id, False)
+
+    assert com.pos_w.dtype == torch.float64
+    assert torch.equal(com.pos_w, torch.from_numpy(expected[:, :3]))
+    assert torch.equal(com.lin_vel_w, torch.from_numpy(expected[:, 3:6]))
+
+
+def test_com_query_guards_are_preserved():
+    """The frame, reference and missing-base-body guards still fail fast."""
+    face = _face()
+    query = MjFamilyQuery(face)
+    query.backend = "test"
+    with pytest.raises(QueryCapabilityError, match="state.com_pose"):
+        query.state.com_pose(ComRef(_ARM, body="base"), frame="local")
+    with pytest.raises(QueryCapabilityError, match="state.com_state"):
+        query.state.com_state(ComRef(_ARM, body="base"), frame="local")
+    with pytest.raises(QueryReferenceError, match="articulation"):
+        query.state.com_pose(ComRef("ghost"))
+    with pytest.raises(QueryReferenceError, match="body"):
+        query.state.com_state(ComRef(_ARM, body="ghost"))
+
+    face.articulations[_ARM].base_body = ""
+    face.articulations[_ARM].base_body_id = None
+    with pytest.raises(QueryReferenceError, match="base body"):
+        query.state.com_pose(ComRef(_ARM))
+
+
+def test_object_com_query_guards_are_preserved():
+    """An object COM without props is still a reference error."""
+    face = _face()
+    query = MjFamilyQuery(face)
+    with pytest.raises(QueryReferenceError, match="no props are declared"):
+        query.state.object_com_state(ObjectRef("crate"))
