@@ -23,12 +23,8 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 import numpy as np
 import torch
 
-# mjwarp reuses the MuJoCo contact backend, so the pure contact-frame
-# convention helper keeps one home there rather than being copied here.
-from unigym.backends.mujoco.contacts import contact_frame_to_world
 from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
-from unigym.contacts.base import ContactGroupSpec
-from unigym.contacts.inventory import resolve_refs
+from unigym.contacts.points import ContactPoints, resolve_scene_names
 from unigym.core import quat as quat_math
 from unigym.env.backends.base import normalize_state_env_ids
 from unigym.model import Actuator, Body, Geom, GeomContact, Joint, ModelIR, ModelSet, Site
@@ -360,39 +356,8 @@ class _QueryPart:
         return int(row.site_id)
 
     def _scene_names(self) -> tuple[dict[int, str], dict[int, str]]:
-        """Return ``(body id -> name, geom id -> name)`` for the whole scene.
-
-        The merged IR is the neutral whole-scene name source.  A run without a
-        lossless merge falls back to the union of its articulation IRs; bodies
-        and geoms outside every articulation (world, props, supports) keep
-        their compiled names, which is the neutral vocabulary for scene-owned
-        geometry.
-        """
-        model_set = self._model_set()
-        if model_set.merged is not None:
-            irs = (model_set.merged,)
-        else:
-            irs = tuple(model_set.articulations.values())
-        body_names: dict[int, str] = {}
-        geom_names: dict[int, str] = {}
-        for ir in irs:
-            for body in ir.bodies:
-                if body.body_id is not None:
-                    body_names.setdefault(int(body.body_id), body.name)
-            for geom in ir.geoms:
-                if geom.geom_id is not None:
-                    geom_names.setdefault(int(geom.geom_id), geom.name)
-        model = self._env.mj_model
-        for body_id in range(model.nbody):
-            if body_id not in body_names:
-                name = str(model.body(body_id).name)
-                body_names[body_id] = name or f"<unnamed:body:{body_id}>"
-        for geom_id in range(model.ngeom):
-            if geom_id not in geom_names:
-                name = str(model.geom(geom_id).name)
-                if name:
-                    geom_names[geom_id] = name
-        return body_names, geom_names
+        """Return ``(body id -> name, geom id -> name)`` for the whole scene."""
+        return resolve_scene_names(self._model_set(), self._env.mj_model)
 
     def _columns(self, articulation: str, *, op: str = "jacobian") -> tuple[np.ndarray, DofLayout]:
         art = self._articulation(articulation)
@@ -1480,61 +1445,27 @@ class _GeometryQuery(_QueryPart):
 
 
 class _ContactQuery(_QueryPart):
-    """Contact manifolds over the current CPU contact list.
+    """Contact manifolds over the primitive's ragged contact points.
 
     ``manifold`` filters to one declared group's sensor/filter body ids;
     ``scan`` returns every active contact with the reserved ``"*"`` group and
     needs no contact manager.  A contact matches a general group when one side
     is a sensor body and the other is not; a pairwise group additionally
     requires the other side to be a declared filter body.  Points preserve the
-    backend contact order, env-major, and share one point-construction path.
+    backend contact order, env-major.
     """
 
     def manifold(self, group: str, *, env: EnvSelection = None) -> ContactManifold:
         """Return the active contact points of one declared group."""
         self._open()
         self._query.capabilities.require("contacts.manifold")
-        spec, sensor_ids, filter_ids = self._group(group)
         ids, datas = self._frames(env)
-        body_names, geom_names = self._scene_names()
-        model = self._env.mj_model
-        sensor_set = set(sensor_ids)
-        filter_set = set(filter_ids)
-        points: list[ContactPoint] = []
-        for env_index, data in enumerate(datas):
-            env_id = int(ids[env_index])
-            ncon = int(data.ncon)
-            geoms = np.asarray(data.contact.geom)[:ncon]
-            for contact_id in range(ncon):
-                geom1 = int(geoms[contact_id, 0])
-                geom2 = int(geoms[contact_id, 1])
-                body1 = int(model.geom_bodyid[geom1])
-                body2 = int(model.geom_bodyid[geom2])
-                if body1 in sensor_set:
-                    other = body2
-                elif body2 in sensor_set:
-                    other = body1
-                else:
-                    continue
-                if spec.mode == "pairwise":
-                    if other not in filter_set:
-                        continue
-                elif other in sensor_set:
-                    continue
-                points.append(
-                    self._point(
-                        group,
-                        env_id,
-                        contact_id,
-                        data,
-                        body1,
-                        body2,
-                        geom1,
-                        geom2,
-                        body_names,
-                        geom_names,
-                    )
-                )
+        ragged = MjFamilyQuantity(self._env, datas=datas).read_contacts(
+            group,
+            [int(env_id) for env_id in ids.tolist()],
+            backend=self._query.backend,
+        )
+        points = [point for chunk in ragged for point in self._project(group, chunk)]
         return ContactManifold(ids, group, tuple(points))
 
     def scan(self, *, env: EnvSelection = None) -> ContactManifold:
@@ -1542,74 +1473,34 @@ class _ContactQuery(_QueryPart):
         self._open()
         self._query.capabilities.require("contacts.scan")
         ids, datas = self._frames(env)
-        body_names, geom_names = self._scene_names()
-        model = self._env.mj_model
-        points: list[ContactPoint] = []
-        for env_index, data in enumerate(datas):
-            env_id = int(ids[env_index])
-            ncon = int(data.ncon)
-            geoms = np.asarray(data.contact.geom)[:ncon]
-            for contact_id in range(ncon):
-                geom1 = int(geoms[contact_id, 0])
-                geom2 = int(geoms[contact_id, 1])
-                body1 = int(model.geom_bodyid[geom1])
-                body2 = int(model.geom_bodyid[geom2])
-                points.append(
-                    self._point(
-                        CONTACT_SCAN_GROUP,
-                        env_id,
-                        contact_id,
-                        data,
-                        body1,
-                        body2,
-                        geom1,
-                        geom2,
-                        body_names,
-                        geom_names,
-                    )
-                )
+        ragged = MjFamilyQuantity(self._env, datas=datas).read_contacts(
+            CONTACT_SCAN_GROUP,
+            [int(env_id) for env_id in ids.tolist()],
+            backend=self._query.backend,
+        )
+        points = [point for chunk in ragged for point in self._project(CONTACT_SCAN_GROUP, chunk)]
         return ContactManifold(ids, CONTACT_SCAN_GROUP, tuple(points))
 
-    def _point(
-        self,
-        group: str,
-        env_id: int,
-        contact_id: int,
-        data: mujoco.MjData,
-        body1: int,
-        body2: int,
-        geom1: int,
-        geom2: int,
-        body_names: dict[int, str],
-        geom_names: dict[int, str],
-    ) -> ContactPoint:
-        """Build one neutral contact point from the CPU contact list.
-
-        Force convention (``mj_contactForce``): the normal and friction force
-        act on the geom2 body; ``frame_w`` rows are the world contact axes and
-        the friction is rotated from the contact frame.
-        """
-        model = self._env.mj_model
-        frc6 = np.zeros(6, dtype=np.float64)
-        mujoco.mj_contactForce(model, data, contact_id, frc6)
-        frame = np.asarray(data.contact.frame[contact_id], dtype=np.float64).reshape(3, 3)
-        tangential = np.zeros(3, dtype=np.float64)
-        tangential[1:3] = frc6[1:3]
-        return ContactPoint(
-            env_id=env_id,
-            group=group,
-            body1=body_names[body1],
-            body2=body_names[body2],
-            geom1=geom_names.get(geom1),
-            geom2=geom_names.get(geom2),
-            pos_w=_tensor(np.asarray(data.contact.pos[contact_id], dtype=np.float64)),
-            normal_w=_tensor(frame[0]),
-            frame_w=_tensor(frame),
-            separation_m=float(data.contact.dist[contact_id]),
-            normal_force_n=float(frc6[0]),
-            friction_force_w=_tensor(contact_frame_to_world(frame, tangential)),
-            contact_id=contact_id,
-        )
+    def _project(self, group: str, chunk: ContactPoints) -> list[ContactPoint]:
+        """Wrap one env's ragged arrays into the neutral contact-point type."""
+        return [
+            ContactPoint(
+                env_id=chunk.env_id,
+                group=group,
+                body1=chunk.body1[index],
+                body2=chunk.body2[index],
+                geom1=chunk.geom1[index],
+                geom2=chunk.geom2[index],
+                pos_w=_tensor(chunk.pos[index]),
+                normal_w=_tensor(chunk.normal[index]),
+                frame_w=_tensor(chunk.frame[index]),
+                separation_m=float(chunk.separation[index]),
+                normal_force_n=float(chunk.normal_force[index]),
+                friction_force_w=_tensor(chunk.friction[index]),
+                contact_id=int(chunk.contact_id[index]),
+            )
+            for index in range(chunk.contact_id.size)
+        ]
 
     def jacobian(self, point: ContactPoint, articulation: str) -> ContactJacobian:
         """Return the contact-frame constraint rows in the articulation layout.
@@ -1782,54 +1673,6 @@ class _ContactQuery(_QueryPart):
                 f"the current contact is {current!r}, but the point describes "
                 f"{expected!r}; refetch the contact manifold",
             )
-
-    def _group(self, group: str) -> tuple[ContactGroupSpec, tuple[int, ...], tuple[int, ...]]:
-        if not isinstance(group, str) or not group:
-            raise QueryShapeError("group", "a non-empty group name", repr(group))
-        manager = self._env.contact_manager
-        if manager is None:
-            raise QueryCapabilityError(
-                self._query.backend,
-                "contacts.manifold",
-                "unsupported",
-                "the run declares no contacts: groups",
-            )
-        available = [spec.name for spec in manager.specs]
-        spec = next((entry for entry in manager.specs if entry.name == group), None)
-        if spec is None:
-            raise QueryReferenceError("contacts.manifold", group, available)
-        inventory = getattr(manager.backend, "inventory", None)
-        if inventory is None:
-            raise QueryCapabilityError(
-                self._query.backend,
-                "contacts.manifold",
-                "unsupported",
-                f"contact group {group!r} is not bound to the env",
-            )
-        sensors = resolve_refs(inventory, spec.sensor_refs, axis="sensor_refs", group=group)
-        filters = resolve_refs(inventory, spec.filter_refs, axis="filter_refs", group=group)
-        if not sensors:
-            raise QueryCapabilityError(
-                self._query.backend,
-                "contacts.manifold",
-                "unsupported",
-                f"contact group {group!r} resolved no sensor bodies",
-            )
-        model = self._env.mj_model
-        body_ids = {
-            str(model.body(body_id).name): body_id
-            for body_id in range(model.nbody)
-            if model.body(body_id).name
-        }
-        sensor_ids = tuple(self._native_body_id(body_ids, row.native) for row in sensors)
-        filter_ids = tuple(self._native_body_id(body_ids, row.native) for row in filters)
-        return spec, sensor_ids, filter_ids
-
-    def _native_body_id(self, body_ids: dict[str, int], native: str) -> int:
-        try:
-            return body_ids[native]
-        except KeyError:
-            raise QueryReferenceError("contacts.manifold", native, body_ids) from None
 
 
 def _actuator_facts(row: Actuator) -> ActuatorFacts:

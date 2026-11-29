@@ -397,3 +397,98 @@ def test_scratch_scan_follows_writes_and_leaves_live_contacts_untouched(
 
     with pytest.raises(QueryStaleError, match="scratch"):
         scratch.contacts().scan()
+
+
+def _reference_contacts(env, *, sensor_body=None, filter_body=None):
+    """The direct ``MjData`` + ``mj_contactForce`` contact reference rows."""
+    data = env.mj_data
+    model = env.mj_model
+    rows = []
+    for contact_id in range(int(data.ncon)):
+        geom1 = int(data.contact.geom[contact_id, 0])
+        geom2 = int(data.contact.geom[contact_id, 1])
+        body1 = int(model.geom_bodyid[geom1])
+        body2 = int(model.geom_bodyid[geom2])
+        if sensor_body is not None:
+            if body1 == sensor_body:
+                other = body2
+            elif body2 == sensor_body:
+                other = body1
+            else:
+                continue
+            if filter_body is not None:
+                if other != filter_body:
+                    continue
+            elif other == sensor_body:
+                continue
+        force = np.zeros(6, dtype=np.float64)
+        mujoco.mj_contactForce(model, data, contact_id, force)
+        frame = np.asarray(data.contact.frame[contact_id], dtype=np.float64).reshape(3, 3)
+        tangential = np.array([0.0, force[1], force[2]], dtype=np.float64)
+        rows.append(
+            {
+                "contact_id": contact_id,
+                "body1": model.body(body1).name or f"<unnamed:body:{body1}>",
+                "body2": model.body(body2).name or f"<unnamed:body:{body2}>",
+                "geom1": model.geom(geom1).name or None,
+                "geom2": model.geom(geom2).name or None,
+                "pos": np.asarray(data.contact.pos[contact_id], dtype=np.float64),
+                "normal": frame[0],
+                "frame": frame,
+                "separation": float(data.contact.dist[contact_id]),
+                "normal_force": float(force[0]),
+                "friction": frame.T @ tangential,
+            }
+        )
+    return rows
+
+
+def _assert_points_equal(manifold, expected) -> None:
+    """Assert every projected field equals the direct MjData reference."""
+    assert len(manifold.points) == len(expected)
+    for point, reference in zip(manifold.points, expected):
+        assert point.group == manifold.group
+        assert point.env_id == 0
+        assert point.contact_id == reference["contact_id"]
+        assert point.body1 == reference["body1"]
+        assert point.body2 == reference["body2"]
+        assert point.geom1 == reference["geom1"]
+        assert point.geom2 == reference["geom2"]
+        np.testing.assert_array_equal(point.pos_w.numpy(), reference["pos"])
+        np.testing.assert_array_equal(point.normal_w.numpy(), reference["normal"])
+        np.testing.assert_array_equal(point.frame_w.numpy(), reference["frame"])
+        assert point.separation_m == pytest.approx(reference["separation"])
+        assert point.normal_force_n == pytest.approx(reference["normal_force"])
+        np.testing.assert_array_equal(point.friction_force_w.numpy(), reference["friction"])
+
+
+def test_manifold_projection_is_field_exact_against_the_mjdata_reference(
+    tiny_env_factory, tmp_path
+) -> None:
+    """A manifold's fields equal the direct MjData + mj_contactForce reference."""
+    env = _env(tiny_env_factory, tmp_path, _manager())
+    _step(env)
+    model = env.mj_model
+    expected = _reference_contacts(
+        env,
+        sensor_body=int(model.body("Prop_crate").id),
+        filter_body=int(model.body("world").id),
+    )
+
+    manifold = MujocoQuery(env).contacts.manifold("crate_floor")
+
+    _assert_points_equal(manifold, expected)
+    assert manifold.points
+
+
+def test_scan_projection_is_field_exact_against_the_mjdata_reference(
+    tiny_env_factory, tmp_path
+) -> None:
+    """A scan's fields equal the direct MjData + mj_contactForce reference."""
+    env = tiny_env_factory(mjcf=_mjcf_with_decoy(tmp_path), contact_manager=_manager())
+    _step(env)
+
+    scanned = MujocoQuery(env).contacts.scan()
+
+    _assert_points_equal(scanned, _reference_contacts(env))
+    assert scanned.points

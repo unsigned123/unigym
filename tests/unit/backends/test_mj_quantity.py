@@ -9,12 +9,19 @@ import numpy as np
 import pytest
 
 from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
+from unigym.contacts.base import ContactGroupSpec
+from unigym.contacts.inventory import ContactBodyAddress, ContactInventory
+from unigym.contacts.manager import ContactManager
+from unigym.contacts.points import ContactPoints
+from unigym.contacts.refs import ContactBodyRef
 from unigym.core import quat
 from unigym.env.backends.quantity import (
     QuantityBackend,
     UnknownQuantityError,
     UnsupportedQuantityError,
 )
+from unigym.query.base import CONTACT_SCAN_GROUP
+from unigym.query.errors import QueryCapabilityError, QueryReferenceError
 
 _XML = """
 <mujoco>
@@ -818,3 +825,262 @@ def test_body_less_com_falls_back_to_the_canonical_base_body():
     body_id = int(env.mj_model.body("base").id)
     out = MjFamilyQuantity(env).read("articulation/arm/com")
     np.testing.assert_array_equal(out[0], _com_reference(env.mj_model, data, body_id, False))
+
+
+_CONTACT_XML = """
+<mujoco>
+  <worldbody>
+    <geom name="floor" type="plane" size="1 1 .1"/>
+    <body name="ball" pos="0 0 0.051">
+      <freejoint name="ball_free"/>
+      <geom name="ball_geom" type="sphere" size=".05"/>
+    </body>
+    <body name="decoy" pos=".3 0 0.051">
+      <freejoint name="decoy_free"/>
+      <geom name="decoy_geom" type="sphere" size=".05"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+class _ContactInventoryBackend:
+    """The minimal contact backend inventory face the group resolver reads."""
+
+    backend_key = "mujoco"
+
+    def __init__(self, inventory: ContactInventory | None) -> None:
+        self.inventory = inventory
+
+
+def _contact_inventory() -> ContactInventory:
+    rows = (
+        ContactBodyAddress(
+            owner="object",
+            scope="ball",
+            body="ball",
+            native="ball",
+            prim_path=None,
+            collision=True,
+            contact_capable=True,
+            key="object/ball/ball",
+            root=True,
+        ),
+        ContactBodyAddress(
+            owner="object",
+            scope="decoy",
+            body="decoy",
+            native="decoy",
+            prim_path=None,
+            collision=True,
+            contact_capable=True,
+            key="object/decoy/decoy",
+            root=True,
+        ),
+        ContactBodyAddress(
+            owner="environment",
+            scope=None,
+            body="world",
+            native="world",
+            prim_path=None,
+            collision=True,
+            contact_capable=True,
+            key="environment/world",
+            root=True,
+        ),
+    )
+    return ContactInventory("mujoco", rows=rows)
+
+
+def _contact_specs() -> list[ContactGroupSpec]:
+    ball = ContactBodyRef(owner="object", name="ball")
+    return [
+        ContactGroupSpec(name="ball_any", sensor_refs=(ball,), frame="world"),
+        ContactGroupSpec(
+            name="ball_floor",
+            sensor_refs=(ball,),
+            filter_refs=(ContactBodyRef(owner="environment", body="world"),),
+            frame="world",
+        ),
+        ContactGroupSpec(
+            name="ball_decoy",
+            sensor_refs=(ball,),
+            filter_refs=(ContactBodyRef(owner="object", name="decoy"),),
+            frame="world",
+        ),
+    ]
+
+
+def _contact_env(
+    num_envs: int = 1,
+    lifted: tuple[tuple[str, int], ...] = (),
+):
+    """Build a live env face with two spheres resting on a floor plane."""
+    model = mujoco.MjModel.from_xml_string(_CONTACT_XML)
+    datas = [mujoco.MjData(model) for _ in range(num_envs)]
+    for data in datas:
+        for _ in range(60):
+            mujoco.mj_step(model, data)
+    for joint_name, env_index in lifted:
+        address = int(model.jnt_qposadr[model.joint(joint_name).id])
+        datas[env_index].qpos[address + 2] += 0.5
+        mujoco.mj_forward(model, datas[env_index])
+    manager = ContactManager(_contact_specs(), _ContactInventoryBackend(_contact_inventory()))
+    env = SimpleNamespace(
+        mj_model=model,
+        mj_datas=datas,
+        num_envs=num_envs,
+        articulations={},
+        prop_backend=None,
+        contact_manager=manager,
+        model_set=SimpleNamespace(merged=None, articulations={}),
+    )
+    return env
+
+
+def _scan_chunk(env, env_ids=None):
+    chunks = MjFamilyQuantity(env).read_contacts(CONTACT_SCAN_GROUP, env_ids)
+    return chunks[0]
+
+
+def test_read_contacts_general_group_keeps_only_sensor_body_contacts():
+    """A general group keeps contacts with a sensor body on either side."""
+    env = _contact_env()
+
+    chunks = MjFamilyQuantity(env).read_contacts("ball_any", backend="mujoco")
+
+    assert len(chunks) == 1
+    chunk = chunks[0]
+    assert isinstance(chunk, ContactPoints)
+    assert chunk.env_id == 0
+    assert chunk.contact_id.size == 1
+    assert {chunk.body1[0], chunk.body2[0]} == {"ball", "world"}
+    assert {chunk.geom1[0], chunk.geom2[0]} == {"ball_geom", "floor"}
+
+
+def test_read_contacts_pairwise_group_requires_the_filter_body():
+    """A pairwise group keeps the sensor/filter pair and refuses other bodies."""
+    env = _contact_env()
+    primitive = MjFamilyQuantity(env)
+
+    floor = primitive.read_contacts("ball_floor", backend="mujoco")[0]
+    assert floor.contact_id.size == 1
+    assert {floor.body1[0], floor.body2[0]} == {"ball", "world"}
+
+    decoy = primitive.read_contacts("ball_decoy", backend="mujoco")[0]
+    assert decoy.contact_id.size == 0
+    assert decoy.pos.shape == (0, 3)
+    assert decoy.frame.shape == (0, 3, 3)
+    assert decoy.friction.shape == (0, 3)
+    assert decoy.separation.shape == (0,)
+    assert decoy.contact_id.shape == (0,)
+
+
+def test_read_contacts_scan_returns_every_active_contact():
+    """The scan group needs no manager and keeps contacts outside any group."""
+    env = _contact_env()
+
+    chunk = _scan_chunk(env)
+
+    assert chunk.contact_id.size == 2
+    bodies = set(chunk.body1) | set(chunk.body2)
+    assert {"ball", "decoy", "world"} <= bodies
+
+
+def test_read_contacts_multi_env_keeps_selection_order_and_variable_k():
+    """Each selected env keeps its own ragged contact count in caller order."""
+    env = _contact_env(num_envs=2, lifted=(("ball_free", 1),))
+
+    chunks = MjFamilyQuantity(env).read_contacts(CONTACT_SCAN_GROUP, [1, 0])
+
+    assert [chunk.env_id for chunk in chunks] == [1, 0]
+    assert chunks[0].contact_id.size == 1
+    assert chunks[1].contact_id.size == 2
+
+
+def test_read_contacts_force_convention_matches_mj_contact_force():
+    """Normal and friction force follow ``mj_contactForce`` in the contact frame."""
+    env = _contact_env()
+    chunk = MjFamilyQuantity(env).read_contacts("ball_floor", backend="mujoco")[0]
+    data = env.mj_datas[0]
+    contact_id = int(chunk.contact_id[0])
+    expected = np.zeros(6, dtype=np.float64)
+    mujoco.mj_contactForce(env.mj_model, data, contact_id, expected)
+    frame = np.asarray(data.contact.frame[contact_id], dtype=np.float64).reshape(3, 3)
+
+    np.testing.assert_array_equal(chunk.pos[0], data.contact.pos[contact_id])
+    np.testing.assert_array_equal(chunk.normal[0], frame[0])
+    np.testing.assert_array_equal(chunk.frame[0], frame)
+    assert chunk.separation[0] == pytest.approx(float(data.contact.dist[contact_id]))
+    assert chunk.normal_force[0] == pytest.approx(float(expected[0]))
+    assert chunk.normal_force[0] > 0.0
+    friction = frame.T @ np.array([0.0, expected[1], expected[2]], dtype=np.float64)
+    np.testing.assert_array_equal(chunk.friction[0], friction)
+
+
+def test_read_contacts_arrays_are_detached_float64_copies():
+    """The primitive returns f64 CPU copies that never alias the live state."""
+    env = _contact_env()
+    chunk = MjFamilyQuantity(env).read_contacts("ball_floor", backend="mujoco")[0]
+    data = env.mj_datas[0]
+    contact_id = int(chunk.contact_id[0])
+    original = float(data.contact.pos[contact_id][0])
+
+    chunk.pos[0, 0] = 123.0
+
+    assert chunk.pos.dtype == np.float64
+    assert chunk.frame.dtype == np.float64
+    assert chunk.contact_id.dtype == np.int64
+    assert float(data.contact.pos[contact_id][0]) == original
+
+
+def test_read_contacts_empty_selection_and_empty_group_are_empty():
+    """An empty env selection or a group with no active pair is an empty read."""
+    env = _contact_env()
+    primitive = MjFamilyQuantity(env)
+
+    assert primitive.read_contacts("ball_floor", [], backend="mujoco") == []
+    empty = primitive.read_contacts("ball_decoy", backend="mujoco")
+    assert len(empty) == 1
+    assert empty[0].contact_id.size == 0
+
+
+def test_read_contacts_bound_view_uses_explicit_env_labels():
+    """A bound data view pairs its single row with the caller's global env id."""
+    env = _contact_env(num_envs=2)
+    primitive = MjFamilyQuantity(env, datas=[env.mj_datas[1]])
+
+    chunks = primitive.read_contacts(CONTACT_SCAN_GROUP, [1])
+
+    assert [chunk.env_id for chunk in chunks] == [1]
+    assert chunks[0].contact_id.size == 2
+
+
+def test_read_contacts_unknown_group_names_the_declared_groups():
+    """An unknown group is a reference error, never an empty read."""
+    env = _contact_env()
+
+    with pytest.raises(QueryReferenceError, match=r"ghost.*ball_floor"):
+        MjFamilyQuantity(env).read_contacts("ghost", backend="mujoco")
+
+
+def test_read_contacts_unbound_group_and_missing_manager_fail_loud():
+    """An unbound inventory or a missing manager is a capability error."""
+    env = _contact_env()
+    env.contact_manager = ContactManager(_contact_specs(), _ContactInventoryBackend(None))
+    with pytest.raises(QueryCapabilityError, match="not bound"):
+        MjFamilyQuantity(env).read_contacts("ball_floor", backend="mujoco")
+
+    env.contact_manager = None
+    with pytest.raises(QueryCapabilityError, match="declares no contacts"):
+        MjFamilyQuantity(env).read_contacts("ball_floor", backend="mujoco")
+
+
+def test_read_contacts_scan_with_no_active_contacts_is_empty():
+    """A scene with no active contacts scans to an empty ragged chunk."""
+    env = _contact_env(lifted=(("ball_free", 0), ("decoy_free", 0)))
+
+    chunk = _scan_chunk(env)
+
+    assert chunk.contact_id.size == 0
+    assert chunk.pos.shape == (0, 3)

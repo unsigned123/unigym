@@ -19,16 +19,22 @@ or by compiled id for an unnamed actuator.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Protocol, overload
+from typing import TYPE_CHECKING, Protocol, overload
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from unigym.contacts.manager import ContactManager
+    from unigym.model import ModelSet
+
+from unigym.contacts.points import ContactPoints, resolve_group, resolve_scene_names
 from unigym.core import quat
 from unigym.env.backends.quantity import (
     QuantitySpec,
     UnknownQuantityError,
     UnsupportedQuantityError,
 )
+from unigym.query.base import CONTACT_SCAN_GROUP
 
 __all__ = ["MjFamilyQuantity"]
 
@@ -63,6 +69,30 @@ _ACTUATOR_LEAVES: dict[str, str] = {
     "length": "actuator_length",
     "velocity": "actuator_velocity",
 }
+
+
+class _MjContactList(Protocol):
+    """The MjData contact table fields this primitive reads."""
+
+    @property
+    def geom(self) -> np.ndarray:
+        """Per-contact geom id pair."""
+        ...
+
+    @property
+    def pos(self) -> np.ndarray:
+        """Per-contact world position."""
+        ...
+
+    @property
+    def frame(self) -> np.ndarray:
+        """Per-contact world contact frame, row-major."""
+        ...
+
+    @property
+    def dist(self) -> np.ndarray:
+        """Per-contact signed surface separation."""
+        ...
 
 
 class _MjData(Protocol):
@@ -133,6 +163,16 @@ class _MjData(Protocol):
         """Per-actuator transmission velocity."""
         ...
 
+    @property
+    def ncon(self) -> int:
+        """Active contact count."""
+        ...
+
+    @property
+    def contact(self) -> _MjContactList:
+        """The active contact table."""
+        ...
+
 
 class _MjActuatorRow(Protocol):
     """One compiled model actuator row."""
@@ -176,6 +216,20 @@ class _MjBodyRow(Protocol):
         ...
 
 
+class _MjGeomRow(Protocol):
+    """One compiled model geom row."""
+
+    @property
+    def id(self) -> int:
+        """Native geom id."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Native geom name (empty when unnamed)."""
+        ...
+
+
 class _MjModel(Protocol):
     """The compiled model fields this primitive reads."""
 
@@ -204,6 +258,16 @@ class _MjModel(Protocol):
         """Declared actuator count."""
         ...
 
+    @property
+    def ngeom(self) -> int:
+        """Declared geom count."""
+        ...
+
+    @property
+    def geom_bodyid(self) -> np.ndarray:
+        """Per-geom compiled body id."""
+        ...
+
     # Resolve a site row by id or native name.
     @overload
     def site(self, index: int, /) -> _MjSiteRow: ...
@@ -217,6 +281,13 @@ class _MjModel(Protocol):
 
     @overload
     def body(self, name: str, /) -> _MjBodyRow: ...
+
+    # Resolve a geom row by id or native name.
+    @overload
+    def geom(self, index: int, /) -> _MjGeomRow: ...
+
+    @overload
+    def geom(self, name: str, /) -> _MjGeomRow: ...
 
     # Resolve an actuator row by id or native name.
     @overload
@@ -305,6 +376,16 @@ class _MjQuantityEnv(Protocol):
         """Declared articulation runtimes by name."""
         ...
 
+    @property
+    def contact_manager(self) -> ContactManager | None:
+        """The optional run contact manager, or ``None`` without ``contacts:``."""
+        ...
+
+    @property
+    def model_set(self) -> ModelSet:
+        """The published per-articulation model views."""
+        ...
+
 
 class MjFamilyQuantity:
     """Canonical quantity reads over the MuJoCo-family env state."""
@@ -312,6 +393,7 @@ class MjFamilyQuantity:
     def __init__(self, env: _MjQuantityEnv, *, datas: Sequence[_MjData] | None = None) -> None:
         """Bind the primitive to one env; *datas* optionally selects a state view."""
         self._env = env
+        self._bound = datas is not None
         self._datas = env.mj_datas if datas is None else datas
 
     def quantities(self) -> Mapping[str, QuantitySpec]:
@@ -662,6 +744,171 @@ class MjFamilyQuantity:
         else:
             raise UnknownQuantityError(f"unknown actuator field {field!r}")
         return float(source[actuator_id])
+
+    def read_contacts(
+        self,
+        group: str,
+        env_ids: Sequence[int] | None = None,
+        *,
+        backend: str | None = None,
+    ) -> list[ContactPoints]:
+        """Read one contact group as a per-env ragged list of arrays.
+
+        ``env_ids`` labels the selected env rows in output order.  On the full
+        live table they index the envs directly; when this primitive is bound
+        to an explicit ``datas`` view (a selected subrange or a scratch copy),
+        they label those rows in order.  ``backend`` labels capability errors;
+        when omitted it is read from the bound contact backend.
+        """
+        selected = self._contact_env_ids(env_ids)
+        model = self._env.mj_model
+        if group == CONTACT_SCAN_GROUP:
+            spec = None
+            sensor_ids: tuple[int, ...] = ()
+            filter_ids: tuple[int, ...] = ()
+        else:
+            label = backend if backend is not None else self._contact_backend()
+            spec, sensor_ids, filter_ids = resolve_group(
+                self._env.contact_manager,
+                model,
+                group,
+                backend=label,
+            )
+        body_names, geom_names = resolve_scene_names(self._env.model_set, model)
+        rows: Sequence[tuple[int, _MjData]]
+        if self._bound:
+            rows = list(zip(selected, self._datas))
+        else:
+            rows = [(index, self._datas[index]) for index in selected]
+        scan = group == CONTACT_SCAN_GROUP
+        sensor_set = set(sensor_ids)
+        filter_set = set(filter_ids)
+        pairwise = spec is not None and spec.mode == "pairwise"
+        return [
+            self._contact_points(
+                env_id,
+                data,
+                model,
+                body_names,
+                geom_names,
+                sensor_set,
+                filter_set,
+                scan,
+                pairwise,
+            )
+            for env_id, data in rows
+        ]
+
+    def _contact_backend(self) -> str:
+        """Return the bound contact backend's label for capability errors."""
+        manager = self._env.contact_manager
+        if manager is None:
+            return "mujoco-family"
+        return str(getattr(manager.backend, "backend_key", "mujoco-family"))
+
+    def _contact_env_ids(self, env_ids: Sequence[int] | None) -> list[int]:
+        """Validate the contact env selection over the bound data view."""
+        if env_ids is None:
+            if self._bound:
+                raise UnknownQuantityError(
+                    "contact reads require explicit env ids for a bound data view"
+                )
+            return list(range(len(self._datas)))
+        ids = [int(value) for value in env_ids]
+        limit = int(self._env.num_envs) if self._bound else len(self._datas)
+        for value in ids:
+            if value < 0 or value >= limit:
+                raise UnknownQuantityError(f"env id {value} outside [0, {limit})")
+        if self._bound and len(ids) != len(self._datas):
+            raise UnknownQuantityError(
+                f"contact env selection has {len(ids)} ids but the bound data view "
+                f"has {len(self._datas)} rows"
+            )
+        return ids
+
+    @staticmethod
+    def _contact_points(
+        env_id: int,
+        data: _MjData,
+        model: _MjModel,
+        body_names: Mapping[int, str],
+        geom_names: Mapping[int, str],
+        sensor_ids: set[int],
+        filter_ids: set[int],
+        scan: bool,
+        pairwise: bool,
+    ) -> ContactPoints:
+        """Read one env's active contact rows as detached ragged arrays."""
+        import mujoco
+
+        from unigym.backends.mujoco.contacts import contact_frame_to_world
+
+        if not isinstance(model, mujoco.MjModel) or not isinstance(data, mujoco.MjData):
+            raise UnsupportedQuantityError(
+                "contact reads require compiled MuJoCo model and data objects"
+            )
+        ncon = int(data.ncon)
+        table = data.contact
+        geoms = np.asarray(table.geom)[:ncon]
+        positions = np.asarray(table.pos, dtype=np.float64)[:ncon]
+        frames = np.asarray(table.frame, dtype=np.float64)[:ncon].reshape(-1, 3, 3)
+        separations = np.asarray(table.dist, dtype=np.float64)[:ncon]
+        selected: list[int] = []
+        geom1: list[int] = []
+        geom2: list[int] = []
+        body1: list[int] = []
+        body2: list[int] = []
+        for contact_id in range(ncon):
+            first = int(geoms[contact_id, 0])
+            second = int(geoms[contact_id, 1])
+            first_body = int(model.geom_bodyid[first])
+            second_body = int(model.geom_bodyid[second])
+            if not scan:
+                if first_body in sensor_ids:
+                    other = second_body
+                elif second_body in sensor_ids:
+                    other = first_body
+                else:
+                    continue
+                if pairwise:
+                    if other not in filter_ids:
+                        continue
+                elif other in sensor_ids:
+                    continue
+            selected.append(contact_id)
+            geom1.append(first)
+            geom2.append(second)
+            body1.append(first_body)
+            body2.append(second_body)
+        ids = np.asarray(selected, dtype=np.int64)
+        force = np.zeros((ids.size, 6), dtype=np.float64)
+        for row, contact_id in enumerate(selected):
+            mujoco.mj_contactForce(model, data, contact_id, force[row])
+        frame = frames[ids]
+        tangential = np.zeros((ids.size, 3), dtype=np.float64)
+        tangential[:, 1:3] = force[:, 1:3]
+        friction = (
+            np.stack(
+                [contact_frame_to_world(frame[row], tangential[row]) for row in range(ids.size)],
+                axis=0,
+            )
+            if ids.size
+            else np.empty((0, 3), dtype=np.float64)
+        )
+        return ContactPoints(
+            env_id=env_id,
+            pos=positions[ids],
+            normal=frame[:, 0, :],
+            frame=frame,
+            separation=separations[ids],
+            normal_force=force[:, 0],
+            friction=friction,
+            contact_id=ids,
+            body1=tuple(body_names[value] for value in body1),
+            body2=tuple(body_names[value] for value in body2),
+            geom1=tuple(geom_names.get(value) for value in geom1),
+            geom2=tuple(geom_names.get(value) for value in geom2),
+        )
 
     def read_many(
         self, qids: Sequence[str], env_ids: Sequence[int] | None = None
