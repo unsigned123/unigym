@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Breaking: state writes are env-owned.
+
+- Removed `Run.set_root_state`, `Run.set_joint_state` and `Run.settle`.  Build
+  the run first and call `run.env.set_root_state` /
+  `run.env.set_joint_state` / `run.env.settle`.
+- The three methods are now declared on `EnvBackend`.  `Trait.STATE_WRITE`
+  remains the capability metadata, and `assert_backend_contract` still does
+  not require the optional state-write face.
+
 Breaking: the runner kind is required at `Run` construction.
 
 - `Run(cfg, runner="sync" | "external", ...)`,

@@ -9,22 +9,21 @@ path and it does not advance policy time.
 ## 0. Surface
 
 ```python
-run.set_root_state(
+run.env.set_root_state(
     env_ids=None, *, name, pos_w, quat_wxyz, lin_vel_w, ang_vel_w
 ) -> torch.Tensor
-run.set_joint_state(
+run.env.set_joint_state(
     env_ids=None, *, articulation, joint_names, position, velocity=None
 ) -> torch.Tensor
-run.settle(env_ids=None) -> torch.Tensor
+run.env.settle(env_ids=None) -> torch.Tensor
 ```
 
-The state-write face is an **optional registry trait**:
-`unigym.capabilities.traits.Trait.STATE_WRITE`, projected from
-`BackendCapabilities.state_write`.  The required `EnvBackend` validator does not
-include these methods, so a backend (or fake) that only collects remains valid.
-The three methods are ordinary backend methods, not a second Protocol.
-`Run` raises `NotImplementedError` naming the backend and the trait when the
-live backend does not declare `STATE_WRITE`.
+The three methods are declared on `EnvBackend`; every registered backend
+implements them.  `Trait.STATE_WRITE`, projected from
+`BackendCapabilities.state_write`, remains the capability metadata.  The
+required `EnvBackend` validator (`assert_backend_contract`) intentionally does
+not require these methods, so a backend (or fake) that only collects remains
+valid.
 
 `env_ids` is a sequence or tensor of environment ids.  `None` means every env.
 The input order is preserved (a repeated id is a repeated write).  Every

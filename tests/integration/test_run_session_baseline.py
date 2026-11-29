@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import torch
 
 from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
@@ -262,3 +263,21 @@ def test_env_query_is_stale_after_close(run: Run) -> None:
 
     with pytest.raises(QueryStaleError, match="stale"):
         env.query
+
+
+def test_env_owns_state_writes(run: Run) -> None:
+    """State writes are env-owned; the Run has no state-write facade."""
+    env = run.build(inspect=True).env
+    zero3 = torch.zeros(1, 3)
+    ids = env.set_root_state(
+        None,
+        name="tiny",
+        pos_w=torch.tensor([[0.0, 0.0, 0.8]]),
+        quat_wxyz=torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+        lin_vel_w=zero3,
+        ang_vel_w=zero3,
+    )
+    assert ids.tolist() == [0]
+    assert env.settle(None).tolist() == [0]
+    for name in ("set_root_state", "set_joint_state", "settle"):
+        assert not hasattr(run, name), name
