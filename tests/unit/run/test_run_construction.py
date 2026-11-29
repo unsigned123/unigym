@@ -43,8 +43,8 @@ def test_constructor_accepts_the_keyword_without_changing_the_config() -> None:
 
     run = Run(cfg, pack_runtime=discover([]), runner="sync")
 
-    assert run.cfg["run_name"] == "r"
-    assert run.cfg["world_base"] == {"mjcf": "model.xml"}
+    assert run.spec.cfg["run_name"] == "r"
+    assert run.spec.cfg["world_base"] == {"mjcf": "model.xml"}
 
 
 def test_constructor_requires_an_explicit_runner_kind() -> None:
@@ -90,8 +90,8 @@ def test_from_config_and_load_accept_the_keyword(tmp_path: Path) -> None:
     from_config = Run.from_config(path, pack_runtime=runtime, runner="sync")
     loaded = load(path, pack_runtime=runtime, runner="sync")
 
-    assert from_config.cfg["run_name"] == "r"
-    assert loaded.cfg["run_name"] == "r"
+    assert from_config.spec.cfg["run_name"] == "r"
+    assert loaded.spec.cfg["run_name"] == "r"
 
 
 def test_constructor_rejects_the_removed_episode_length_keyword() -> None:

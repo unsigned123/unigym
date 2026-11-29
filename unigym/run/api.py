@@ -245,8 +245,8 @@ class Run:
                 "Run(...) accepts either sink= (one custom sink shorthand) or "
                 "sinks= (an explicit list), not both"
             )
-        self._sink_spec = _coerce_sink_spec(sink)
-        self._sink_specs = _coerce_sink_specs(sinks)
+        sink_spec = _coerce_sink_spec(sink)
+        sink_specs = _coerce_sink_specs(sinks)
         if cfg is None and world is None and world_base is None:
             from unigym.errors import ConfigError
 
@@ -266,12 +266,9 @@ class Run:
                 "pass a RobotProfile, a registered robot name, or a robot "
                 "declaration {name, params?}; there is no implicit default robot"
             )
-        self._world = world
-        self._backend_options = (
+        resolved_backend_options = (
             copy.deepcopy(backend_options) if backend_options is not None else None
         )
-        self._inspect = bool(inspect)
-        self._logs = ""
         raw: dict[str, JsonValue]
         if cfg is None:
             raw = assemble_minimal(
@@ -290,8 +287,8 @@ class Run:
             )
             if world_base is not None:
                 raw["world_base"] = _world_base_section(world_base)
-            if self._backend_options is not None:
-                _section(raw, "env")["backend_options"] = copy.deepcopy(self._backend_options)
+            if resolved_backend_options is not None:
+                _section(raw, "env")["backend_options"] = copy.deepcopy(resolved_backend_options)
         else:
             raw = assemble_from_cfg(
                 cfg,
@@ -308,38 +305,23 @@ class Run:
             )
         for key, value in overrides.items():
             raw[key] = copy.deepcopy(value)
-        self._raw_cfg = raw
-        self._config_path = _config_path or "<memory>"
-        self._num_envs = num_envs
-        self._seed = seed
-        self._backend = backend
-        self._device = device
-        self._steps = steps
-        self._output_dir = output_dir
-        self._label = label
-        self._set = tuple(set or ())
-        self._adapter_params = adapter_params
-        self._no_artifacts = bool(no_artifacts)
-        self._camera_set = CameraSet(raw.get("cameras") or [])
-        self._spec: RunSpec | None = None
-        self._pack_runtime: PackLoader | None = pack_runtime
+        env_section = _existing_section(raw, "env")
+        self._display_name_value = str(raw.get("run_name") or "<unnamed>")
+        self._display_backend: JsonValue = backend or env_section.get("backend") or "<unset>"
+        self._display_num_envs: JsonValue = (
+            num_envs if num_envs is not None else env_section.get("num_envs", "?")
+        )
+        self._inspect = bool(inspect)
+        self._logs = ""
         profile = _robot_profile(robot)
         injected: dict[str, RobotProfile] = {}
         if profile is not None:
             injected[profile.name] = profile
         if robot_profiles is not None:
             injected.update(robot_profiles)
-        self._robot_profiles: Mapping[str, RobotProfile] | None = injected or None
-        self._discover_runtime = bool(discover_runtime)
-        self._env: EnvBackend | None = None
-        self._runner: Runner | None = None
-        self._bridge: Bridge | None = None
-        self._artifact_paths: tuple[Path | None, str | None] | None = None
-        self._runner_kind: RunnerKind = runner_kind
-        self._closed = False
         self._inputs: _RunInputs | None = _RunInputs(
             raw_cfg=raw,
-            config_path=self._config_path,
+            config_path=_config_path or "<memory>",
             runner_kind=runner_kind,
             num_envs=num_envs,
             seed=seed,
@@ -348,16 +330,22 @@ class Run:
             steps=steps,
             output_dir=output_dir,
             label=label,
-            set=self._set,
+            set=tuple(set or ()),
             adapter_params=adapter_params,
-            no_artifacts=self._no_artifacts,
+            no_artifacts=bool(no_artifacts),
             pack_runtime=pack_runtime,
-            robot_profiles=self._robot_profiles,
-            discover_runtime=self._discover_runtime,
-            sink_spec=self._sink_spec,
-            sink_specs=self._sink_specs,
+            robot_profiles=injected or None,
+            discover_runtime=bool(discover_runtime),
+            sink_spec=sink_spec,
+            sink_specs=sink_specs,
             world=world,
         )
+        self._spec: RunSpec | None = None
+        self._env: EnvBackend | None = None
+        self._runner: Runner | None = None
+        self._bridge: Bridge | None = None
+        self._artifact_paths: tuple[Path | None, str | None] | None = None
+        self._closed = False
 
     @classmethod
     def minimal(
@@ -499,35 +487,17 @@ class Run:
         """Create a Run around an already frozen spec (no config re-parse)."""
         run = cls.__new__(cls)
         run._spec = spec
-        run._raw_cfg = spec.cfg
-        run._config_path = spec.config_path
-        run._num_envs = spec.num_envs
-        run._seed = spec.seed
-        run._backend = spec.backend
-        run._backend_options = spec.backend_options
-        run._device = spec.device
-        run._steps = spec.total_steps
-        run._output_dir = spec.output.out_dir
-        run._label = spec.label
-        run._set = ()
-        run._adapter_params = spec.adapter_params
-        run._no_artifacts = not spec.output.artifacts
-        run._camera_set = CameraSet(spec.cameras or [])
-        run._pack_runtime = spec.pack_runtime
-        run._robot_profiles = spec.robot_profiles
-        run._discover_runtime = False
-        run._sink_spec = None
-        run._sink_specs = None
-        run._world = None
+        run._inputs = None
+        run._display_name_value = spec.run_name
+        run._display_backend = spec.backend
+        run._display_num_envs = spec.num_envs
         run._inspect = False
         run._logs = ""
         run._env = None
         run._runner = None
         run._bridge = None
         run._artifact_paths = None
-        run._runner_kind = spec.runner_kind
         run._closed = False
-        run._inputs = None
         return run
 
     def _prepare_inspect(self) -> None:
@@ -538,8 +508,6 @@ class Run:
             if inputs is None:
                 raise RuntimeError("Run construction inputs are no longer available")
             self._inputs = replace(inputs, no_artifacts=True, output_dir=temp)
-            self._no_artifacts = True
-            self._output_dir = temp
         else:
             self._spec = replace(
                 self._spec,
@@ -573,7 +541,6 @@ class Run:
             self._logs += buffer.getvalue()
         else:
             self._build_now()
-        self._camera_set.lock()
         return self
 
     def _build_now(self) -> None:
@@ -627,27 +594,21 @@ class Run:
     # ------------------------------------------------------------------ #
     def _display_name(self) -> str:
         """The declared run name without forcing a spec build."""
-        return str(self._raw_cfg.get("run_name") or "<unnamed>")
+        return self._display_name_value
 
     def __repr__(self) -> str:
         """``<Run name=... backend=... num_envs=... built=...>``."""
-        env = _existing_section(self._raw_cfg, "env")
-        backend = self._backend or env.get("backend") or "<unset>"
-        num_envs = self._num_envs if self._num_envs is not None else env.get("num_envs", "?")
         return (
-            f"<Run name={self._display_name()!r} backend={backend!r} "
-            f"num_envs={num_envs} built={self.built}>"
+            f"<Run name={self._display_name()!r} backend={self._display_backend!r} "
+            f"num_envs={self._display_num_envs} built={self.built}>"
         )
 
     def _repr_html_(self) -> str:
         """A small HTML table for notebooks (same facts as ``__repr__``)."""
-        env = _existing_section(self._raw_cfg, "env")
         rows: dict[str, JsonValue] = {
             "name": self._display_name(),
-            "backend": self._backend or env.get("backend") or "<unset>",
-            "num_envs": (
-                self._num_envs if self._num_envs is not None else env.get("num_envs", "?")
-            ),
+            "backend": self._display_backend,
+            "num_envs": self._display_num_envs,
             "built": self.built,
         }
         body = "".join(f"<tr><th>{key}</th><td>{value}</td></tr>" for key, value in rows.items())
@@ -690,16 +651,6 @@ class Run:
             self._spec = freeze_spec(inputs)
             self._inputs = None
         return self._spec
-
-    @property
-    def cfg(self) -> dict[str, JsonValue]:
-        """The normalized effective config mapping.
-
-        This is the config the engine consumes: it carries the internal
-        ``env.params.scene_provider*`` routing keys a preset resolution
-        writes.
-        """
-        return self.spec.cfg
 
     @property
     def env(self) -> EnvBackend:

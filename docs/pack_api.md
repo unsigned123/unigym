@@ -1076,7 +1076,7 @@ A mapping value requires exactly one of `id` / `provider`; `params`, `world`,
 top-level `world_base`, `objects` and `env.params.initializer` / `base` merge
 last and win. The consumed `scene_preset:` key is removed after resolution;
 there is no `RunSpec.scene` field and no `scene:` alias. The resolved routing
-lives on the effective config (`RunSpec.cfg` / `Run.cfg`) as the internal
+lives on the effective config (`RunSpec.cfg`) as the internal
 `env.params.scene_provider*` keys, which are never authoring keys. The
 authoring document is the run yaml that was loaded: a catalog declaration
 needs its pack runtime on reload, exactly like the original document.

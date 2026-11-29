@@ -34,6 +34,19 @@ def test_spec_freeze_drops_the_construction_inputs() -> None:
     assert run._inputs is not None
     _ = run.spec
     assert run._inputs is None
+    for name in (
+        "_raw_cfg",
+        "_num_envs",
+        "_seed",
+        "_backend",
+        "_steps",
+        "_output_dir",
+        "_camera_set",
+        "_pack_runtime",
+        "_world",
+        "_runner_kind",
+    ):
+        assert not hasattr(run, name), name
 
 
 def test_from_spec_starts_with_no_construction_inputs() -> None:

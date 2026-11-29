@@ -18,6 +18,13 @@ Breaking: native handles and model edits are env-owned.
   own backend name and closed state; the `Trait.NATIVE_HANDLE` /
   `Trait.MODEL_EDIT` metadata is unchanged.
 
+Breaking: `Run.cfg` is removed.
+
+- The normalized effective config is owned by the frozen spec: read
+  `run.spec.cfg`.  There is no alias or deprecation window.  A `Run` freezes
+  its construction inputs once and drops them after `run.spec`, so it no
+  longer retains the raw config or the builder knobs.
+
 Breaking: the runner kind is required at `Run` construction.
 
 - `Run(cfg, runner="sync" | "external", ...)`,

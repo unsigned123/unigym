@@ -390,7 +390,7 @@ def test_run_spawn_full_quaternion_reaches_the_articulation_entry(tmp_path: Path
         runner="sync",
     )
     try:
-        assert run.cfg["articulations"][0]["spawn"] == {
+        assert run.spec.cfg["articulations"][0]["spawn"] == {
             "pos": [0.1, 0.2, 0.9],
             "quat_wxyz": [1.0, 0.0, 0.0, 1.0],
         }

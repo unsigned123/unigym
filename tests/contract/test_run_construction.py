@@ -61,7 +61,7 @@ def test_minimal_construction_accepts_explicit_robot():
         runner="sync",
     )
 
-    assert run.cfg["articulations"][0]["name"] == "fixture_arm"
+    assert run.spec.cfg["articulations"][0]["name"] == "fixture_arm"
 
 
 def test_cfg_with_articulations_needs_no_robot_injection():
@@ -87,8 +87,8 @@ def test_cfg_with_articulations_needs_no_robot_injection():
 
     run = Run(cfg, runner="sync")
 
-    assert [art["name"] for art in run.cfg["articulations"]] == ["arm"]
-    assert run.cfg["action_spec"][0]["articulation"] == "arm"
+    assert [art["name"] for art in run.spec.cfg["articulations"]] == ["arm"]
+    assert run.spec.cfg["action_spec"][0]["articulation"] == "arm"
 
 
 def test_robot_declaration_dict_passes_actuation_through():
@@ -110,7 +110,7 @@ def test_robot_declaration_dict_passes_actuation_through():
         runner="sync",
     )
 
-    assert run.cfg["articulations"][0]["actuation"] == actuation
+    assert run.spec.cfg["articulations"][0]["actuation"] == actuation
 
 
 def test_bare_robot_string_live_build_fails_the_actuation_hard_cut():
@@ -210,3 +210,11 @@ def test_spec_keeps_a_renamed_profile_backed_articulation():
 
     assert spec.articulations[0].name == "humanoid"
     assert spec.articulations[0].params == {"profile": "g1"}
+
+
+def test_run_has_no_cfg_property():
+    """The effective config is owned by ``RunSpec``; ``Run.cfg`` is gone."""
+    run = Run(_live_cfg(), runner="sync")
+
+    assert not hasattr(run, "cfg")
+    assert run.spec.cfg["run_name"] == "r"

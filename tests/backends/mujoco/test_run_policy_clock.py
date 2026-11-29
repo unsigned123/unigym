@@ -96,9 +96,9 @@ def test_run_owned_articulation_supplies_actuation_on_flat_world(tiny_mjcf: Path
     try:
         run.build()
 
-        emitted = run.cfg["articulations"][0]["actuation"]
+        emitted = run.spec.cfg["articulations"][0]["actuation"]
         assert emitted == ACTUATION
-        assert run.cfg["world_base"]["mjcf"].endswith("flat_ground.xml")
+        assert run.spec.cfg["world_base"]["mjcf"].endswith("flat_ground.xml")
         assert ("tiny", "tiny") in run.env.controls
         assert run.env.controls[("tiny", "tiny")].drive == "position_pd"
     finally:

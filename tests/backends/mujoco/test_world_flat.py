@@ -134,9 +134,9 @@ def test_world_flat_builds_with_a_profile_asset_on_mujoco(robot_asset: Path) -> 
         run.build()
         model = run.env.mj_model
 
-        assert run.cfg["world_base"]["mjcf"].endswith("flat_ground.xml")
-        assert [entry["name"] for entry in run.cfg["articulations"]] == ["flatbot"]
-        assert run.cfg["articulations"][0]["spawn"] == {"pos": [0.0, 0.0, 0.4]}
+        assert run.spec.cfg["world_base"]["mjcf"].endswith("flat_ground.xml")
+        assert [entry["name"] for entry in run.spec.cfg["articulations"]] == ["flatbot"]
+        assert run.spec.cfg["articulations"][0]["spawn"] == {"pos": [0.0, 0.0, 0.4]}
 
         bodies = [model.body(i).name for i in range(model.nbody)]
         geoms = [model.geom(i).name for i in range(model.ngeom)]
