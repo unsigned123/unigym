@@ -864,6 +864,8 @@ class MjwarpEnv(WarpBatchMixin):
         External-pack escape hatch only (``docs/native_handle.md``): the
         handle is unstable and never copies, settles, or writes state.
         """
+        if self._closed or self._closing:
+            raise RuntimeError("mjwarp backend: environment is closed")
         if backend != "mjwarp":
             raise ValueError(f"mjwarp backend native() expects backend='mjwarp', got {backend!r}")
         return NativeHandle(

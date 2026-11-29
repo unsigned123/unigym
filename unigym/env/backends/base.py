@@ -55,16 +55,15 @@ Attributes:
     backend cannot provide them (termination checks degrade gracefully).
 ``num_envs: int``  /  ``device: str | torch.device``
 
-Optional state-write face
-=========================
-State write is an **optional registry trait**, ``Trait.STATE_WRITE`` (projected
-from ``BackendCapabilities.state_write``).  It is intentionally not part of the
-required :class:`EnvBackend` validator: unimplemented backends stay valid
-collection backends, and ``Run`` raises ``NotImplementedError`` when called on
-a backend that does not declare the trait.  The three methods
-(``set_root_state`` / ``set_joint_state`` / ``settle``) are ordinary backend
-methods, not a second Protocol.  The contract lives in
-``docs/state_write_contract.md``.
+State-write face
+================
+The three methods (``set_root_state`` / ``set_joint_state`` / ``settle``) are
+declared on :class:`EnvBackend` and every registered backend implements them.
+``BackendCapabilities.state_write`` / ``Trait.STATE_WRITE`` remains the
+capability metadata.  :func:`assert_backend_contract` intentionally does not
+require them, so offline fakes that only collect remain valid.  Use
+``env.set_root_state`` / ``env.set_joint_state`` / ``env.settle``; the contract
+lives in ``docs/state_write_contract.md``.
 
 Failure semantics
 =================
@@ -270,6 +269,32 @@ class EnvBackend(Protocol):
 
     @property
     def query(self) -> Query: ...
+
+    def set_root_state(
+        self,
+        env_ids: Sequence[int] | torch.Tensor | None,
+        *,
+        name: str,
+        pos_w: torch.Tensor,
+        quat_wxyz: torch.Tensor,
+        lin_vel_w: torch.Tensor,
+        ang_vel_w: torch.Tensor,
+    ) -> torch.Tensor: ...
+
+    def set_joint_state(
+        self,
+        env_ids: Sequence[int] | torch.Tensor | None,
+        *,
+        articulation: str,
+        joint_names: Sequence[str],
+        position: torch.Tensor,
+        velocity: torch.Tensor | None = None,
+    ) -> torch.Tensor: ...
+
+    def settle(
+        self,
+        env_ids: Sequence[int] | torch.Tensor | None,
+    ) -> torch.Tensor: ...
 
     def step(
         self,

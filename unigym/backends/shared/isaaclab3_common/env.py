@@ -1669,6 +1669,7 @@ class Isaaclab3EnvBase(ManagerBasedEnv):
         Partitioned multi-articulation runs expose ``robot=None`` and carry
         their assets in ``scene``/``robots``.
         """
+        self._raise_if_closed()
         if backend != self.backend_name:
             raise ValueError(
                 f"{_LABEL} native() expects backend={self.backend_name!r}, " f"got {backend!r}"

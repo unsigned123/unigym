@@ -873,6 +873,8 @@ class MujocoEnv:
         External-pack escape hatch only (``docs/native_handle.md``): the
         handle is unstable and never copies, settles, or writes state.
         """
+        if self._closed or self._closing:
+            raise RuntimeError("mujoco backend: environment is closed")
         if backend != "mujoco":
             raise ValueError(f"mujoco backend native() expects backend='mujoco', got {backend!r}")
         return NativeHandle(

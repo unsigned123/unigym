@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from types import TracebackType
 from typing import TYPE_CHECKING, cast
 
-from unigym.capabilities.traits import ModelEditField, Trait
+from unigym.capabilities.traits import ModelEditField
 from unigym.model.errors import ModelEditCapabilityError, ModelEditError
 
 if TYPE_CHECKING:
@@ -682,18 +682,3 @@ class ModelEditor:
                 f"model edit: body {body!r} is not in this model; "
                 f"candidates: {_candidates(ir.bodies.names())}"
             ) from None
-
-
-def trait_required(backend: str) -> None:
-    """Raise when *backend* does not declare ``Trait.MODEL_EDIT``.
-
-    Small shared helper for the run/env facades; keeps the error text in one
-    place.
-    """
-    from unigym.capabilities.specs import backend_spec
-
-    if Trait.MODEL_EDIT not in backend_spec(backend).traits:
-        raise NotImplementedError(
-            f"backend {backend!r} does not declare the MODEL_EDIT trait "
-            f"(run.model_edit is optional and this backend declares it absent)"
-        )
