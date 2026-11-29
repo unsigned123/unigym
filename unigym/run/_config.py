@@ -7,7 +7,7 @@ private build package can depend on them without an engine import.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 
 from unigym._typing import JsonValue
 
@@ -78,8 +78,3 @@ def _config_str(value: JsonValue, default: str | None = None) -> str | None:
 def _config_bool(value: JsonValue, default: bool = False) -> bool:
     """Narrow a config scalar to a bool (default when absent/other)."""
     return value if isinstance(value, bool) else default
-
-
-def _lighting_json(values: Mapping[str, float]) -> dict[str, JsonValue]:
-    """Project a backend lighting default into the JSON config shape."""
-    return {str(key): float(value) for key, value in values.items()}

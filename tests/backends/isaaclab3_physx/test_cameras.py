@@ -147,11 +147,15 @@ def test_per_env_world_camera_keeps_its_own_state(env_factory):
 def test_recorder_captures_and_writes_the_declared_camera(env_factory, tmp_path):
     """``build_recorder`` binds the rig, captures RGB and writes an MP4."""
     from unigym.recorder import build_recorder
+    from unigym.recorder.config import parse_recorder_config
 
     manager = _manager()
     env = env_factory(2, camera_manager=manager)
     recorder = build_recorder(
-        {"enabled": True, "camera_ref": "cam", "record_env": 0},
+        parse_recorder_config(
+            {"enabled": True, "camera_ref": "cam", "record_env": 0},
+            config_path="<physx-test>",
+        ),
         2,
         manager,
     )

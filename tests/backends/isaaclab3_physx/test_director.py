@@ -30,10 +30,11 @@ def _director(env):
     """Mount the neutral Director with this backend's injected ops face."""
     from unigym.backends.compose import backend_runtime
     from unigym.director import Director
+    from unigym.director.config import DirectorConfig
 
     return Director(
         env,
-        cfg=DIRECTOR_CFG,
+        config=DirectorConfig(gripper=DIRECTOR_CFG["gripper"]),
         director_ops=backend_runtime("isaaclab3_physx").bindings.director_ops,
     )
 

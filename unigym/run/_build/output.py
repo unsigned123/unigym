@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.contacts.manager import ContactManager
     from unigym.director import Director
+    from unigym.director.config import DirectorConfig
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
     from unigym.logger import DataCollectLogger
@@ -232,6 +233,7 @@ def _build_sinks(
     seed: int,
     command_dim: int,
     contact_manager: ContactManager | None,
+    director_config: DirectorConfig | None,
     values: ValuePublisher,
     action_groups: Sequence[OrderedActionGroup] = (),
     selections: Sequence[CollectSinkSpec | SinkSpec] = (),
@@ -250,13 +252,13 @@ def _build_sinks(
     # director (before the sinks so a directed run can label episodes):
     # status_fn wires in after the bridge exists
     director: Director | None = None
-    if spec.direct:
+    if director_config is not None:
         from unigym.director import Director
 
         director = Director(
             env=env,
             contact_manager=contact_manager,
-            cfg=_config_dict(cfg.get("director")) or {},
+            config=director_config,
             out_dir=out_dir,
             director_ops=backend_runtime(spec.backend).bindings.director_ops,
         )

@@ -11,7 +11,7 @@ must differ, docs/contracts/camera_contract.md §8).
 Usage in ``collect.py``::
 
     camera_manager = build_camera_manager(...)          # FIRST (scene cfg)
-    recorder = build_recorder(cfg.get("recorder"), num_envs, camera_manager)
+    recorder = build_recorder(parse_recorder_config(...), num_envs, camera_manager)
     ...
     frame = recorder.capture_frame()          # per record_interval steps
     recorder.write_video(frames, path, fps)   # at episode end
@@ -19,19 +19,17 @@ Usage in ``collect.py``::
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from unigym._typing import JsonValue
-
+from .config import RecorderConfig
 from .video import write_mp4
 
 if TYPE_CHECKING:
     from unigym.cameras.manager import CameraManager
 
-__all__ = ["Recorder", "build_recorder"]
+__all__ = ["Recorder", "RecorderConfig", "build_recorder"]
 
 
 class Recorder:
@@ -49,16 +47,15 @@ class Recorder:
 
     def __init__(
         self,
-        config: Mapping[str, JsonValue] | None,
+        config: RecorderConfig,
         num_envs: int,
         camera_manager: CameraManager | None = None,
     ):
-        cfg = dict(config or {})
         self._num_envs = int(num_envs)
-        self._enabled = bool(cfg.get("enabled", False))
-        self._record_env = int(cfg.get("record_env", 0))
-        self._record_interval = max(1, int(cfg.get("record_interval", 1)))
-        self._camera_ref = cfg.get("camera_ref")
+        self._enabled = config.enabled
+        self._record_env = config.record_env
+        self._record_interval = max(1, config.record_interval)
+        self._camera_ref = config.camera_ref
         self._camera_manager = camera_manager
 
     @property
@@ -149,11 +146,11 @@ def _available_names(camera_manager: CameraManager | None) -> list[str]:
 
 
 def build_recorder(
-    cfg: Mapping[str, JsonValue] | None,
+    config: RecorderConfig,
     num_envs: int,
     camera_manager: CameraManager | None = None,
 ) -> Recorder:
-    """Factory: build a :class:`Recorder` from the yaml ``recorder:`` section.
+    """Factory: build a :class:`Recorder` from the parsed recorder config.
 
     The recorder can ONLY bind a rig explicitly declared under ``cameras:``
     — there is NO self-built camera path to fall back to.  Build the
@@ -165,11 +162,10 @@ def build_recorder(
     * ``camera_ref`` naming an unknown / non-instantiated rig;
     * a referenced camera that does not render an RGB stream.
     """
-    cfg = dict(cfg or {})
-    if not bool(cfg.get("enabled", False)):
-        return Recorder(cfg, num_envs, camera_manager)
+    if not config.enabled:
+        return Recorder(config, num_envs, camera_manager)
     available = sorted(_available_names(camera_manager))
-    ref = cfg.get("camera_ref")
+    ref = config.camera_ref
     if not ref:
         raise ValueError(
             "recorder.camera_ref is REQUIRED: the recorder only records "
@@ -189,4 +185,4 @@ def build_recorder(
             f"stream (add 'rgb' to its types: list); available cameras: "
             f"{available}"
         )
-    return Recorder(cfg, num_envs, camera_manager)
+    return Recorder(config, num_envs, camera_manager)

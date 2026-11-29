@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, TypedDict
 
-from unigym._typing import JsonValue, is_json_object
+from unigym._typing import JsonValue
+from unigym.env.lighting import resolve_effective_lighting
 from unigym.recorder import build_recorder
-
-from unigym.run._config import _config_dict, _lighting_json
+from unigym.runtime.randomization import EventsConfig, build_events
 
 if TYPE_CHECKING:
     from unigym.backends.compose import BackendRuntime
@@ -16,9 +16,11 @@ if TYPE_CHECKING:
     from unigym.cameras.manager import CameraManager
     from unigym.contacts.config import ContactConfig
     from unigym.contacts.manager import ContactManager
+    from unigym.director.config import DirectorConfig
     from unigym.env.obs import ObservationConfig
     from unigym.props.base import PropManager
     from unigym.recorder import Recorder
+    from unigym.recorder.config import RecorderConfig
     from unigym.run.spec import RunSpec
 
 
@@ -35,12 +37,15 @@ class _SensingBundle(TypedDict):
 
 def _build_sensing(
     spec: RunSpec,
-    cfg: dict[str, JsonValue],
+    env_section: Mapping[str, JsonValue],
     runtime: BackendRuntime,
     device: str,
     num_envs: int,
     camera_config: CameraConfig,
     contact_config: ContactConfig | None,
+    recorder_config: RecorderConfig,
+    director_config: DirectorConfig | None,
+    events_config: EventsConfig | None,
     articulation_body_sets: Mapping[str, Mapping[str, tuple[str, ...]]],
     contact_assets: Mapping[str, str],
     prop_manager: PropManager | None,
@@ -65,7 +70,6 @@ def _build_sensing(
     from unigym.contacts import build_contact_manager
     from unigym.contacts.config import fixture_prop_names
 
-    rec_cfg = _config_dict(cfg.get("recorder")) or {}
     camera_face = runtime.bindings.camera_backend
     rig_builder = camera_face() if camera_face is not None else None
     camera_manager = build_camera_manager(
@@ -109,19 +113,11 @@ def _build_sensing(
     # NO env.lighting and a usd prop is present, enable dome + distant by
     # default (an explicit env.lighting section always wins verbatim;
     # dome_intensity: 0 disables the fill light).
-    env_section = _config_dict(cfg.get("env")) or {}
-    effective_lighting: JsonValue = env_section.get("lighting")
-    if (
-        effective_lighting is None
-        and runtime.spec.default_lighting is not None
-        and prop_manager is not None
-        and prop_manager.has_usd_props
-    ):
-        effective_lighting = _lighting_json(runtime.spec.default_lighting)
-        print(
-            "[collect] usd prop default lights: dome 600 + distant " "(override via env.lighting)",
-            flush=True,
-        )
+    effective_lighting = resolve_effective_lighting(
+        env_section,
+        default_lighting=runtime.spec.default_lighting,
+        has_usd_props=prop_manager is not None and prop_manager.has_usd_props,
+    )
     observations.validate(
         articulations=[art.name for art in spec.articulations],
         contacts=[spec.name for spec in (contact_manager.specs if contact_manager else ())],
@@ -141,33 +137,29 @@ def _build_sensing(
     # injection (gripper mocap body + weld slots) happens pre-compile;
     # without --direct it stays None and the model is byte-identical.
     director_cfg: dict[str, JsonValue] | None = None
-    if spec.direct:
-        director_cfg = {"enabled": True}
-        gripper = (_config_dict(cfg.get("director")) or {}).get("gripper")
-        if gripper:
-            director_cfg["gripper"] = gripper
+    if director_config is not None:
+        director_cfg = director_config.to_env_cfg()
         print(
             "[collect] director mode ON (--direct): direct.* commands "
             "enabled; episodes touched by commands are marked directed",
             flush=True,
         )
     events_cfg: object | None = None
-    randomization = _config_dict(cfg.get("randomization")) or {}
-    events_section = randomization.get("events")
-    if events_section:
-        if runtime.bindings.build_events is None:
-            raise ValueError(
-                f"the '{backend_label}' backend does not implement " "randomization.events"
-            )
-        events_factory = runtime.bindings.build_events()
-        events_cfg = events_factory(events_section)
+    if events_config is not None:
+        events_cfg = build_events(
+            events_config,
+            backend=backend_label,
+            factory=runtime.bindings.build_events,
+        )
     # the recorder binds an explicitly declared in-scene camera
     # only (recorder.camera_ref REQUIRED; no self-built camera path).  The
     # camera_manager MUST be built before this call (above).  An external-only
     # build owns no recorder: the caller records output.
     recorder: Recorder | None = None
     if with_recorder:
-        recorder = build_recorder(rec_cfg, num_envs=num_envs, camera_manager=camera_manager)
+        recorder = build_recorder(
+            recorder_config, num_envs=num_envs, camera_manager=camera_manager
+        )
         if recorder.enabled:
             print(
                 f"[collect] camera recording enabled "

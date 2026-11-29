@@ -50,6 +50,7 @@ import numpy as np
 
 from unigym._typing import JsonValue
 
+from .config import DirectorConfig
 from .ops import build_ops, pose_compose, pose_rel, strip_prop_prefix
 
 if TYPE_CHECKING:
@@ -144,7 +145,7 @@ class Director:
     Args:
         env: the wired env backend (mujoco or isaaclab).
         contact_manager: optional ContactManager (contact op target).
-        cfg: the yaml ``director:`` section (gripper declaration).
+        config: the parsed director config (gripper declaration).
         out_dir: run output dir (the command log + status.json root).
         status_fn: zero-arg callable returning the current status dict
             (the bridge's read_status -- used to stamp ``tick`` into the
@@ -158,7 +159,7 @@ class Director:
         self,
         env,
         contact_manager=None,
-        cfg: dict | None = None,
+        config: DirectorConfig | None = None,
         out_dir: str | Path | None = None,
         status_fn=None,
         *,
@@ -166,7 +167,7 @@ class Director:
     ):
         self.env = env
         self.contact_manager = contact_manager
-        self.cfg = dict(cfg or {})
+        self.config = config or DirectorConfig()
         self.status_fn = status_fn
         # per-backend mechanics seam injected by the run layer
         self._ops = build_ops(env, director_ops)
@@ -193,7 +194,7 @@ class Director:
     def _bind(self) -> None:
         from .gripper import normalize_gripper_cfg
 
-        gcfg = normalize_gripper_cfg(self.cfg.get("gripper"))
+        gcfg = normalize_gripper_cfg(self.config.gripper)
         self._gripper = cast("Gripper | None", self._ops.bind(gcfg))
 
     # ------------------------------------------------------------------ #

@@ -413,6 +413,8 @@ markers = [
     "domain_analysis: analysis series operation tests",
     "domain_run: run domain tests",
     "domain_cameras: camera rig/config domain tests",
+    "domain_recorder: recorder config domain tests",
+    "domain_director: director config domain tests",
     "domain_watchers: watcher domain tests",
     "domain_runner: runner domain tests",
     "domain_contacts: contact-group domain tests",

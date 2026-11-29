@@ -19,6 +19,9 @@ from unigym.backends.compose import backend_runtime
 from unigym.camera import CameraSet
 from unigym.cameras.config import mount_body_cameras, parse_camera_config, policy_hz
 from unigym.contacts.config import parse_contact_config
+from unigym.director.config import parse_director_config
+from unigym.recorder.config import parse_recorder_config
+from unigym.runtime.randomization import parse_events_config
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
 from unigym.env.backends.base import assert_run_env_ownership
@@ -43,7 +46,6 @@ from unigym.terminations import TerminationGroup, build_termination_group
 
 from unigym.run._config import (
     _ISAACLAB_FAMILY_BACKENDS,
-    _config_dict,
     _config_float,
     _config_int,
     _config_list,
@@ -165,6 +167,11 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         if output_enabled
         else None
     )
+    recorder_config = parse_recorder_config(cfg.get("recorder"), config_path=spec.config_path)
+    director_config = parse_director_config(
+        cfg.get("director"), direct=spec.direct, config_path=spec.config_path
+    )
+    events_config = parse_events_config(cfg.get("randomization"), config_path=spec.config_path)
     # Normalize the one sink selection surface BEFORE any engine allocation:
     # an explicit ``sinks:`` list wins, a custom ``sink:`` shorthand is the sole
     # sink, and an absent selection keeps the historical single collect sink.
@@ -253,11 +260,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     for art_name, plan in actuation_plans.items():
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
-    recorder_section = _config_dict(cfg.get("recorder")) or {}
-    recorder_ref_value = (
-        recorder_section.get("camera_ref") if recorder_section.get("enabled") else None
-    )
-    recorder_ref = str(recorder_ref_value) if recorder_ref_value else None
+    recorder_ref = recorder_config.camera_ref if recorder_config.enabled else None
     camera_config = parse_camera_config(
         mount_body_cameras(cfg.get("cameras"), profiles, robot["asset_formats"]),
         obs_cameras=spec.observations.camera,
@@ -269,12 +272,15 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     contact_config = parse_contact_config(cfg.get("contacts"), config_path=spec.config_path)
     sensing = _build_sensing(
         spec,
-        cfg,
+        env_cfg,
         runtime,
         device,
         num_envs,
         camera_config,
         contact_config,
+        recorder_config,
+        director_config,
+        events_config,
         robot["articulation_body_sets"],
         robot["contact_assets"],
         prop_manager,
@@ -484,6 +490,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         seed,
         built["command_dim"],
         sensing["contact_manager"],
+        director_config,
         values.publisher("sink"),
         effective_groups,
         selections,

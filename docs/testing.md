@@ -253,6 +253,8 @@ Applied once by `tests/_support/markers.py`, called from the root
 | `domain_analysis` | `tests/unit/analysis/**` |
 | `domain_run` | `tests/unit/run/**` |
 | `domain_cameras` | `tests/unit/cameras/**` |
+| `domain_recorder` | `tests/unit/recorder/**` |
+| `domain_director` | `tests/unit/director/**` |
 | `domain_runner` | `tests/unit/runner/**` |
 | `domain_contacts` | `tests/unit/contacts/**` (refs, inventory, mixed owners, first-party config smoke) |
 | `domain_terminations` | `tests/unit/terminations/**` |
