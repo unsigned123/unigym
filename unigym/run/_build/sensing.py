@@ -8,17 +8,16 @@ from typing import TYPE_CHECKING, TypedDict
 from unigym._typing import JsonValue, is_json_object
 from unigym.recorder import build_recorder
 
-from unigym.run._config import _config_dict, _lighting_json, _policy_hz
+from unigym.run._config import _config_dict, _lighting_json
 
 if TYPE_CHECKING:
-    from unigym.adapters.base import Adapter
     from unigym.backends.compose import BackendRuntime
+    from unigym.cameras.config import CameraConfig
     from unigym.cameras.manager import CameraManager
     from unigym.contacts.manager import ContactManager
     from unigym.env.obs import ObservationConfig
     from unigym.props.base import PropManager
     from unigym.recorder import Recorder
-    from unigym.robots.base import RobotProfile
     from unigym.run.spec import RunSpec
 
 
@@ -46,63 +45,15 @@ def _fixture_prop_names(prop_manager: PropManager | None) -> set[str]:
     return {s.name for s in prop_manager.specs if s.type in ("articulation", "usd_articulation")}
 
 
-def _camera_base_mount(
-    cameras_cfg: JsonValue,
-    profiles: Mapping[str, RobotProfile],
-    asset_formats: Mapping[str, str],
-) -> JsonValue:
-    """Fill each body camera's explicit mount from the effective profile.
-
-    The run layer owns the effective profile, so a ``body`` rig that declares
-    neither ``attach`` nor an explicit ``prim_path`` receives the profile's
-    ``base_body`` native name as its explicit ``attach``.  There is no
-    implicit mount: a profile without a base body leaves the camera untouched
-    and the backend boundary fails with the declared body names.
-    """
-    if not isinstance(cameras_cfg, list) or not cameras_cfg:
-        return cameras_cfg
-    profile_name, profile = next(iter(profiles.items()), (None, None))
-    if profile is None or profile_name is None or profile.base_body is None:
-        return cameras_cfg
-    asset_format = asset_formats.get(profile_name)
-    if not asset_format:
-        return cameras_cfg
-    native = profile.body_bindings[profile.base_body].names.get(asset_format)
-    if not native:
-        return cameras_cfg
-    out: list[JsonValue] = []
-    for entry in cameras_cfg:
-        rig_value = entry.get("rig") if is_json_object(entry) else None
-        if not is_json_object(entry) or not is_json_object(rig_value):
-            out.append(entry)
-            continue
-        rig = dict(rig_value)
-        rtype = str(rig.get("type", "")).strip().lower()
-        if rtype != "body" or str(rig.get("attach") or "").strip():
-            out.append(entry)
-            continue
-        if rig.get("prim_path") is not None:
-            out.append(entry)
-            continue
-        rig["attach"] = native
-        updated = dict(entry)
-        updated["rig"] = rig
-        out.append(updated)
-    return out
-
-
 def _build_sensing(
     spec: RunSpec,
     cfg: dict[str, JsonValue],
     runtime: BackendRuntime,
     device: str,
     num_envs: int,
-    profiles: Mapping[str, RobotProfile],
-    asset_formats: Mapping[str, str],
+    camera_config: CameraConfig,
     articulation_body_sets: Mapping[str, Mapping[str, tuple[str, ...]]],
     contact_assets: Mapping[str, str],
-    adapter: Adapter,
-    policy_dt: float,
     prop_manager: PropManager | None,
     observations: ObservationConfig,
     *,
@@ -125,17 +76,11 @@ def _build_sensing(
     from unigym.contacts import build_contact_manager
 
     rec_cfg = _config_dict(cfg.get("recorder")) or {}
-    rec_ref = rec_cfg.get("camera_ref") if rec_cfg.get("enabled") else None
-    cameras_cfg = _camera_base_mount(cfg.get("cameras"), profiles, asset_formats)
     camera_face = runtime.bindings.camera_backend
     rig_builder = camera_face() if camera_face is not None else None
     camera_manager = build_camera_manager(
-        cameras_cfg,
-        observations.camera,
-        enable_cameras=spec.enable_cameras,
-        refs=[rec_ref] if rec_ref else None,
+        camera_config,
         backend=backend_label,
-        policy_hz=_policy_hz(policy_dt),
         num_envs=num_envs,
         rig_builder=rig_builder,
     )

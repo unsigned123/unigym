@@ -22,10 +22,8 @@ from unigym.run._spec.robot import (
     effective_profile,
     prepare_articulation_models,
 )
-from unigym.run._build.sensing import (
-    _camera_base_mount,
-    _fixture_prop_names,
-)
+from unigym.cameras.config import mount_body_cameras
+from unigym.run._build.sensing import _fixture_prop_names
 from unigym.scenes.articulation import (
     ArticulationSpec,
     ContactSensorGroup,
@@ -328,7 +326,7 @@ def test_camera_base_mount_uses_the_per_articulation_selected_format():
     )
     cameras = [{"name": "chase", "rig": {"type": "body"}}]
 
-    out = _camera_base_mount(cameras, {"arm": profile}, {"arm": "urdf"})
+    out = mount_body_cameras(cameras, {"arm": profile}, {"arm": "urdf"})
 
     assert out[0]["rig"]["attach"] == "pelvis_urdf"
 

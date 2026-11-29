@@ -83,14 +83,3 @@ def _config_bool(value: JsonValue, default: bool = False) -> bool:
 def _lighting_json(values: Mapping[str, float]) -> dict[str, JsonValue]:
     """Project a backend lighting default into the JSON config shape."""
     return {str(key): float(value) for key, value in values.items()}
-
-
-def _policy_hz(policy_dt: float | None) -> float | None:
-    """The wall render scheduler's clock (camera_contract §16).
-
-    ``1 / policy_dt`` where ``policy_dt`` is the EFFECTIVE policy period
-    (binding-declared or the adapter fallback); None when no positive period
-    is declared (probe doubles).
-    """
-    dt = float(policy_dt or 0.0)
-    return (1.0 / dt) if dt > 0 else None

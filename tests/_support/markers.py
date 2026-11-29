@@ -31,6 +31,7 @@ UNIT_DOMAIN_MARKERS: dict[str, str] = {
     "runtime": "domain_runtime",
     "analysis": "domain_analysis",
     "run": "domain_run",
+    "cameras": "domain_cameras",
     "watchers": "domain_watchers",
     "runner": "domain_runner",
     "contacts": "domain_contacts",

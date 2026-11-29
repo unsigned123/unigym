@@ -17,6 +17,7 @@ from unigym.actuators.ir import validate_drive_law_matrix
 from unigym.assets.plan import build_asset_plan
 from unigym.backends.compose import backend_runtime
 from unigym.camera import CameraSet
+from unigym.cameras.config import mount_body_cameras, parse_camera_config, policy_hz
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
 from unigym.env.backends.base import assert_run_env_ownership
@@ -41,6 +42,7 @@ from unigym.terminations import TerminationGroup, build_termination_group
 
 from unigym.run._config import (
     _ISAACLAB_FAMILY_BACKENDS,
+    _config_dict,
     _config_float,
     _config_int,
     _config_list,
@@ -250,18 +252,28 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     for art_name, plan in actuation_plans.items():
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
+    recorder_section = _config_dict(cfg.get("recorder")) or {}
+    recorder_ref_value = (
+        recorder_section.get("camera_ref") if recorder_section.get("enabled") else None
+    )
+    recorder_ref = str(recorder_ref_value) if recorder_ref_value else None
+    camera_config = parse_camera_config(
+        mount_body_cameras(cfg.get("cameras"), profiles, robot["asset_formats"]),
+        obs_cameras=spec.observations.camera,
+        enable_cameras=spec.enable_cameras,
+        recorder_ref=recorder_ref,
+        policy_hz=policy_hz(policy_dt),
+        config_path=spec.config_path,
+    )
     sensing = _build_sensing(
         spec,
         cfg,
         runtime,
         device,
         num_envs,
-        profiles,
-        robot["asset_formats"],
+        camera_config,
         robot["articulation_body_sets"],
         robot["contact_assets"],
-        adapter,
-        policy_dt,
         prop_manager,
         spec.observations,
         with_recorder=output_enabled,

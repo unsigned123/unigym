@@ -54,11 +54,11 @@ from .base import (
     CameraSpec,
     depth_key,
     effective_target_fps,
-    fold_declared_intervals,
     render_due,
     rgb_key,
 )
 from .capabilities import check_backend as check_camera_capabilities
+from .config import CameraConfig
 from .rigs import build_rig, lookat_quat
 from .state import apply_declared_state, read_env_ids, state_is_shared
 from .spec import complete_spec, resolve_render
@@ -760,53 +760,22 @@ class CameraManager:
 # factory (collect.py entry point)
 # --------------------------------------------------------------------------- #
 def build_camera_manager(
-    cameras_cfg: JsonValue,
-    obs_cameras: Iterable[str] = (),
-    enable_cameras: bool = False,
-    refs: Iterable[JsonValue] | None = None,
-    backend: str | None = None,
-    render_groups: JsonValue = None,
-    policy_hz: float | None = None,
+    config: CameraConfig,
+    *,
+    backend: str,
     num_envs: int | None = None,
     rig_builder: Callable[..., object] | None = None,
+    render_groups: JsonValue = None,
 ) -> CameraManager | None:
-    """Build a :class:`CameraManager` from yaml + the obs declaration.
+    """Build a :class:`CameraManager` from the parsed camera request.
 
-    Args:
-        cameras_cfg: yaml ``cameras:`` list (None/[] = none declared).
-        obs_cameras: camera names selected by ``observations.camera`` -- only
-            these rigs render on the observation tick; cameras declared for
-            recording/video stay outside it.
-        enable_cameras: the ``--enable_cameras`` CLI flag; isaaclab camera
-            sensors need the kit camera pipeline, so a request without the
-            flag is a hard error (fail-fast, not silent degradation).
-            mujoco renders synchronously in-process — the flag is NOT
-            required for that backend.
-        refs: recorder ``camera_ref`` names — cameras referenced only for
-            video are instantiated too (zero extra sensors: the same
-            rig serves obs and video).
-        backend: the explicit canonical env backend (no alias and no
-            default): ``"mujoco"`` (MjSpec-injected cameras + in-process
-            renderers), ``"mjwarp"`` (C3; N=1 mirror renderer, N>1 native
-            warp batch) or one of the IsaacLab identities
-            (``"isaaclab2"`` / ``"isaaclab3_physx"`` / ``"isaaclab3_newton"``;
-            kit sensors).
-        render_groups: optional per-config geom-class declaration for the
-            capture flags face (``env.params.render_groups``; §14).  Only
-            consumed by mujoco rigs (v1).
-        policy_hz: the policy control rate (1 / adapter.control_dt) --
-            the wall scheduler's clock (§16); None keeps the legacy
-            per-tick counter semantics (probe scripts).
-        num_envs: the run's environment count for the ``TraitScope``
-            availability check (``None`` = no scope check).
-        rig_builder: the backend camera rig factory injected by the
-            composition boundary (no registry lookup here).
+    The section grammar/selection has already been validated by
+    :func:`unigym.cameras.config.parse_camera_config`.  This factory owns the
+    backend identity/capability gate and the rig construction.
 
     Returns ``None`` when nothing is requested (no-camera runs are
-    untouched); raises ``ValueError`` on unknown keys, duplicate names,
-    a non-``--enable_cameras`` isaaclab request, a depth alias request
-    without an explicit ``depth`` camera, or a depth-camera geometry
-    mismatch.
+    untouched); raises ``ValueError`` on a non-``--enable_cameras`` isaaclab
+    request or a depth-camera geometry mismatch.
     """
     if backend is None or not str(backend).strip():
         raise ValueError(
@@ -819,26 +788,9 @@ def build_camera_manager(
             f"unknown camera backend {backend!r}; choose one of: "
             f"{', '.join(CANONICAL_BACKENDS)}"
         ) from e
-    obs_names = set(obs_cameras or ())
-    declared = fold_declared_intervals(cameras_cfg, policy_hz)
-    dup = sorted({n for n in (s.name for s in declared) if [x.name for x in declared].count(n) > 1})
-    if dup:
-        raise ValueError(f"duplicate camera names in yaml cameras: {dup}")
-
-    available = {s.name for s in declared}
-    unknown = sorted(obs_names - available)
-    if unknown:
-        raise ValueError(
-            f"observations.camera names unknown cameras {unknown}; "
-            f"declared cameras: {sorted(available)}"
-        )
-
-    refs = set(refs or [])
-    # obs-served rigs: exactly the names selected by observations.camera.
-    # A recorder-referenced camera is instantiated but never rides the obs
-    # tick (video is read through the camera face, not the observation
-    # registry).
-    obs_served = set(obs_names)
+    observed = set(config.obs_names)
+    declared = list(config.declared)
+    refs = set(config.refs)
     included: list[CameraSpec] = []
     if backend_spec_obj.bind_all_declared_cameras:
         # declared-camera availability (camera unification): every
@@ -852,7 +804,7 @@ def build_camera_manager(
         # real render product -- unrequested cameras stay unconstructed)
         for spec in declared:
             wanted = (
-                spec.name in obs_names
+                spec.name in observed
                 or spec.name in refs
                 or spec.name == "free"  # debug-console fly
             )
@@ -867,7 +819,7 @@ def build_camera_manager(
 
     if not included:
         return None
-    if backend_spec_obj.camera_enable_required and not enable_cameras:
+    if backend_spec_obj.camera_enable_required and not config.enable_cameras:
         raise ValueError(
             "cameras requested (yaml cameras/adapter image obs) but "
             "--enable_cameras was not passed: the backend camera sensors "
@@ -884,4 +836,4 @@ def build_camera_manager(
         build_rig(s, backend=backend, render_groups=render_groups, rig_builder=rig_builder)
         for s in included
     ]
-    return CameraManager(included, rigs, obs_served=obs_served, policy_hz=policy_hz)
+    return CameraManager(included, rigs, obs_served=observed, policy_hz=config.policy_hz)

@@ -56,14 +56,22 @@ CAMERAS = [
 
 def _manager():
     from unigym.backends.compose import backend_runtime
+    from unigym.cameras.config import parse_camera_config
     from unigym.cameras.manager import build_camera_manager
 
-    camera_face = backend_runtime("isaaclab3_physx").bindings.camera_backend
-    return build_camera_manager(
+    config = parse_camera_config(
         CAMERAS,
         obs_cameras=("cam", "eye", "side"),
         enable_cameras=True,
+        recorder_ref=None,
+        policy_hz=None,
+        config_path="<physx-test>",
+    )
+    camera_face = backend_runtime("isaaclab3_physx").bindings.camera_backend
+    return build_camera_manager(
+        config,
         backend="isaaclab3_physx",
+        num_envs=None,
         rig_builder=camera_face() if camera_face is not None else None,
     )
 
