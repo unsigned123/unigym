@@ -7,8 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
+import numpy as np
+
 from unigym._typing import JsonValue
 from unigym.model import ModelIR, ModelSet
+from unigym.model.live import LiveBody, LiveJoint
 from unigym.run.api import Run
 from unigym.run.instance import RunInstance
 
@@ -123,3 +126,37 @@ def test_live_for_emits_no_deprecation_warning(monkeypatch) -> None:
     deprecations = [item for item in caught if issubclass(item.category, DeprecationWarning)]
     assert deprecations == []
     assert type(instance_live) is type(run_live)
+
+
+class _LiveStateModel:
+    """The minimum model face LiveJoint/LiveBody state reads touch."""
+
+    def _select(self, env):
+        del env
+        data = SimpleNamespace(
+            qpos=np.zeros(8, dtype=np.float64),
+            qvel=np.zeros(8, dtype=np.float64),
+            xpos=np.zeros((1, 3), dtype=np.float64),
+            xquat=np.zeros((1, 4), dtype=np.float64),
+        )
+        return None, [data], [0]
+
+    def _joint_addresses(self, native, info):
+        del native, info
+        return (0, 0)
+
+    def _body_id(self, native, info):
+        del native, info
+        return 0
+
+
+def test_live_state_accessors_warn_and_static_info_does_not() -> None:
+    model = _LiveStateModel()
+    joint = LiveJoint(model, SimpleNamespace(type="hinge", name="j"))
+    body = LiveBody(model, SimpleNamespace(name="b"))
+    with pytest.warns(DeprecationWarning, match="query.state"):
+        joint.qpos()
+    with pytest.warns(DeprecationWarning, match="query.state"):
+        joint.qvel()
+    with pytest.warns(DeprecationWarning, match="query.state"):
+        body.world_pose()

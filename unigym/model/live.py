@@ -19,6 +19,7 @@ backend fails fast with ``NotImplementedError``.
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable, Sequence
 from typing import (
     TYPE_CHECKING,
@@ -125,6 +126,16 @@ class LiveTable(Table[_LiveT], Generic[_LiveT]):
         return LiveTable(super().filter(pred, **fields))
 
 
+def _warn_live_state(what: str) -> None:
+    """Warn that a live state read is deprecated in favour of ``query``."""
+    warnings.warn(
+        f"LiveModel.{what} live state reads are deprecated; use "
+        "run.build().query.state (root_state/body_pose/joint_*) instead",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 class LiveJoint:
     """One joint proxy: static fields from the IR, state from the env."""
 
@@ -165,6 +176,7 @@ class LiveJoint:
             The position coordinates: 1 for hinge/slide, 4 for ball and
             7 for free joints.
         """
+        _warn_live_state("joint.qpos")
         single = env is not None
         native, datas, indices = self._model._select(env)
         adr, _ = self._model._joint_addresses(native, self._info)
@@ -185,6 +197,7 @@ class LiveJoint:
             The velocity coordinates: 1 for hinge/slide, 3 for ball and
             6 for free joints.
         """
+        _warn_live_state("joint.qvel")
         single = env is not None
         native, datas, indices = self._model._select(env)
         _, dof_adr = self._model._joint_addresses(native, self._info)
@@ -246,6 +259,7 @@ class LiveBody:
             A ``(position, quaternion)`` pair; the quaternion is a
             :class:`~unigym.core.quat_types.QuatWXYZ` (Q0 order).
         """
+        _warn_live_state("body.world_pose")
         from unigym.core.quat_types import QuatWXYZ
 
         single = env is not None
