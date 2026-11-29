@@ -21,6 +21,7 @@ from unigym.query import (
     DistancePair,
     DistanceScan,
     EntityRef,
+    ObjectRef,
     PointRef,
     Query,
     QueryCapabilityError,
@@ -717,6 +718,78 @@ def test_site_com_and_point_jacobians_match_mujoco(tiny_env_factory, tiny_mjcf, 
     )
     np.testing.assert_allclose(result.transl[0].numpy(), expected_p)
     np.testing.assert_allclose(result.rot[0].numpy(), expected_r)
+
+
+def test_object_jacobian_matches_direct_mj_jac(tiny_env_factory) -> None:
+    """Object body-origin and COM blocks equal the direct ``mj_jac*`` columns."""
+    env = tiny_env_factory(prop_manager=_prop_manager())
+    query = _query(env)
+    model, data = env.mj_model, env.mj_data
+    body_id, _, dof_adr = env.prop_backend.free_addresses("crate")
+    columns = np.arange(dof_adr, dof_adr + 6, dtype=np.int64)
+
+    expected_p = np.zeros((3, model.nv), dtype=np.float64)
+    expected_r = np.zeros((3, model.nv), dtype=np.float64)
+    mujoco.mj_jacBody(model, data, expected_p, expected_r, body_id)
+    origin = query.kinematics.object_jacobian(ObjectRef("crate"))
+    np.testing.assert_array_equal(origin.transl[0].numpy(), expected_p[:, columns])
+    np.testing.assert_array_equal(origin.rot[0].numpy(), expected_r[:, columns])
+
+    expected_p.fill(0.0)
+    expected_r.fill(0.0)
+    mujoco.mj_jacBodyCom(model, data, expected_p, expected_r, body_id)
+    com = query.kinematics.object_jacobian(ObjectRef("crate"), reference="com")
+    np.testing.assert_array_equal(com.transl[0].numpy(), expected_p[:, columns])
+    np.testing.assert_array_equal(com.rot[0].numpy(), expected_r[:, columns])
+
+
+def test_scratch_jacobian_reads_the_scratch_copy(tiny_env) -> None:
+    """A scratch Jacobian equals a direct read of the moved copy, not live."""
+    query = _query(tiny_env)
+    model = tiny_env.mj_model
+    art = tiny_env.articulations["tiny"]
+    root = np.array([0.5, -0.25, 0.9], dtype=np.float64)
+    joints = np.array([0.3, -0.4], dtype=np.float64)
+
+    copy = mujoco.MjData(model)
+    mujoco.mj_copyData(copy, model, tiny_env.mj_data)
+    copy.qpos[art.free_qpos_adr : art.free_qpos_adr + 3] = root
+    copy.qpos[art.free_qpos_adr + 3 : art.free_qpos_adr + 7] = [1.0, 0.0, 0.0, 0.0]
+    copy.qpos[art.jadr_art] = joints
+    mujoco.mj_forward(model, copy)
+    expected_p = np.zeros((3, model.nv), dtype=np.float64)
+    expected_r = np.zeros((3, model.nv), dtype=np.float64)
+    mujoco.mj_jacBody(model, copy, expected_p, expected_r, model.body("base").id)
+    columns = list(range(int(art.free_dof_adr), int(art.free_dof_adr) + 6))
+    columns.extend(int(value) for value in np.asarray(art.jdr_art).reshape(-1))
+
+    with query.scratch(0) as scratch:
+        scratch.set_root_state(
+            "tiny",
+            pos_w=torch.tensor(root, dtype=torch.float64),
+            quat_wxyz=torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float64),
+        )
+        scratch.set_joint_state(
+            "tiny",
+            ("shoulder", "elbow"),
+            torch.tensor(joints, dtype=torch.float64),
+        )
+        scratch.forward()
+        jacobian = scratch.jacobian(EntityRef("body", "base"))
+
+    np.testing.assert_allclose(jacobian.transl[0].numpy(), expected_p[:, columns])
+    np.testing.assert_allclose(jacobian.rot[0].numpy(), expected_r[:, columns])
+
+
+def test_jacobian_frame_and_reference_guards_are_unchanged(tiny_env) -> None:
+    """The world-frame and body-origin reference guards still reject other values."""
+    query = _query(tiny_env)
+    target = EntityRef("body", "base")
+
+    with pytest.raises(QueryCapabilityError, match="frame='local'"):
+        query.kinematics.jacobian(target, frame="local")
+    with pytest.raises(QueryCapabilityError, match="reference='com'"):
+        query.kinematics.jacobian(target, reference="com")
 
 
 def test_contacts_without_a_declared_group_are_capability_gated(tiny_env) -> None:

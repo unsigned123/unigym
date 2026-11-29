@@ -8,7 +8,7 @@ import mujoco
 import numpy as np
 import pytest
 
-from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
+from unigym.backends.shared.mjfamily.quantity import JacobianTarget, MjFamilyQuantity
 from unigym.contacts.base import ContactGroupSpec
 from unigym.contacts.inventory import ContactBodyAddress, ContactInventory
 from unigym.contacts.manager import ContactManager
@@ -825,6 +825,125 @@ def test_body_less_com_falls_back_to_the_canonical_base_body():
     body_id = int(env.mj_model.body("base").id)
     out = MjFamilyQuantity(env).read("articulation/arm/com")
     np.testing.assert_array_equal(out[0], _com_reference(env.mj_model, data, body_id, False))
+
+
+def _jacobian_reference(model, data, kind: str, native_id: int, point=None):
+    """The direct ``mj_jac*`` translational/rotational reference pair."""
+    jacp = np.zeros((3, model.nv), dtype=np.float64)
+    jacr = np.zeros((3, model.nv), dtype=np.float64)
+    if kind == "body":
+        mujoco.mj_jacBody(model, data, jacp, jacr, native_id)
+    elif kind == "site":
+        mujoco.mj_jacSite(model, data, jacp, jacr, native_id)
+    elif kind == "com_body":
+        mujoco.mj_jacBodyCom(model, data, jacp, jacr, native_id)
+    elif kind == "com_subtree":
+        mujoco.mj_jacSubtreeCom(model, data, jacp, native_id)
+    else:
+        mujoco.mj_jac(model, data, jacp, jacr, point, native_id)
+    return jacp, jacr
+
+
+def test_read_jacobian_body_matches_mj_jacbody():
+    """A body target reads the compiled body Jacobian as detached float64."""
+    env, data = _env()
+    body_id = int(env.mj_model.body("tip").id)
+    expected_p, expected_r = _jacobian_reference(env.mj_model, data, "body", body_id)
+
+    jacp, jacr = MjFamilyQuantity(env).read_jacobian(JacobianTarget("body", body_id))
+
+    assert jacp.dtype == np.float64
+    assert jacr.dtype == np.float64
+    assert jacp.shape == (1, 3, env.mj_model.nv)
+    np.testing.assert_array_equal(jacp[0], expected_p)
+    np.testing.assert_array_equal(jacr[0], expected_r)
+
+
+def test_read_jacobian_site_matches_mj_jacsite():
+    """A site target reads the compiled site Jacobian."""
+    env, data = _env()
+    site_id = int(env.mj_model.site("ee").id)
+    expected_p, expected_r = _jacobian_reference(env.mj_model, data, "site", site_id)
+
+    jacp, jacr = MjFamilyQuantity(env).read_jacobian(JacobianTarget("site", site_id))
+
+    np.testing.assert_array_equal(jacp[0], expected_p)
+    np.testing.assert_array_equal(jacr[0], expected_r)
+
+
+def test_read_jacobian_com_body_matches_mj_jacbodycom():
+    """A body-COM target reads ``mj_jacBodyCom`` including its rotational block."""
+    env, data = _env()
+    body_id = int(env.mj_model.body("base").id)
+    expected_p, expected_r = _jacobian_reference(env.mj_model, data, "com_body", body_id)
+
+    jacp, jacr = MjFamilyQuantity(env).read_jacobian(JacobianTarget("com_body", body_id))
+
+    np.testing.assert_array_equal(jacp[0], expected_p)
+    np.testing.assert_array_equal(jacr[0], expected_r)
+
+
+def test_read_jacobian_com_subtree_is_translation_only():
+    """A subtree-COM target reads ``mj_jacSubtreeCom`` and leaves rotation zero."""
+    env, data = _env()
+    body_id = int(env.mj_model.body("base").id)
+    expected_p, _ = _jacobian_reference(env.mj_model, data, "com_subtree", body_id)
+
+    jacp, jacr = MjFamilyQuantity(env).read_jacobian(JacobianTarget("com_subtree", body_id))
+
+    np.testing.assert_array_equal(jacp[0], expected_p)
+    np.testing.assert_array_equal(jacr[0], np.zeros((3, env.mj_model.nv)))
+
+
+def test_read_jacobian_point_matches_mj_jac():
+    """A point target carries the world point into ``mj_jac``."""
+    env, data = _env()
+    model = env.mj_model
+    body_id = int(model.body("tip").id)
+    point = np.ascontiguousarray(data.xpos[body_id], dtype=np.float64)
+    expected_p, expected_r = _jacobian_reference(model, data, "point", body_id, point)
+
+    jacp, jacr = MjFamilyQuantity(env).read_jacobian(JacobianTarget("point", body_id, point))
+
+    np.testing.assert_array_equal(jacp[0], expected_p)
+    np.testing.assert_array_equal(jacr[0], expected_r)
+
+
+def test_read_jacobian_selects_env_rows_in_order_and_keeps_empty_selection():
+    """Jacobian rows follow the caller env order; an empty selection is (0, 3, nv)."""
+    env, _ = _env(num_envs=3)
+    model = env.mj_model
+    body_id = int(model.body("tip").id)
+    target = JacobianTarget("body", body_id)
+    primitive = MjFamilyQuantity(env)
+
+    jacp, jacr = primitive.read_jacobian(target, [2, 0])
+
+    expected = [
+        _jacobian_reference(model, env.mj_datas[index], "body", body_id) for index in (2, 0)
+    ]
+    np.testing.assert_array_equal(jacp, np.stack([row[0] for row in expected], axis=0))
+    np.testing.assert_array_equal(jacr, np.stack([row[1] for row in expected], axis=0))
+    assert jacp.shape == (2, 3, model.nv)
+
+    empty_p, empty_r = primitive.read_jacobian(target, [])
+    assert empty_p.shape == (0, 3, model.nv)
+    assert empty_r.shape == (0, 3, model.nv)
+
+
+def test_read_jacobian_bound_datas_view_reads_the_selected_copy():
+    """A bound ``datas`` view reads its own row, not the live state."""
+    env, _ = _env(num_envs=3)
+    model = env.mj_model
+    body_id = int(model.body("tip").id)
+    target = JacobianTarget("body", body_id)
+    bound = MjFamilyQuantity(env, datas=[env.mj_datas[2]])
+
+    jacp, jacr = bound.read_jacobian(target, [0])
+
+    expected_p, expected_r = _jacobian_reference(model, env.mj_datas[2], "body", body_id)
+    np.testing.assert_array_equal(jacp[0], expected_p)
+    np.testing.assert_array_equal(jacr[0], expected_r)
 
 
 _CONTACT_XML = """

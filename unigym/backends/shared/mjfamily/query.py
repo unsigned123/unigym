@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 import numpy as np
 import torch
 
-from unigym.backends.shared.mjfamily.quantity import MjFamilyQuantity
+from unigym.backends.shared.mjfamily.quantity import JacobianTarget, MjFamilyQuantity
 from unigym.contacts.points import ContactPoints, resolve_scene_names
 from unigym.core import quat as quat_math
 from unigym.env.backends.base import normalize_state_env_ids
@@ -1072,25 +1072,16 @@ class _KinematicsQuery(_QueryPart):
             )
         art_name = self._articulation_for(target, articulation)
         columns, layout = self._columns(art_name)
-        ids, datas = self._frames(env)
-        model = self._env.mj_model
-        transl: list[np.ndarray] = []
-        rot: list[np.ndarray] = []
-        zeros = np.zeros((3, len(columns)), dtype=np.float64)
-        for data in datas:
-            jacp = np.zeros((3, model.nv), dtype=np.float64)
-            jacr = np.zeros((3, model.nv), dtype=np.float64)
-            self._fill(data, jacp, jacr, target, art_name)
-            transl.append(np.asarray(jacp[:, columns], dtype=np.float64))
-            rot.append(np.asarray(jacr[:, columns], dtype=np.float64) if rotational else zeros)
-        return Jacobian(
-            ids,
-            torch.tensor(np.stack(transl, axis=0) if transl else np.empty((0, 3, layout.nv))),
-            torch.tensor(np.stack(rot, axis=0) if rot else np.empty((0, 3, layout.nv))),
-            layout,
-            frame,
-            reference,
+        resolved = self._jacobian_target(target, art_name)
+        ids, primitive, selection = self._primitive(env)
+        jacp, jacr = primitive.read_jacobian(resolved, selection)
+        transl = np.ascontiguousarray(jacp[:, :, columns], dtype=np.float64)
+        rot = (
+            np.ascontiguousarray(jacr[:, :, columns], dtype=np.float64)
+            if rotational
+            else np.zeros((jacp.shape[0], 3, len(columns)), dtype=np.float64)
         )
+        return Jacobian(ids, torch.tensor(transl), torch.tensor(rot), layout, frame, reference)
 
     def object_jacobian(
         self,
@@ -1117,30 +1108,18 @@ class _KinematicsQuery(_QueryPart):
                 f"reference={reference!r}; use 'body_origin' or 'com'",
             )
         body_id, _, dof_adr = self._object_addresses("jacobian.object", ref)
-        model = self._env.mj_model
         columns = np.arange(dof_adr, dof_adr + 6, dtype=np.int64)
         layout = _object_layout(ref.name)
-        ids, datas = self._frames(env)
-        transl: list[np.ndarray] = []
-        rot: list[np.ndarray] = []
-        zeros = np.zeros((3, len(columns)), dtype=np.float64)
-        for data in datas:
-            jacp = np.zeros((3, model.nv), dtype=np.float64)
-            jacr = np.zeros((3, model.nv), dtype=np.float64)
-            if reference == "body_origin":
-                mujoco.mj_jacBody(model, data, jacp, jacr, body_id)
-            else:
-                mujoco.mj_jacBodyCom(model, data, jacp, jacr, body_id)
-            transl.append(np.asarray(jacp[:, columns], dtype=np.float64))
-            rot.append(np.asarray(jacr[:, columns], dtype=np.float64) if rotational else zeros)
-        return Jacobian(
-            ids,
-            torch.tensor(np.stack(transl, axis=0) if transl else np.empty((0, 3, layout.nv))),
-            torch.tensor(np.stack(rot, axis=0) if rot else np.empty((0, 3, layout.nv))),
-            layout,
-            frame,
-            reference,
+        kind: Literal["body", "com_body"] = "body" if reference == "body_origin" else "com_body"
+        ids, primitive, selection = self._primitive(env)
+        jacp, jacr = primitive.read_jacobian(JacobianTarget(kind, body_id), selection)
+        transl = np.ascontiguousarray(jacp[:, :, columns], dtype=np.float64)
+        rot = (
+            np.ascontiguousarray(jacr[:, :, columns], dtype=np.float64)
+            if rotational
+            else np.zeros((jacp.shape[0], 3, len(columns)), dtype=np.float64)
         )
+        return Jacobian(ids, torch.tensor(transl), torch.tensor(rot), layout, frame, reference)
 
     def _articulation_for(
         self,
@@ -1194,35 +1173,25 @@ class _KinematicsQuery(_QueryPart):
             "pass articulation=... for a multi-articulation run",
         )
 
-    def _fill(
+    def _jacobian_target(
         self,
-        data: mujoco.MjData,
-        jacp: np.ndarray,
-        jacr: np.ndarray,
         target: EntityRef | ComRef | PointRef,
         articulation: str,
-    ) -> None:
-        model = self._env.mj_model
+    ) -> JacobianTarget:
+        """Resolve one IR/engine target to a neutral compiled target."""
         if isinstance(target, PointRef):
             body_id = self._body_id(self._body_row(target.entity.name, articulation))
             point = np.ascontiguousarray(target.point_w.numpy(), dtype=np.float64)
-            mujoco.mj_jac(model, data, jacp, jacr, point, body_id)
-            return
+            return JacobianTarget("point", body_id, point)
         if isinstance(target, ComRef):
             body_id = self._com_body_id(target, articulation)
-            if target.subtree:
-                mujoco.mj_jacSubtreeCom(model, data, jacp, body_id)
-            else:
-                mujoco.mj_jacBodyCom(model, data, jacp, jacr, body_id)
-            return
+            return JacobianTarget("com_subtree" if target.subtree else "com_body", body_id)
         if target.kind == "body":
             body_id = self._body_id(self._body_row(target.name, articulation))
-            mujoco.mj_jacBody(model, data, jacp, jacr, body_id)
-            return
+            return JacobianTarget("body", body_id)
         if target.kind == "site":
             site_id = self._site_id(self._site_row(target.name, articulation))
-            mujoco.mj_jacSite(model, data, jacp, jacr, site_id)
-            return
+            return JacobianTarget("site", site_id)
         raise QueryCapabilityError(
             self._query.backend,
             "jacobian.geom",

@@ -13,17 +13,21 @@ for linear velocity.  Free rigid props own a compiled free joint, so their
 world pose/twist read at the prop backend's free addresses.  Applied joint
 torque reads ``qfrc_actuator`` in full/asset order.  Actuator channels read the
 compiled ``MjData`` ctrl/force/length/velocity arrays by native actuator name,
-or by compiled id for an unnamed actuator.
+or by compiled id for an unnamed actuator.  Jacobian reads dispatch one neutral
+``JacobianTarget`` to the compiled ``mj_jac*`` calls.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Protocol, overload
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal, Protocol, overload
 
 import numpy as np
 
 if TYPE_CHECKING:
+    import mujoco
+
     from unigym.contacts.manager import ContactManager
     from unigym.model import ModelSet
 
@@ -36,7 +40,7 @@ from unigym.env.backends.quantity import (
 )
 from unigym.query.base import CONTACT_SCAN_GROUP
 
-__all__ = ["MjFamilyQuantity"]
+__all__ = ["JacobianTarget", "MjFamilyQuantity"]
 
 _JOINT_LEAVES: dict[str, tuple[str, str, str]] = {
     "joint_position": ("jadr_art", "qpos", "rad"),
@@ -69,6 +73,51 @@ _ACTUATOR_LEAVES: dict[str, str] = {
     "length": "actuator_length",
     "velocity": "actuator_velocity",
 }
+
+JacobianKind = Literal["body", "site", "com_body", "com_subtree", "point"]
+
+_JACOBIAN_KINDS = frozenset({"body", "site", "com_body", "com_subtree", "point"})
+
+
+@dataclass(frozen=True, eq=False)
+class JacobianTarget:
+    """One compiled Jacobian target resolved by the caller.
+
+    ``native_id`` is a compiled body id for ``body``/``com_body``/
+    ``com_subtree``/``point`` and a compiled site id for ``site``.  ``point`` is
+    a world point in ``(3,)`` float64 order and is set only for
+    ``kind="point"``.
+    """
+
+    kind: JacobianKind
+    native_id: int
+    point: np.ndarray | None = None
+
+    def __post_init__(self) -> None:
+        """Reject an unknown kind, a bad id, and a misplaced or malformed point."""
+        if self.kind not in _JACOBIAN_KINDS:
+            raise ValueError(
+                f"JacobianTarget.kind must be one of {sorted(_JACOBIAN_KINDS)}, "
+                f"got {self.kind!r}"
+            )
+        if isinstance(self.native_id, bool) or not isinstance(self.native_id, int):
+            raise ValueError(
+                f"JacobianTarget.native_id must be an int, got {type(self.native_id).__name__}"
+            )
+        if self.native_id < 0:
+            raise ValueError(f"JacobianTarget.native_id must be >= 0, got {self.native_id}")
+        if self.kind != "point":
+            if self.point is not None:
+                raise ValueError("JacobianTarget.point is only valid for kind='point'")
+            return
+        if self.point is None:
+            raise ValueError("JacobianTarget.point is required for kind='point'")
+        point = np.ascontiguousarray(self.point, dtype=np.float64)
+        if point.shape != (3,):
+            raise ValueError(f"JacobianTarget.point must have shape (3,), got {point.shape}")
+        if not np.isfinite(point).all():
+            raise ValueError(f"JacobianTarget.point must be finite, got {point.tolist()}")
+        object.__setattr__(self, "point", point)
 
 
 class _MjContactList(Protocol):
@@ -705,6 +754,75 @@ class MjFamilyQuantity:
         if site_id < 0 or site_id >= limit:
             raise UnknownQuantityError(f"site id {site_id} outside [0, {limit})")
         return self._read_site(site_id, self._env_ids(env_ids))
+
+    def read_jacobian(
+        self,
+        target: JacobianTarget,
+        env_ids: Sequence[int] | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Read one target's translational and rotational Jacobians.
+
+        Returns detached float64 ``(N, 3, nv)`` arrays in the caller's env
+        order.  A ``com_subtree`` target has a zero rotational block.  The
+        selected live rows, or the bound ``datas`` view, are read without
+        writing engine state.
+        """
+        import mujoco
+
+        model = self._env.mj_model
+        if not isinstance(model, mujoco.MjModel):
+            raise UnsupportedQuantityError(
+                "Jacobian reads require a compiled MuJoCo model and data objects"
+            )
+        width = int(model.nv)
+        ids = self._env_ids(env_ids)
+        transl: list[np.ndarray] = []
+        rotational: list[np.ndarray] = []
+        for index in ids:
+            data = self._datas[index]
+            if not isinstance(data, mujoco.MjData):
+                raise UnsupportedQuantityError(
+                    "Jacobian reads require a compiled MuJoCo model and data objects"
+                )
+            jacp = np.zeros((3, width), dtype=np.float64)
+            jacr = np.zeros((3, width), dtype=np.float64)
+            self._fill_jacobian(model, data, target, jacp, jacr)
+            transl.append(jacp)
+            rotational.append(jacr)
+        if not transl:
+            return (
+                np.empty((0, 3, width), dtype=np.float64),
+                np.empty((0, 3, width), dtype=np.float64),
+            )
+        return np.stack(transl, axis=0), np.stack(rotational, axis=0)
+
+    @staticmethod
+    def _fill_jacobian(
+        model: mujoco.MjModel,
+        data: mujoco.MjData,
+        target: JacobianTarget,
+        jacp: np.ndarray,
+        jacr: np.ndarray,
+    ) -> None:
+        """Dispatch one target to its compiled ``mj_jac*`` read (no writes)."""
+        import mujoco
+
+        native_id = target.native_id
+        if target.kind == "body":
+            mujoco.mj_jacBody(model, data, jacp, jacr, native_id)
+        elif target.kind == "site":
+            mujoco.mj_jacSite(model, data, jacp, jacr, native_id)
+        elif target.kind == "com_body":
+            mujoco.mj_jacBodyCom(model, data, jacp, jacr, native_id)
+        elif target.kind == "com_subtree":
+            mujoco.mj_jacSubtreeCom(model, data, jacp, native_id)
+        elif target.kind == "point":
+            point = target.point
+            if point is None:
+                raise UnknownQuantityError("a point Jacobian target requires a world point")
+            mujoco.mj_jac(model, data, jacp, jacr, point, native_id)
+        else:
+            raise UnknownQuantityError(f"unknown Jacobian target kind {target.kind!r}")
 
     def read_actuator(
         self,
