@@ -806,11 +806,17 @@ class _StateQuery(_QueryPart):
         env: EnvSelection = None,
     ) -> Pose:
         self._open()
+        # Keep the IR guards; the primitive resolves by the compiled body name.
         body_id = self._body_id(self._body_row(name, articulation))
+        native_name = self._env.mj_model.body(body_id).name
         ids, datas = self._frames(env)
-        positions = [np.asarray(data.xpos[body_id], dtype=np.float64) for data in datas]
-        quats = [np.asarray(data.xquat[body_id], dtype=np.float64) for data in datas]
-        return Pose(ids, _tensor(_stack(positions, 3)), _tensor(_stack(quats, 4)))
+        primitive = MjFamilyQuantity(self._env, datas=datas)
+        selection = list(range(len(datas)))
+        if native_name:
+            values = primitive.read(f"body/{native_name}/pose", selection)
+        else:
+            values = primitive.read_body(body_id, selection)
+        return Pose(ids, _tensor(values[:, :3]), _tensor(values[:, 3:7]))
 
     def site_pose(
         self,

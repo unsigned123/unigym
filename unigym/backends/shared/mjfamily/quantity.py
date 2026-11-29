@@ -6,7 +6,8 @@ stays on ``jadr_pol`` / ``jdr_pol`` and is a tick-projection concern, not a
 primitive concern.  The free-root base pose and world twist are read at the
 compiled free-joint addresses; a fixed root cannot serve them.  Native model
 sites are read from ``site_xpos`` / ``site_xmat``; body-composed sites are not
-engine sites and stay outside this primitive.  Free rigid props own a compiled
+engine sites and stay outside this primitive.  Native model bodies are read from
+``xpos`` / ``xquat`` by compiled body name.  Free rigid props own a compiled
 free joint, so their world pose/twist read at the prop backend's free addresses.
 Applied joint torque reads ``qfrc_actuator`` in full/asset order.  Actuator
 channels read the compiled ``MjData`` ctrl/force/length/velocity arrays by
@@ -48,6 +49,9 @@ _OBJECT_LEAVES: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
 _SITE_POSE_LEAF = "pose"
 _SITE_POSE_ORDER = ("x", "y", "z", "qw", "qx", "qy", "qz")
 
+_BODY_POSE_LEAF = "pose"
+_BODY_POSE_ORDER = ("x", "y", "z", "qw", "qx", "qy", "qz")
+
 _ACTUATOR_LEAVES: dict[str, str] = {
     "ctrl": "ctrl",
     "force": "actuator_force",
@@ -77,6 +81,16 @@ class _MjData(Protocol):
     @property
     def site_xmat(self) -> np.ndarray:
         """Per-site world rotation matrices, row-major."""
+        ...
+
+    @property
+    def xpos(self) -> np.ndarray:
+        """Per-body world positions."""
+        ...
+
+    @property
+    def xquat(self) -> np.ndarray:
+        """Per-body world quaternions, wxyz."""
         ...
 
     @property
@@ -133,6 +147,20 @@ class _MjSiteRow(Protocol):
         ...
 
 
+class _MjBodyRow(Protocol):
+    """One compiled model body row."""
+
+    @property
+    def id(self) -> int:
+        """Native body id."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Native body name (empty when unnamed)."""
+        ...
+
+
 class _MjModel(Protocol):
     """The compiled model fields this primitive reads."""
 
@@ -167,6 +195,13 @@ class _MjModel(Protocol):
 
     @overload
     def site(self, name: str, /) -> _MjSiteRow: ...
+
+    # Resolve a body row by id or native name.
+    @overload
+    def body(self, index: int, /) -> _MjBodyRow: ...
+
+    @overload
+    def body(self, name: str, /) -> _MjBodyRow: ...
 
     # Resolve an actuator row by id or native name.
     @overload
@@ -255,7 +290,7 @@ class MjFamilyQuantity:
         self._datas = env.mj_datas if datas is None else datas
 
     def quantities(self) -> Mapping[str, QuantitySpec]:
-        """Return joint, torque, free-root, free-prop, site and actuator quantities."""
+        """Return joint, torque, free-root, free-prop, site, body and actuator quantities."""
         out: dict[str, QuantitySpec] = {}
         for name, art in self._env.articulations.items():
             for leaf in _JOINT_LEAVES:
@@ -287,10 +322,19 @@ class MjFamilyQuantity:
             if site_name:
                 qid = f"site/{site_name}/{_SITE_POSE_LEAF}"
                 out[qid] = self.describe(qid)
+        for index in range(int(model.nbody)):
+            body_name = model.body(index).name
+            if body_name:
+                qid = f"body/{body_name}/{_BODY_POSE_LEAF}"
+                out[qid] = self.describe(qid)
         return out
 
     def describe(self, qid: str) -> QuantitySpec:
         """Return the canonical contract of *qid*."""
+        body_name = self._body_name(qid)
+        if body_name is not None:
+            self._body_id(qid, body_name)
+            return QuantitySpec(qid=qid, shape=(7,), order=_BODY_POSE_ORDER, frame="world")
         site_name = self._site_name(qid)
         if site_name is not None:
             self._site_id(qid, site_name)
@@ -336,6 +380,10 @@ class MjFamilyQuantity:
 
     def read(self, qid: str, env_ids: Sequence[int] | None = None) -> np.ndarray:
         """Read one quantity; the result is a detached ``(N, ...)`` array."""
+        body_name = self._body_name(qid)
+        if body_name is not None:
+            body_id = self._body_id(qid, body_name)
+            return self._read_body(body_id, self._env_ids(env_ids))
         site_name = self._site_name(qid)
         if site_name is not None:
             site_id = self._site_id(qid, site_name)
@@ -456,6 +504,28 @@ class MjFamilyQuantity:
         mujoco.mju_mat2Quat(quat, matrix)
         return np.concatenate((pos, quat))
 
+    def _read_body(self, body_id: int, ids: list[int]) -> np.ndarray:
+        """Read one native body's world pose for the selected env rows."""
+        rows = [self._body_row(self._datas[index], body_id) for index in ids]
+        if not rows:
+            return np.empty((0, 7), dtype=np.float64)
+        return np.stack(rows, axis=0)
+
+    @staticmethod
+    def _body_row(data: _MjData, body_id: int) -> np.ndarray:
+        """Read one env's native body pose as detached float64 ``[pos, wxyz]``."""
+        pos = np.asarray(data.xpos[body_id], dtype=np.float64)
+        quat = np.asarray(data.xquat[body_id], dtype=np.float64)
+        return np.concatenate((pos, quat))
+
+    def read_body(self, body_id: int, env_ids: Sequence[int] | None = None) -> np.ndarray:
+        """Read one native body pose by compiled id."""
+        body_id = int(body_id)
+        limit = int(self._env.mj_model.nbody)
+        if body_id < 0 or body_id >= limit:
+            raise UnknownQuantityError(f"body id {body_id} outside [0, {limit})")
+        return self._read_body(body_id, self._env_ids(env_ids))
+
     def read_site(self, site_id: int, env_ids: Sequence[int] | None = None) -> np.ndarray:
         """Read one native site pose by compiled id."""
         site_id = int(site_id)
@@ -533,9 +603,17 @@ class MjFamilyQuantity:
         legal = " | ".join(sorted((*_JOINT_LEAVES, *_BASE_LEAVES)))
         raise UnknownQuantityError(
             f"unknown quantity {qid!r}; expected articulation/<name>/<{legal}>, "
-            f"object/<name>/pose|twist_w, site/<name>/pose or "
+            f"object/<name>/pose|twist_w, site/<name>/pose, body/<name>/pose or "
             f"actuator/<name>/ctrl|force|length|velocity"
         )
+
+    @staticmethod
+    def _body_name(qid: str) -> str | None:
+        """Return the native body name from a ``body/<name>/pose`` qid, if any."""
+        parts = qid.split("/")
+        if len(parts) == 3 and parts[0] == "body" and parts[2] == _BODY_POSE_LEAF:
+            return parts[1]
+        return None
 
     @staticmethod
     def _site_name(qid: str) -> str | None:
@@ -587,6 +665,17 @@ class MjFamilyQuantity:
         if dof < 0 or dof + 6 > int(model.nv):
             raise UnknownQuantityError(f"{qid!r}: dof address {dof} outside [0, {int(model.nv)})")
         return body_id, qpos, dof
+
+    def _body_id(self, qid: str, name: str) -> int:
+        """Resolve one native model body by name, or fail with the available names."""
+        model = self._env.mj_model
+        rows = (model.body(index) for index in range(int(model.nbody)))
+        available = [row.name for row in rows if row.name]
+        if not name or name not in available:
+            raise UnknownQuantityError(
+                f"{qid!r}: unknown body {name!r}; available: {sorted(available)}"
+            )
+        return int(model.body(name).id)
 
     def _site_id(self, qid: str, name: str) -> int:
         """Resolve one native model site by name, or fail with the available names."""

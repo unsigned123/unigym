@@ -58,6 +58,9 @@ _XML = """
         </body>
       </body>
     </body>
+    <body pos="-0.4 -0.3 0.6">
+      <geom size=".03"/>
+    </body>
   </worldbody>
   <actuator>
     <motor name="shoulder_motor" joint="shoulder"/>
@@ -508,6 +511,49 @@ def test_fixed_root_query_errors_are_unchanged():
         query.state.root_pose(_ARM)
     with pytest.raises(QueryReferenceError):
         query.state.root_state(_ARM)
+
+
+def _native_body_reference(data: mujoco.MjData, body_id: int) -> tuple[np.ndarray, np.ndarray]:
+    """Direct ``xpos``/``xquat`` world pose reference."""
+    return (
+        np.asarray(data.xpos[body_id], dtype=np.float64),
+        np.asarray(data.xquat[body_id], dtype=np.float64),
+    )
+
+
+def _unnamed_body(face: _EnvFace) -> tuple[int, str]:
+    """Return the compiled id and IR synthetic name of the unnamed body."""
+    body_id = next(
+        index for index in range(face.mj_model.nbody) if not face.mj_model.body(index).name
+    )
+    ir = face.model_set.merged or next(iter(face.model_set.articulations.values()))
+    name = next(body.name for body in ir.bodies if body.body_id == body_id)
+    return body_id, name
+
+
+def test_query_body_pose_matches_direct_mjdata_reference_element_exact():
+    """A live body pose equals the direct ``xpos``/``xquat`` read."""
+    face = _face()
+    body_id = int(face.mj_model.body("tip").id)
+    pose = MjFamilyQuery(face).state.body_pose("tip")
+
+    assert pose.pos_w.dtype == torch.float64
+    for row, data in enumerate(face.mj_datas):
+        pos, quat_w = _native_body_reference(data, body_id)
+        np.testing.assert_array_equal(pose.pos_w[row].numpy(), pos)
+        np.testing.assert_array_equal(pose.quat_wxyz[row].numpy(), quat_w)
+
+
+def test_query_unnamed_body_pose_uses_the_by_id_fallback():
+    """An unnamed compiled body still reads by id through its IR name."""
+    face = _face()
+    body_id, name = _unnamed_body(face)
+    pose = MjFamilyQuery(face).state.body_pose(name)
+
+    for row, data in enumerate(face.mj_datas):
+        pos, quat_w = _native_body_reference(data, body_id)
+        np.testing.assert_array_equal(pose.pos_w[row].numpy(), pos)
+        np.testing.assert_array_equal(pose.quat_wxyz[row].numpy(), quat_w)
 
 
 def _native_site_reference(data: mujoco.MjData, site_id: int) -> tuple[np.ndarray, np.ndarray]:

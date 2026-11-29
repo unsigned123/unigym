@@ -37,6 +37,9 @@ _XML = """
       <freejoint name="Prop_crate_free"/>
       <geom size=".05"/>
     </body>
+    <body pos="-0.5 0.0 0.6">
+      <geom size=".03"/>
+    </body>
   </worldbody>
   <actuator>
     <motor name="shoulder_motor" joint="shoulder"/>
@@ -150,7 +153,7 @@ def test_describe_reports_the_canonical_contract():
     assert spec.unit == "rad/s"
 
 
-def test_quantities_lists_joint_torque_base_object_and_named_site_leaves():
+def test_quantities_lists_joint_torque_base_object_named_body_and_site_leaves():
     env, _ = _env()
     names = set(MjFamilyQuantity(env).quantities())
     assert names == {
@@ -162,6 +165,11 @@ def test_quantities_lists_joint_torque_base_object_and_named_site_leaves():
         "object/crate/pose",
         "object/crate/twist_w",
         "site/ee/pose",
+        "body/world/pose",
+        "body/base/pose",
+        "body/link/pose",
+        "body/tip/pose",
+        "body/Prop_crate/pose",
         "actuator/shoulder_motor/ctrl",
         "actuator/shoulder_motor/force",
         "actuator/shoulder_motor/length",
@@ -285,6 +293,78 @@ def test_unknown_site_names_the_available_sites():
         MjFamilyQuantity(env).read("site/missing/pose")
     with pytest.raises(UnknownQuantityError, match="ee"):
         MjFamilyQuantity(env).describe("site/missing/pose")
+
+
+def test_describe_reports_the_native_body_contract():
+    """A native body pose is world wxyz, unitless, from ``xpos``/``xquat``."""
+    env, _ = _env()
+    spec = MjFamilyQuantity(env).describe("body/tip/pose")
+    assert spec.qid == "body/tip/pose"
+    assert spec.shape == (7,)
+    assert spec.order == ("x", "y", "z", "qw", "qx", "qy", "qz")
+    assert spec.frame == "world"
+    assert spec.unit is None
+
+
+def _body_row(data, body_id: int) -> np.ndarray:
+    """The direct ``xpos``/``xquat`` reference row for one compiled body."""
+    return np.concatenate(
+        (
+            np.asarray(data.xpos[body_id], dtype=np.float64),
+            np.asarray(data.xquat[body_id], dtype=np.float64),
+        )
+    )
+
+
+def test_read_body_pose_is_world_wxyz_float64_and_detached():
+    """The native body pose is the compiled ``xpos``/``xquat`` row, detached."""
+    env, data = _env()
+    body_id = int(env.mj_model.body("tip").id)
+    expected = _body_row(data, body_id)
+    out = MjFamilyQuantity(env).read("body/tip/pose")
+    assert out.dtype == np.float64
+    assert out.shape == (1, 7)
+    np.testing.assert_array_equal(out[0], expected)
+    out[0, 0] = 99.0
+    assert data.xpos[body_id][0] != 99.0
+
+
+def test_body_read_selects_env_rows_and_keeps_empty_selection():
+    """A body read keeps the caller env order and the empty selection."""
+    env, _ = _env(num_envs=3)
+    body_id = int(env.mj_model.body("tip").id)
+    primitive = MjFamilyQuantity(env)
+    out = primitive.read("body/tip/pose", env_ids=[2, 0])
+    expected = np.stack(
+        [_body_row(env.mj_datas[index], body_id) for index in (2, 0)],
+        axis=0,
+    )
+    assert out.shape == (2, 7)
+    np.testing.assert_array_equal(out, expected)
+    assert primitive.read("body/tip/pose", env_ids=[]).shape == (0, 7)
+
+
+def test_unknown_body_names_the_available_bodies():
+    """An unknown body is fail-fast and lists the named compiled rows."""
+    env, _ = _env()
+    primitive = MjFamilyQuantity(env)
+    with pytest.raises(UnknownQuantityError, match="available"):
+        primitive.read("body/missing/pose")
+    with pytest.raises(UnknownQuantityError, match="tip"):
+        primitive.describe("body/missing/pose")
+
+
+def test_read_body_by_id_serves_an_unnamed_body():
+    """The by-id reader serves a body that has no compiled name."""
+    env, data = _env()
+    model = env.mj_model
+    unnamed = next(index for index in range(model.nbody) if not model.body(index).name)
+    primitive = MjFamilyQuantity(env)
+    np.testing.assert_array_equal(primitive.read_body(unnamed)[0], _body_row(data, unnamed))
+    with pytest.raises(UnknownQuantityError, match="outside"):
+        primitive.read_body(model.nbody)
+    with pytest.raises(UnknownQuantityError, match="outside"):
+        primitive.read_body(-1)
 
 
 def test_half_resolved_free_root_pose_ok_and_twist_unsupported():
