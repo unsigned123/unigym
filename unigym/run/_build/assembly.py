@@ -14,14 +14,18 @@ from typing import TYPE_CHECKING, TypeAlias
 from unigym._typing import JsonValue
 from unigym.camera import CameraSet
 from unigym.run.passive import declare_passive_joints
-from unigym.run.sink import CollectSinkSpec, SinkSpec, validate_sink_declarations
+from unigym.runner.sinks.declarations import (
+    CollectSinkSpec,
+    SinkSpec,
+    validate_sink_declarations,
+)
 from unigym.run.spec import require_backend_name
 
 from ._shared import _json_list, _list_section, _section
 
 if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
-    from unigym.run.sink import SinkContext, SinkDeclaration
+    from unigym.runner.sinks.declarations import SinkContext, SinkDeclaration
     from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
     from unigym.sink import Sink
     from unigym.world import World

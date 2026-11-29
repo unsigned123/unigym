@@ -9,8 +9,8 @@ import pytest
 import torch
 
 from unigym._typing import JsonValue
-from unigym.run import SinkContext
 from unigym.run.spec import build_spec
+from unigym.runner.sinks import SinkContext
 from unigym.values import ValuePublisher, ValueStore
 
 
@@ -110,7 +110,7 @@ def test_collect_sink_spec_is_inert_immutable_data() -> None:
     """The built-in collect selection carries no options or live resources."""
     from dataclasses import fields
 
-    from unigym.run import CollectSinkSpec
+    from unigym.runner.sinks import CollectSinkSpec
 
     declaration = CollectSinkSpec()
 

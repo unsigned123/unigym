@@ -213,7 +213,7 @@ source_modules = [
     "unigym.director",
     # Only the truly neutral run modules; run.build/run.api are composition.
     "unigym.run.spec",
-    "unigym.run.sink",
+    "unigym.runner.sinks.declarations",
 ]
 forbidden_modules = ["unigym.backends", "unigym.backends.**"]
 

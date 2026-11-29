@@ -1308,7 +1308,7 @@ sinks:
 - the factory signature is `make_sink(ctx: SinkContext) -> Sink`:
 
 ```python
-from unigym.run.sink import SinkContext
+from unigym.runner.sinks import SinkContext
 from unigym.sink import Sink
 
 def make_acme_sink(ctx: SinkContext) -> Sink: ...

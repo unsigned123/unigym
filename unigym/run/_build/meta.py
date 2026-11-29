@@ -26,7 +26,7 @@ from unigym.runtime.controllers import (
 )
 from unigym.terminations import TerminationGroup, build_termination_group
 
-from ..sink import CollectSinkSpec, SinkSpec
+from unigym.runner.sinks.declarations import CollectSinkSpec, SinkSpec
 from ._shared import _ISAACLAB_FAMILY_BACKENDS, _config_float, _config_int, _config_list
 from .bridge import _build_bridge_and_wiring
 from .env import (
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from unigym.runtime.bridge import Bridge
 
     from ..api import Run
-    from ..sink import SinkFactory
+    from unigym.runner.sinks.declarations import SinkFactory
 
     from ._shared import RunEnv
 
@@ -171,7 +171,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         selections = (CollectSinkSpec(),)
     # Resolve configured sink factories before env construction: a bad import
     # path must fail here, never after a half-built backend.
-    from ..sink import resolve_sink_factory
+    from unigym.runner.sinks.declarations import resolve_sink_factory
 
     selected_sink_factories: tuple[SinkFactory | None, ...] = tuple(
         (

@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from unigym.run import CollectSinkSpec, SinkSpec
     from unigym.run.api import Run
+    from unigym.runner.sinks import CollectSinkSpec, SinkSpec
 
 _TINY_ARM = Path(__file__).resolve().parents[1] / "_support" / "data" / "tiny_arm.xml"
 _FLOOR_XML = (
@@ -116,14 +116,14 @@ def build_and_run_default_collect(world_dir: Path) -> None:
 
 def build_and_run_collect_selection(world_dir: Path) -> None:
     """Run one tiny-arm collect selection (``sinks=[CollectSinkSpec()]``)."""
-    from unigym.run import CollectSinkSpec
+    from unigym.runner.sinks import CollectSinkSpec
 
     _run_selected_sink(_run_declaration(world_dir, sinks=[CollectSinkSpec()]))
 
 
 def build_and_run_custom_selection(world_dir: Path) -> None:
     """Run one tiny-arm custom selection through the ``sinks=`` path."""
-    from unigym.run import SinkSpec
+    from unigym.runner.sinks import SinkSpec
 
     from tests._support.fakes.external_sink import make_external_sink
 
@@ -137,7 +137,7 @@ def build_and_run_custom_selection(world_dir: Path) -> None:
 
 def build_and_run_custom_shorthand(world_dir: Path) -> None:
     """Run one tiny-arm custom sink through the ``sink=`` shorthand."""
-    from unigym.run import SinkSpec
+    from unigym.runner.sinks import SinkSpec
 
     from tests._support.fakes.external_sink import make_external_sink
 

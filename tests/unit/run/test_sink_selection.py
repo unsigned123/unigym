@@ -16,8 +16,8 @@ from unigym.run._build.output import (
     _metrics_source_for,
     _sink_stop_when,
 )
-from unigym.run.sink import CollectSinkSpec, SinkSpec
 from unigym.run.spec import RunnerKind
+from unigym.runner.sinks import CollectSinkSpec, SinkSpec
 from unigym.runner.sinks import CollectSink, FanOutSink
 from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
 from unigym.world import World

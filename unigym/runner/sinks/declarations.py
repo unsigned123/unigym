@@ -1,11 +1,14 @@
-"""Construction-side contract for run sinks.
+"""Construction-side sink declarations.
 
-A run selects sinks explicitly with ``sinks:`` (config) or ``Run(sinks=...)``
-(API): an ordered list of :class:`CollectSinkSpec` (the core built-in
-``collect`` kind) and/or :class:`SinkSpec` (a custom factory).  The singular
-``sink:`` declaration and ``Run(sink=...)`` remain the one-custom-sink
-shorthand.  This module owns the inert declarations and their boundary
-validation (no eager factory import), plus the resolved-factory helpers:
+A run selects sinks explicitly with the ``sinks:`` config key: an ordered list
+of :class:`CollectSinkSpec` (the core built-in ``collect`` kind) and/or
+:class:`SinkSpec` (a custom factory).  The singular ``sink:`` declaration is
+the one-custom-sink shorthand.  These are runner/build configuration, not
+session state: ``Run`` has no ``sink=`` / ``sinks=`` keyword, and the public
+types are re-exported from :mod:`unigym.runner.sinks`.
+
+This module owns the inert declarations and their boundary validation (no
+eager factory import), plus the resolved-factory helpers:
 :func:`resolve_sink_factory` imports a configured path once without calling it,
 and :func:`build_custom_sink` invokes the resolved factory with a
 :class:`SinkContext` and validates the returned sink's callback shape.

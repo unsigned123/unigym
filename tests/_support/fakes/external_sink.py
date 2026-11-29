@@ -21,7 +21,7 @@ from unigym.runtime.bridge import RewindBoundary
 
 if TYPE_CHECKING:
     from unigym.evaluation import EnvStepContext
-    from unigym.run.sink import SinkContext
+    from unigym.runner.sinks.declarations import SinkContext
     from unigym.sink import Sink
     from unigym.values import ValuePublisher
 

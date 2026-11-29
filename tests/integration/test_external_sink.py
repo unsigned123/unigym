@@ -20,7 +20,7 @@ from unigym.core.episode_termination import EpisodeOutcome, Termination, Termina
 from unigym.pack_api import discover
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.run.sink import SinkSpec
+from unigym.runner.sinks import SinkSpec
 from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
 from unigym.world import World
 from tests._support.fakes.external_sink import (

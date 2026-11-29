@@ -13,10 +13,10 @@ from unigym._typing import JsonValue
 from unigym.actuators.ir import ActuationGroup
 from unigym.errors import ConfigError
 from unigym.robots.base import BodyBinding, RobotProfile
-from unigym.run import SinkContext, SinkFactory, SinkSpec
 from unigym.run.api import Run, load
-from unigym.run.sink import build_custom_sink, resolve_sink_factory
 from unigym.run.spec import build_spec
+from unigym.runner.sinks import SinkContext, SinkFactory, SinkSpec
+from unigym.runner.sinks.declarations import build_custom_sink, resolve_sink_factory
 from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
 from unigym.values import ValueStore
 from unigym.sink import Sink
@@ -137,8 +137,12 @@ def test_resolve_sink_factory_returns_the_callable_unchanged() -> None:
 
 def test_resolve_sink_factory_imports_a_dotted_attribute() -> None:
     """A config path imports the target but does not call it."""
-    factory = resolve_sink_factory(SinkSpec(factory="unigym.run.sink:SinkSpec"), "run.yaml")
-    nested = resolve_sink_factory(SinkSpec(factory="unigym.run.sink:SinkSpec.__init__"), "run.yaml")
+    factory = resolve_sink_factory(
+        SinkSpec(factory="unigym.runner.sinks.declarations:SinkSpec"), "run.yaml"
+    )
+    nested = resolve_sink_factory(
+        SinkSpec(factory="unigym.runner.sinks.declarations:SinkSpec.__init__"), "run.yaml"
+    )
 
     assert factory is SinkSpec
     assert nested is SinkSpec.__init__
@@ -385,8 +389,8 @@ def test_build_spec_rejects_benchmark_sink_with_a_hint() -> None:
     ("factory", "match"),
     [
         ("no_such_module_xyz:make_sink", "could not be imported"),
-        ("unigym.run.sink:not_there", "has no attribute 'not_there'"),
-        ("unigym.run.sink:__doc__", "is not callable"),
+        ("unigym.runner.sinks.declarations:not_there", "has no attribute 'not_there'"),
+        ("unigym.runner.sinks.declarations:__doc__", "is not callable"),
     ],
     ids=["import-failure", "missing-attribute", "not-callable"],
 )

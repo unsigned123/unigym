@@ -34,7 +34,7 @@ from unigym.capabilities.specs import backend_spec, validate_backend_options
 from unigym.capabilities.traits import CANONICAL_BACKENDS, known_backends
 from unigym.core.paths import expand_placeholders
 from unigym.env.obs import ObservationConfig, ObsConfigError
-from unigym.run.sink import (
+from unigym.runner.sinks.declarations import (
     CollectSinkSpec,
     SinkDeclaration,
     SinkSpec,

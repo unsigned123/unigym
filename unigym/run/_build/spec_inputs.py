@@ -35,7 +35,12 @@ if TYPE_CHECKING:
 
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
-    from unigym.run.sink import CollectSinkSpec, SinkContext, SinkDeclaration, SinkSpec
+    from unigym.runner.sinks.declarations import (
+        CollectSinkSpec,
+        SinkContext,
+        SinkDeclaration,
+        SinkSpec,
+    )
     from unigym.sink import Sink
     from unigym.world import World
 

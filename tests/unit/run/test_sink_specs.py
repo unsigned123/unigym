@@ -8,9 +8,9 @@ import pytest
 
 from unigym._typing import JsonValue
 from unigym.errors import ConfigError
-from unigym.run import CollectSinkSpec, SinkSpec
 from unigym.run.api import Run
 from unigym.run.spec import build_spec
+from unigym.runner.sinks import CollectSinkSpec, SinkSpec
 
 
 def _cfg(**overrides: JsonValue) -> dict[str, JsonValue]:

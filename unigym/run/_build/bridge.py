@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.cameras.manager import CameraManager
     from unigym.director import Director
-    from unigym.run.sink import Sink
+    from unigym.sink import Sink
     from unigym.run.spec import ReplaySpec, RunSpec
     from unigym.runtime.bridge import Bridge, MetricsSource
     from unigym.runtime.rewind_providers import RewindStateProvider

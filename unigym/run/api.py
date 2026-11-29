@@ -63,7 +63,7 @@ from unigym.run._build.spec_inputs import (
     freeze_spec,
     load_config_mapping,
 )
-from unigym.run.sink import CollectSinkSpec, SinkSpec
+from unigym.runner.sinks.declarations import CollectSinkSpec, SinkSpec
 from unigym.run.spec import (
     RunSpec,
     RunnerKind,
@@ -80,7 +80,7 @@ if TYPE_CHECKING:
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
     from unigym.run._build.spec_inputs import _FromConfigKwargs
-    from unigym.run.sink import SinkContext
+    from unigym.runner.sinks.declarations import SinkContext
     from unigym.runner.base import Runner, StepResult
     from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
     from unigym.runtime.bridge import Bridge

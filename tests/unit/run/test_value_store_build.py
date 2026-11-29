@@ -12,7 +12,7 @@ from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.run.sink import SinkSpec
+from unigym.runner.sinks import SinkSpec
 from unigym.runner import make_runner
 from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
 from unigym.runtime.rewind_providers import RunnerLifecycleProvider

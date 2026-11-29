@@ -1,21 +1,45 @@
 """Sinks: consumers of the SyncRunner callback stream.
 
-These exports are the core collect/fan-out composition helpers.  A custom
-sink selected through ``sinks:`` is built by its own factory, not re-exported
-here.  The concrete classes are resolved lazily (PEP 562) so importing this
-package, or a declaration module under it, does not execute the torch-backed
-collect sink.
+These exports are the core collect/fan-out composition helpers and the
+construction-side sink declarations.  A custom sink selected through ``sinks:``
+is built by its own factory, not re-exported here.  The concrete sink classes
+are resolved lazily (PEP 562) so importing this package, or a declaration
+module under it, does not execute the torch-backed collect sink.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .declarations import (
+    CollectSinkSpec,
+    SinkContext,
+    SinkDeclaration,
+    SinkFactory,
+    SinkSpec,
+    build_custom_sink,
+    effective_sink_name,
+    resolve_sink_factory,
+    validate_sink_declarations,
+)
+
 if TYPE_CHECKING:
     from .collect import CollectSink
     from .fanout import FanOutSink
 
-__all__ = ["CollectSink", "FanOutSink"]
+__all__ = [
+    "CollectSink",
+    "CollectSinkSpec",
+    "FanOutSink",
+    "SinkContext",
+    "SinkDeclaration",
+    "SinkFactory",
+    "SinkSpec",
+    "build_custom_sink",
+    "effective_sink_name",
+    "resolve_sink_factory",
+    "validate_sink_declarations",
+]
 
 
 def __getattr__(name: str) -> type[CollectSink] | type[FanOutSink]:

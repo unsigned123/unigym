@@ -15,14 +15,14 @@ _REMOVED_NAMES = ("SignalBus", "SignalView", "SignalPublisher")
 _FACADES = (
     "unigym",
     "unigym.sink",
-    "unigym.run.sink",
+    "unigym.runner.sinks.declarations",
     "unigym.values",
     "unigym.commands",
     "unigym.evaluation",
     "unigym.runner",
 )
 _CONSUMERS = (
-    "unigym.run.sink",
+    "unigym.runner.sinks.declarations",
     "unigym.runner.sync",
     "unigym.evaluation.step",
     "unigym.commands.base",

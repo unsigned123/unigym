@@ -8,7 +8,11 @@ from unigym._typing import JsonValue, is_json_object
 from unigym.core.identity import RobotIdentity, RunIdentity
 from unigym.sink import Sink, StoppingSink
 
-from ..sink import CollectSinkSpec, SinkSpec, effective_sink_name
+from unigym.runner.sinks.declarations import (
+    CollectSinkSpec,
+    SinkSpec,
+    effective_sink_name,
+)
 from ._shared import _config_dict, _config_float
 from .robot import _body_controls, _control_rows
 
@@ -22,7 +26,7 @@ if TYPE_CHECKING:
     from unigym.language.base import LanguageGenerator
     from unigym.logger import DataCollectLogger
     from unigym.recorder import Recorder
-    from unigym.run.sink import SinkFactory
+    from unigym.runner.sinks.declarations import SinkFactory
     from unigym.run.spec import RunSpec
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import MetricsSource
@@ -272,7 +276,7 @@ def _build_sinks(
         event_log, contact_keys=(contact_manager.keys() if contact_manager is not None else [])
     )
 
-    from ..sink import SinkContext, build_custom_sink
+    from unigym.runner.sinks.declarations import SinkContext, build_custom_sink
 
     run_identity = _run_identity(spec, cfg, env, num_envs, seed, policy_dt)
     setattr(env, "run_identity", run_identity)
