@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from unigym._typing import JsonValue
+
 from .base import LanguageGenerator
 from .template import TemplateGenerator
 
@@ -10,7 +14,9 @@ LANGUAGE_REGISTRY = {
 }
 
 
-def build_generator(section: dict | None) -> LanguageGenerator | None:
+def build_generator(
+    section: Mapping[str, JsonValue] | None,
+) -> LanguageGenerator | None:
     """Build a language generator from the yaml ``language`` section.
 
     Returns ``None`` when the section is absent or has no ``generator`` key,

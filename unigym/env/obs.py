@@ -33,6 +33,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from unigym._typing import JsonValue
+
 if TYPE_CHECKING:
     from unigym.values import ValuePublisher
 
@@ -159,7 +161,7 @@ class ObservationConfig:
             values=_names(value.get("values"), "values"),
         )
 
-    def to_mapping(self) -> dict:
+    def to_mapping(self) -> dict[str, JsonValue]:
         """JSON-safe round-trip form (the ``observations:`` config section)."""
         return {
             "robot": list(self.robot),

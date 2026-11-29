@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from unigym._typing import JsonValue
+
 from .io import TraceReader
 
 RAW_KEY_DEFAULT = "action/raw"
@@ -167,7 +169,7 @@ class TraceReplay:
     # ------------------------------------------------------------------ #
     # rng freeze (opt-in, §7.4: adapter RNG is OUTSIDE the guarantee face)
     # ------------------------------------------------------------------ #
-    def freeze_rng(self) -> dict:
+    def freeze_rng(self) -> dict[str, JsonValue]:
         """Re-seed the GLOBAL rng faces from the trace manifest seed."""
         import torch
 
@@ -281,7 +283,7 @@ class TraceReplay:
     # ------------------------------------------------------------------ #
     # bind + report
     # ------------------------------------------------------------------ #
-    def bind(self, num_envs: int) -> dict:
+    def bind(self, num_envs: int) -> dict[str, JsonValue]:
         """Fail-fast shape check against the live run (call before run())."""
         segs = self.reader.segments()
         key = self.raw_key if self.mode == "action" else OBS_KEY

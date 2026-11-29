@@ -28,7 +28,8 @@ construction, whether the run has one binding or several.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from typing import cast
 
 from unigym.provenance import (
     OriginTable,
@@ -226,7 +227,7 @@ def _require_live_check(term: Termination) -> None:
         )
 
 
-def build_terminations(cfg: list | None) -> list[Termination]:
+def build_terminations(cfg: Sequence[object] | None) -> list[Termination]:
     """Build a list of terminations from the yaml ``terminations`` section.
 
     Per-articulation terms must carry an explicit ``articulation`` (top-level
@@ -238,7 +239,8 @@ def build_terminations(cfg: list | None) -> list[Termination]:
     terms: list[Termination] = []
     if not cfg:
         return terms
-    for entry in cfg:
+    for raw_entry in cfg:
+        entry = cast(Mapping[str, object], raw_entry)
         name = entry.get("name")
         if name not in TERMINATION_REGISTRY:
             raise ValueError(
@@ -256,7 +258,7 @@ def build_terminations(cfg: list | None) -> list[Termination]:
     return terms
 
 
-def build_termination_group(cfg: list | None, mode: str = "or") -> TerminationGroup:
+def build_termination_group(cfg: Sequence[object] | None, mode: str = "or") -> TerminationGroup:
     """Build an OR (default) TerminationGroup from the yaml section.
 
     ``None``/empty cfg -> empty group that never fires (no default fall

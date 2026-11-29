@@ -21,6 +21,15 @@ attach function below does all three.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from unigym._typing import JsonValue
+
+if TYPE_CHECKING:
+    from unigym.adapters.base import Adapter
+    from unigym.runtime.bridge import Bridge
+
 __all__ = [
     "WatcherEngine",
     "WatchSpec",
@@ -44,7 +53,7 @@ from .templates import TEMPLATE_REGISTRY
 from .timeline import EventLog, TimelineSink, read_tail
 
 
-def load_watch_yaml(path) -> list[dict]:
+def load_watch_yaml(path: str | Path) -> list[dict[str, JsonValue]]:
     """``--watch watchers.yaml`` -> spec dicts (born-armed, §8.6).
 
     Accepts ``{"watchers": [...]}`` or a bare list; the file is recorded
@@ -68,7 +77,13 @@ def load_watch_yaml(path) -> list[dict]:
     return doc
 
 
-def attach(bridge, adapter=None, out_dir=None, event_log=None, specs=None):
+def attach(
+    bridge: Bridge,
+    adapter: Adapter | None = None,
+    out_dir: str | Path | None = None,
+    event_log: EventLog | None = None,
+    specs: list[dict[str, JsonValue]] | None = None,
+) -> WatcherEngine:
     """Mount the WatcherEngine on a live bridge (collect_cli wiring).
 
     * ``bridge._watchers`` -- the per-tick hook target (evaluated in

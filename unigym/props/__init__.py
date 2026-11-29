@@ -15,8 +15,10 @@ validation, geometry and the generated-URDF cache).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
+
+from unigym._typing import JsonValue
 
 from .base import (
     PropHandler,
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
 
 
 def build_prop_manager(
-    config: dict | None,
+    config: Mapping[str, JsonValue] | None,
     num_envs: int,
     env_spacing: float,
     device: str = "cpu",

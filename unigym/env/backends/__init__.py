@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import importlib
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from unigym.backends.compose import backend_runtime
 from unigym.capabilities.traits import build_name, known_backends as _runtime_known
+
+if TYPE_CHECKING:
+    from .base import EnvBackend
 
 
 def known_backends() -> list[str]:
@@ -54,7 +57,7 @@ def __dir__() -> list[str]:
     return sorted(list(globals().keys()) + ["BACKEND_REGISTRY"])
 
 
-def build_env_backend(name: str, **kwargs):
+def build_env_backend(name: str, **kwargs: object) -> EnvBackend:
     """Build a collection backend by canonical registry name.
 
     *name* is required (no default).  The registry's :func:`build_name`
@@ -78,4 +81,4 @@ def build_env_backend(name: str, **kwargs):
         gate_capabilities(canonical, caps, kwargs, num_envs=kwargs.get("num_envs"))
     env = env_cls(**kwargs)
     assert_backend_contract(env)
-    return env
+    return cast("EnvBackend", env)
