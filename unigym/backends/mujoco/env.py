@@ -842,16 +842,16 @@ class MujocoEnv:
         return self.contact_manager
 
     # ------------------------------------------------------------------ #
-    # optional runtime-query face (trait-gated by run.query)
+    # optional runtime-query face (env-owned)
     # ------------------------------------------------------------------ #
     @property
     def query(self) -> Query:
         """The live on-demand runtime-query facade (one cached instance).
 
         This is the optional backend face described by
-        ``docs/contracts/query_contract.md``.  ``run.query`` reuses this
-        object; the query factory in the registry is only a fallback for a
-        trait-declaring backend that exposes no ``env.query``.
+        ``docs/contracts/query_contract.md``.  The query factory in the registry
+        is only a fallback for a trait-declaring backend that exposes no
+        ``env.query``.
 
         Raises:
             QueryStaleError: The environment is closed or closing.

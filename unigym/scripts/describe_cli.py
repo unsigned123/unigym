@@ -191,7 +191,7 @@ def cmd_describe(a: argparse.Namespace, extra: list[str]) -> int:
         if a.compiled:
             model = _compiled_model(run)
         else:
-            model = run.model
+            model = run.env.model
     finally:
         if run is not None:
             with contextlib.redirect_stdout(sys.stderr):

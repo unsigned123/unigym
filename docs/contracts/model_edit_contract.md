@@ -2,7 +2,7 @@
 
 Status: public, global-only.  Requires `Trait.MODEL_EDIT`.
 
-`run.model` is the read-only `ModelSet`.  Model parameters are changed through
+`env.model` is the read-only `ModelSet`.  Model parameters are changed through
 one global transaction:
 
 ```python
@@ -69,7 +69,7 @@ Units and frames:
 - An editor is single-use: commit/rollback closes it.
 - An empty transaction is a successful revision-preserving no-op.
 - No partial write: every touched row is snapshot/restored on failure.
-- A commit replaces `env.model_set`; the old `run.model` object remains a
+- A commit replaces `env.model_set`; the old `env.model` object remains a
   valid before snapshot.
 - Edits are only legal between steps (`env._stepping` guard).
 - The backend's `_model_revision` increments on every non-empty commit.

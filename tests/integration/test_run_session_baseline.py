@@ -116,26 +116,26 @@ def test_built_run_exposes_its_resolved_build_paths(run: Run) -> None:
     assert Path(built.out_dir) == Path(run.spec.output.out_dir)
 
 
-def test_run_build_query_is_the_run_query_and_the_env_query(run: Run) -> None:
-    """The public query handle is one object at all three entry points."""
+def test_env_query_is_one_cached_handle(run: Run) -> None:
+    """The env query handle is one cached object across reads."""
     built = run.build(inspect=True)
 
     assert built is run
-    assert run.build().query is run.query
-    assert run.env.query is run.query
+    assert run.env.query is run.env.query
 
 
-def test_run_model_is_the_env_model_set_and_survives_close(run: Run) -> None:
-    """run.model is the env's ModelSet and stays readable after close."""
+def test_env_model_is_the_model_set_and_survives_close(run: Run) -> None:
+    """The env's model is its ModelSet and stays readable after close."""
     run.build(inspect=True)
-    model_set = run.env.model_set
+    env = run.env
+    model_set = env.model_set
 
-    assert run.model is run.env.model
-    assert run.model is model_set
+    assert env.model is env.model_set
+    assert env.model is model_set
 
     run.close()
 
-    assert run.model is model_set
+    assert env.model is model_set
 
 
 def test_run_close_is_idempotent(run: Run) -> None:
@@ -160,15 +160,6 @@ def test_never_built_closed_run_refuses_to_build(run: Run) -> None:
 
     with pytest.raises(RuntimeError, match="closed"):
         run.build()
-
-
-def test_run_query_after_close_is_stale(run: Run) -> None:
-    """The public query face rejects a closed run."""
-    run.build(inspect=True)
-    run.close()
-
-    with pytest.raises(QueryStaleError, match="closed"):
-        run.query
 
 
 def test_run_has_no_manager_output_or_plan_passthrough_attributes(run: Run) -> None:
@@ -197,8 +188,8 @@ def test_run_build_query_is_cached_when_the_backend_declares_runtime_query(run: 
     assert Trait.RUNTIME_QUERY in backend_spec("mujoco").traits
     run.build(inspect=True)
 
-    first = run.query
-    second = run.query
+    first = run.env.query
+    second = run.env.query
 
     assert second is first
 
@@ -222,13 +213,12 @@ def test_env_owns_the_profile_built_from_the_spec(run: Run) -> None:
     assert env.profile is env.profile
 
 
-def test_env_model_set_is_the_run_model(run: Run) -> None:
-    """``run.model`` and ``env.model``/``env.model_set`` are one object."""
+def test_env_model_set_is_env_model(run: Run) -> None:
+    """``env.model`` and ``env.model_set`` are one object."""
     run.build(inspect=True)
     env = run.env
 
     assert env.model is env.model_set
-    assert env.model_set is run.model
 
 
 def test_env_owns_the_control_plan(run: Run) -> None:

@@ -1684,15 +1684,15 @@ class Isaaclab3EnvBase(ManagerBasedEnv):
         )
 
     # ------------------------------------------------------------------ #
-    # optional runtime-query face (trait-gated by run.query)
+    # optional runtime-query face (env-owned)
     # ------------------------------------------------------------------ #
     @property
     def query(self) -> Query:
         """The live on-demand runtime-query facade (one cached instance).
 
         The object is built lazily on first access and reused for this live
-        env instance, so ``run.query`` and ``env.query`` return the same
-        handle.  The concrete PhysX/Newton identity comes from
+        env instance, so repeated ``env.query`` reads return the same handle.
+        The concrete PhysX/Newton identity comes from
         :attr:`backend_name`.  Query is not an observation channel: it never
         publishes to ``env.obs`` and never records.
 

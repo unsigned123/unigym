@@ -1,6 +1,6 @@
 """The runtime-query facade and its subface protocols.
 
-``Query`` is the stable user entry (``run.query``); its subfaces group model
+``Query`` is the stable user entry (``env.query``); its subfaces group model
 facts, live state, kinematics, geometry, contacts and actuators.  The contact
 face is group-based: a manifold carries the active points, and the Jacobian and
 wrench-to-joint operations map one point's constraint rows into an

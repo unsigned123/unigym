@@ -9,7 +9,7 @@ config before :func:`unigym.run.spec.build_spec`.
 
 Validation stays lazy (the camera package imports torch): entries are
 structurally checked on ``add`` and schema-validated when the run locks
-the set at build time.  ``run.model.cameras`` remains the compiled IR
+the set at build time.  ``run.env.model.cameras`` remains the compiled IR
 table; ``run.env.cameras`` lists the declared specs.
 """
 

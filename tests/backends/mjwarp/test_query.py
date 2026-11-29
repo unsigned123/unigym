@@ -2,7 +2,7 @@
 
 The query reads the per-world CPU ``MjData`` mirror; these tests compare every
 read against that mirror and prove the facade shares one cached instance with
-``run.query``.
+``env.query``.
 """
 
 from __future__ import annotations

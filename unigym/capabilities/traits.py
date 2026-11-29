@@ -109,9 +109,9 @@ class Trait(Enum):
     MODEL_EQ_SLOTS = "MODEL_EQ_SLOTS"  # equality slots
     MODEL_USD_PRIMS = "MODEL_USD_PRIMS"  # USD prim hierarchy
     # --- model edits (global; no per-env face) ---
-    MODEL_EDIT = "MODEL_EDIT"  # run.model_edit() transaction
+    MODEL_EDIT = "MODEL_EDIT"  # env.model_edit() transaction
     # --- on-demand runtime query (not an observation channel) ---
-    RUNTIME_QUERY = "RUNTIME_QUERY"  # run.query -> Query facade
+    RUNTIME_QUERY = "RUNTIME_QUERY"  # env.query -> Query facade
     # --- native escape hatch (external packs only; unstable) ---
     NATIVE_HANDLE = "NATIVE_HANDLE"  # env.native(backend) -> NativeHandle
 

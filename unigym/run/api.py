@@ -22,16 +22,16 @@ Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
 
 The live and static surfaces are deliberately separate:
 
-* ``run.model`` -- the frozen :class:`~unigym.model.set.ModelSet`: one
-  backend-neutral ``ModelIR`` per articulation plus the whole-scene
-  ``merged`` IR (``None`` when the backend cannot merge losslessly);
 * ``run.env`` -- the live backend (profiles, controls, articulations,
-  declared cameras and managers);
+  declared cameras and managers); ``run.env.model`` is the frozen
+  :class:`~unigym.model.set.ModelSet`: one backend-neutral ``ModelIR`` per
+  articulation plus the whole-scene ``merged`` IR (``None`` when the backend
+  cannot merge losslessly);
 * ``run.runner`` -- the active runner object for the construction kind
   (sync: adapter/outputs/rewind/stop; external: caller-driven clock only);
-* ``run.query`` / ``run.build().query`` -- typed on-demand runtime reads
-  (state, kinematics, geometry, contacts, actuators); ``run.model`` stays the
-  static IR source.
+* ``run.env.query`` -- typed on-demand runtime reads (state, kinematics,
+  geometry, contacts, actuators); ``run.env.model`` stays the static IR
+  source.
 """
 
 from __future__ import annotations
@@ -57,7 +57,6 @@ from unigym._typing import (
 )
 from unigym.capabilities.specs import backend_spec
 from unigym.capabilities.traits import CANONICAL_BACKENDS, Trait
-from unigym.query.errors import QueryStaleError
 from unigym.run.passive import declare_passive_joints as _declare_passive_joints
 from unigym.camera import CameraSet
 from unigym.run.sink import (
@@ -84,7 +83,6 @@ if TYPE_CHECKING:
     from unigym.env.backends.base import EnvBackend
     from unigym.env.native import NativeHandle
     from unigym.packs.loader import PackLoader
-    from unigym.query.facade import Query
     from unigym.robots.base import RobotProfile
     from unigym.run.sink import SinkContext
     from unigym.runner.base import Runner, StepResult
@@ -1265,7 +1263,7 @@ class Run:
             inspect: Build quietly for inspection: ``[collect]`` /
                 ``[mujoco_env]`` / ``[bridge]`` stdout is captured into
                 :attr:`logs`, artifacts are disabled and the output dir is a
-                temp directory.  The model still compiles (``run.model``).
+                temp directory.  The model still compiles (``run.env.model``).
 
         Returns:
             This run, now owning the live env/runner/bridge.  A previously
@@ -1304,7 +1302,7 @@ class Run:
     def close(self) -> None:
         """Close runner -> bridge -> env once; repeated calls are no-ops.
 
-        ``_env`` is retained after close so static ``run.model`` reads remain
+        ``_env`` is retained after close so static ``run.env.model`` reads remain
         valid (the model set is pure data, not a live handle).
         """
         if self._closed:
@@ -1446,51 +1444,6 @@ class Run:
             raise RuntimeError("Run has no live bridge; build the run first")
         return bridge
 
-    @property
-    def model(self):
-        """The env's per-articulation :class:`~unigym.model.set.ModelSet`.
-
-        ``run.model.articulations[name]`` is that articulation's own IR;
-        ``run.model.merged`` is the whole-scene IR (``None`` when the
-        backend cannot merge losslessly, e.g. isaaclab2 multi).  This reads
-        the set the env already assembled, so it stays valid after
-        :meth:`close` (pure data, no native state).
-        """
-        if self._env is not None:
-            return self._env.model
-        return self.build().env.model
-
-    @property
-    def query(self) -> Query:
-        """The trait-gated on-demand runtime query facade.
-
-        The query object is owned by the live env and reused for the lifetime
-        of that env.  It is not an observation channel and never publishes or
-        records.
-
-        Raises:
-            NotImplementedError: The live backend does not declare the
-                ``RUNTIME_QUERY`` trait (or exposes no query face).
-            QueryStaleError: This run is already closed.
-        """
-        if self._closed:
-            raise QueryStaleError(
-                f"run.query for backend {self.spec.backend!r} is stale: the run is closed"
-            )
-        live = self.spec.backend
-        info = backend_spec(live)
-        if Trait.RUNTIME_QUERY not in info.traits:
-            raise NotImplementedError(
-                f"backend {live!r} does not declare the RUNTIME_QUERY trait "
-                f"(run.query is optional and this backend declares it absent)"
-            )
-        env_query = getattr(self.env, "query", None)
-        if env_query is None:
-            raise NotImplementedError(
-                f"backend {live!r} declares RUNTIME_QUERY but its env exposes no query face"
-            )
-        return env_query
-
     def native(self, backend: str) -> NativeHandle:
         """Return the live backend's unstable native escape hatch.
 
@@ -1553,7 +1506,7 @@ class Run:
     def model_edit(self):
         """Open one global model-edit transaction (``Trait.MODEL_EDIT``).
 
-        ``run.model`` remains the read-only ``ModelSet``; the editor is the
+        ``run.env.model`` remains the read-only ``ModelSet``; the editor is the
         write face.  Edits apply to every env (no ``env_ids``) and require
         the live backend.
 

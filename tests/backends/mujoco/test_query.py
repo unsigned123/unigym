@@ -5,7 +5,6 @@ from __future__ import annotations
 from unigym.backends.compose import backend_runtime
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import mujoco
 import numpy as np
@@ -23,13 +22,11 @@ from unigym.query import (
     EntityRef,
     ObjectRef,
     PointRef,
-    Query,
     QueryCapabilityError,
     QueryReferenceError,
     QueryShapeError,
     QueryStaleError,
 )
-from unigym.run.api import Run
 
 
 def _query(env) -> MujocoQuery:
@@ -917,24 +914,6 @@ def test_query_after_close_is_stale(tiny_env) -> None:
 
     with pytest.raises(QueryStaleError, match="stale"):
         query.state.body_pose("base")
-
-
-def test_run_query_is_lazy_reused_and_closed_with_the_run(tiny_env) -> None:
-    """Run.query returns the cached env query and goes stale with the run."""
-    run = Run({"env": {"backend": "mujoco"}}, runner="sync")
-    run._spec = SimpleNamespace(backend="mujoco")
-    run._env = tiny_env
-
-    first = run.query
-    assert isinstance(first, Query)
-    assert first is run.query
-    assert tiny_env.query is first
-    assert first.backend == "mujoco"
-    assert "engine thread" in first.capabilities.notes["engine_thread"]
-
-    run.close()
-    with pytest.raises(QueryStaleError):
-        run.query
 
 
 def test_env_query_after_close_is_stale(tiny_env) -> None:

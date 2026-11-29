@@ -24,7 +24,7 @@ observation channel:
 
 In scope:
 
-- `run.query` (trait-gated) and the facade protocols;
+- `env.query` and the facade protocols;
 - model facts from the published `ModelIR`;
 - public MuJoCo-family geom contact parameters (`model.geom_contact`);
 - live body/site/COM/root state;
@@ -100,23 +100,16 @@ and changes no capability value.
 ## 1. Entry points
 
 ```python
-run.query      # Run.query -> Query (trait-gated, returns env.query)
 env.query      # optional backend face (MuJoCo/mjWarp/IsaacLab implement it)
 ```
 
-`Run.query`:
-
-- reads the pure spec truth (`backend_spec(backend).traits`), never `hasattr`;
-- returns ``env.query`` as the single live instance when the backend exposes it;
-- raises a teaching `NotImplementedError` when the backend does not declare
-  `Trait.RUNTIME_QUERY` (or the env exposes no query face);
-- raises `QueryStaleError` after the run is closed;
-- is closed with the env.
+`env.query` is the only query entry point on a built run; there is no
+`Run.query` proxy.
 
 MuJoCo's `env.query` caches one `MujocoQuery`; mjWarp's `env.query` caches one
 `MjwarpQuery`; IsaacLab 2.x caches one `Isaaclab2Query`; IsaacLab 3.x caches one
 `Isaaclab3Query` that reports its concrete `isaaclab3_physx` or
-`isaaclab3_newton` identity.  In every backend `run.query` and `env.query`
+`isaaclab3_newton` identity.  In every backend repeated `env.query` reads
 return the same object, and closing the env closes that handle
 (`QueryStaleError` on later use).
 
@@ -134,7 +127,7 @@ full facade.  It is the read-only, env-scoped
   outside its scope;
 - every method becomes stale after `EnvView.close()`.
 
-`run.query` remains the full facade with `scratch()`/`close()`; evaluation
+`env.query` remains the full facade with `scratch()`/`close()`; evaluation
 callbacks receive the scoped subset, never the raw `Query`.
 
 ## 2. Capabilities
@@ -736,7 +729,7 @@ name, and `actuators.state(name, ..., env=None)` reads its live channels.
 ## 5. Scratch
 
 ```python
-with run.query.scratch(env_id) as scratch:
+with env.query.scratch(env_id) as scratch:
     scratch.set_root_state("robot", pos_w=..., quat_wxyz=...)
     scratch.set_joint_state("robot", ("joint",), position=...)
     scratch.forward()
@@ -898,7 +891,7 @@ only bind the env type, capability identity and live quaternion order.
 Semantics:
 
 - model facts come from the published `ModelIR` / `model_set` exactly as
-  `run.model` exposes them; `model.geom` and `model.site` raise
+  `env.model` exposes them; `model.geom` and `model.site` raise
   `QueryCapabilityError` because the IsaacLab IR carries no geom/site facts and
   P0B-2 does not synthesize them;
 - the `ModelIR` body table is the backend's **runtime** body universe: the live

@@ -1,8 +1,8 @@
 """The runtime-query contract package.
 
-Public entry points are ``run.query`` (trait-gated) and the optional
-``env.query`` backend face.  Query is not an observation channel: it never
-publishes to ``env.obs`` and never records.
+The public entry point is the optional ``env.query`` backend face.  Query is
+not an observation channel: it never publishes to ``env.obs`` and never
+records.
 """
 
 from __future__ import annotations
