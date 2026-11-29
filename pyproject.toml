@@ -365,6 +365,38 @@ modules = [
     "unigym.backends.shared.isaaclab3_common",
 ]
 
+[[tool.importlinter.contracts]]
+name = "run authoring/spec inputs never import the private build package"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["unigym.run._spec", "unigym.run._spec.**", "unigym.run._config"]
+forbidden_modules = ["unigym.run._build", "unigym.run._build.**"]
+
+[[tool.importlinter.contracts]]
+name = "domain config modules never import the run layer"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+  "unigym.cameras.config",
+  "unigym.contacts.config",
+  "unigym.recorder.config",
+  "unigym.director.config",
+  "unigym.runtime.bridge_config",
+  "unigym.runtime.randomization",
+]
+forbidden_modules = ["unigym.run", "unigym.run.**"]
+
+[[tool.importlinter.contracts]]
+name = "runner sink/replay owners never import the run layer"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+  "unigym.runner.sinks.selection",
+  "unigym.runner.sinks.collect",
+  "unigym.runner.replay",
+]
+forbidden_modules = ["unigym.run", "unigym.run.**"]
+
 [tool.setuptools]
 include-package-data = true
 license-files = ["LICENSE", "LICENSES/*", "THIRD_PARTY_NOTICES.md"]

@@ -18,17 +18,22 @@ from unigym.assets.plan import build_asset_plan
 from unigym.backends.compose import backend_runtime
 from unigym.camera import CameraSet
 from unigym.cameras.config import mount_body_cameras, parse_camera_config, policy_hz
-from unigym.contacts.config import parse_contact_config
-from unigym.director.config import parse_director_config
-from unigym.recorder.config import parse_recorder_config
-from unigym.runtime.randomization import parse_events_config
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
+from unigym.contacts.config import parse_contact_config
+from unigym.director.config import parse_director_config
 from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
 from unigym.packs.actuators import materialize_pack_actuators
+from unigym.recorder.config import parse_recorder_config
+from unigym.run._config import (
+    _ISAACLAB_FAMILY_BACKENDS,
+    _config_float,
+    _config_int,
+)
 from unigym.run._spec.actuation import build_actuation_plans
 from unigym.run._spec.robot import prepare_articulation_models
+from unigym.runner.sinks.declarations import resolve_sink_plan
 from unigym.runtime.action_plan import (
     build_adapter_groups,
     build_adapter_joint_targets,
@@ -42,15 +47,8 @@ from unigym.runtime.controllers import (
     build_control_runtimes,
     control_key,
 )
-from unigym.terminations import TerminationGroup, build_termination_group
-
-from unigym.run._config import (
-    _ISAACLAB_FAMILY_BACKENDS,
-    _config_float,
-    _config_int,
-    _config_list,
-)
-from unigym.runner.sinks.declarations import resolve_sink_plan
+from unigym.runtime.randomization import parse_events_config
+from unigym.terminations.config import build_core_termination_group
 
 from .bridge import _build_bridge_and_wiring
 from .env import _build_env_and_sampler
@@ -59,14 +57,36 @@ from .robot import build_robot_setup
 from .sensing import _build_sensing
 
 if TYPE_CHECKING:
+    from unigym.actuators.ir import ResolvedActuationGroup
+    from unigym.adapters.base import Adapter
+    from unigym.assets.plan import AssetPlan
+    from unigym.backends.compose import BackendRuntime
+    from unigym.commands.base import CommandSampler
+    from unigym.director.config import DirectorConfig
+    from unigym.io.writer import ShardWriter
+    from unigym.packs.loader import PackLoader
+    from unigym.props.base import PropManager
+    from unigym.recorder import Recorder
+    from unigym.recorder.config import RecorderConfig
+    from unigym.robots.base import RobotProfile
     from unigym.run.spec import RunSpec
     from unigym.runner.base import Runner
+    from unigym.runner.sinks.declarations import SinkPlan
     from unigym.runner.sync_config import SyncConfig
+    from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import Bridge
+    from unigym.runtime.bridge_config import BridgeConfig
+    from unigym.runtime.controllers import ControlRuntime, ResolvedControlPlan
+    from unigym.runtime.randomization import EventsConfig
+    from unigym.terminations import TerminationGroup
+    from unigym.values import ValueStore
 
     from ..api import Run
-
     from ._shared import RunEnv
+    from .bridge import _WiringBundle
+    from .env import _EnvBundle
+    from .output import _SinkBundle
+    from .sensing import _SensingBundle
 
 
 @dataclass(frozen=True)
@@ -118,29 +138,74 @@ DATA_SCHEMA_VERSION = 6
 """The run data schema version (v6: typed observation schema)."""
 
 
-def _core_termination_group(spec: RunSpec, cfg: dict[str, JsonValue]) -> TerminationGroup:
-    """Build the core termination group for the run's termination mode.
+@dataclass(frozen=True)
+class _BuildSections:
+    """Every section parser's result, resolved before the first env allocation."""
 
-    ``core`` (the default) constructs the group from the config
-    ``terminations:`` section.  ``external`` returns an empty group that never
-    fires: the task layer owns termination, so core must not mask any row.
-    """
-    if spec.termination_mode == "external":
-        return TerminationGroup()
-    return build_termination_group(_config_list(cfg.get("terminations")))
+    output_enabled: bool
+    backend_label: str
+    runtime: BackendRuntime
+    loader: PackLoader | None
+    bridge_config: BridgeConfig | None
+    recorder_config: RecorderConfig
+    director_config: DirectorConfig | None
+    events_config: EventsConfig | None
+    sink_plan: SinkPlan
 
 
-def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
-    """Construct every live resource of one run from ``spec`` + ``sync``."""
-    from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
+@dataclass(frozen=True)
+class _PrimaryBuild:
+    """The env plus every construction input the sync stack still needs."""
 
-    at_least_phase(RegistrationPhase.ASSEMBLE)
-    from ..spec import require_runner_kind
+    spec: RunSpec
+    cfg: dict[str, JsonValue]
+    env_cfg: dict[str, JsonValue]
+    col_cfg: dict[str, JsonValue]
+    runtime: BackendRuntime
+    backend_label: str
+    device: str
+    num_envs: int
+    total_steps: int
+    seed: int
+    out_dir: str
+    artifacts_dir: Path | None
+    env: RunEnv
+    sampler: CommandSampler | None
+    profile: RobotProfile
+    profiles: dict[str, RobotProfile]
+    adapter: Adapter
+    prop_manager: PropManager | None
+    policy_dt: float
+    control_runtimes: tuple[ControlRuntime, ...]
+    control_plan: ResolvedControlPlan
+    actuation_plans: dict[str, tuple[ResolvedActuationGroup, ...]]
+    asset_plan: AssetPlan | None
+    sensing: _SensingBundle
+    built: _EnvBundle
+    effective_groups: tuple[OrderedActionGroup, ...]
 
-    require_runner_kind(spec.runner_kind, spec.config_path)
-    cfg = spec.cfg
-    backend_label = spec.backend
+
+@dataclass(frozen=True)
+class _SyncStack:
+    """The sync-only output stack assembled after the env exists."""
+
+    term_group: TerminationGroup
+    writer: ShardWriter
+    logger: DataCollectLogger
+    recorder: Recorder
+    values: ValueStore
+    sinks: _SinkBundle
+    wiring: _WiringBundle
+
+
+def _parse_build_sections(
+    spec: RunSpec,
+    sync: SyncConfig,
+    cfg: dict[str, JsonValue],
+) -> _BuildSections:
+    """Parse every section and resolve sink factories before env allocation."""
     reject_removed_actuator_sources(cfg)
+    backend_label = spec.backend
     # Explicit selection is verified at the build boundary for the isaaclab
     # family: a missing stack / wrong major / missing newton extra raises
     # ``BackendSelectionError`` here instead of surfacing later as a
@@ -180,31 +245,51 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         runner_kind=spec.runner_kind,
         config_path=spec.config_path,
     )
+    return _BuildSections(
+        output_enabled=output_enabled,
+        backend_label=backend_label,
+        runtime=runtime,
+        loader=loader,
+        bridge_config=bridge_config,
+        recorder_config=recorder_config,
+        director_config=director_config,
+        events_config=events_config,
+        sink_plan=sink_plan,
+    )
+
+
+def _build_primary(
+    spec: RunSpec,
+    cfg: dict[str, JsonValue],
+    sections: _BuildSections,
+    *,
+    out_dir: str,
+    artifacts_dir: Path | None,
+) -> _PrimaryBuild:
+    """Seed, select assets, build the env and stamp its ownership faces."""
     seed = spec.seed
     import torch
-
-    from unigym.values import ValueStore
 
     torch.manual_seed(seed)
     np.random.seed(seed)
 
+    runtime = sections.runtime
     device = spec.device
     env_value = cfg["env"]
     env_cfg: dict[str, JsonValue] = env_value if isinstance(env_value, dict) else {}
     col_value = cfg["collect"]
     col_cfg: dict[str, JsonValue] = col_value if isinstance(col_value, dict) else {}
-    num_envs = _config_int(env_cfg["num_envs"])
-    total_steps = _config_int(col_cfg["steps"])
+    num_envs = spec.num_envs
+    total_steps = spec.total_steps
     # reset policy (docs/contracts/runner_contract.md §5): no clock due exists;
     # reset_on_termination merges terminated rows.  runner.reset_mask_fn is
     # a reserved key (not deserialized here; inject via SyncRunner).
-    reset_on_termination = bool(spec.runner.get("reset_on_termination", False))
     env_spacing = _config_float(env_cfg.get("env_spacing", 4.0))
     config_dir = os.path.dirname(os.path.abspath(spec.config_path))
 
     env_params = env_cfg.get("params")
     scene_provider = isinstance(env_params, dict) and env_params.get("scene_provider") is not None
-    asset_plan = build_asset_plan(loader, scene_provider=scene_provider)
+    asset_plan = build_asset_plan(sections.loader, scene_provider=scene_provider)
     prepared = prepare_articulation_models(
         spec.articulations,
         runtime.spec,
@@ -244,7 +329,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     for art_name, plan in actuation_plans.items():
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
-    recorder_ref = recorder_config.camera_ref if recorder_config.enabled else None
+    recorder_ref = sections.recorder_config.camera_ref if sections.recorder_config.enabled else None
     camera_config = parse_camera_config(
         mount_body_cameras(cfg.get("cameras"), profiles, robot["asset_formats"]),
         obs_cameras=spec.observations.camera,
@@ -262,20 +347,14 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         num_envs,
         camera_config,
         contact_config,
-        recorder_config,
-        director_config,
-        events_config,
+        sections.recorder_config,
+        sections.director_config,
+        sections.events_config,
         robot["articulation_body_sets"],
         robot["contact_assets"],
         prop_manager,
         spec.observations,
-        with_recorder=output_enabled,
-    )
-    out_dir = sync.output.out_dir
-    if out_dir is None:
-        raise RuntimeError("run output directory is unresolved")
-    artifacts_dir = (
-        Path(sync.output.artifacts_dir) if sync.output.artifacts_dir is not None else None
+        with_recorder=sections.output_enabled,
     )
     built = _build_env_and_sampler(
         spec,
@@ -333,35 +412,56 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     # one-release compatibility alias: consumers move to ``env.action_groups``
     env.effective_action_groups = effective_groups
     assert_run_env_ownership(env)
-    sampler = built["sampler"]
-    policy_dt = built["policy_dt"]
+    return _PrimaryBuild(
+        spec=spec,
+        cfg=cfg,
+        env_cfg=env_cfg,
+        col_cfg=col_cfg,
+        runtime=runtime,
+        backend_label=sections.backend_label,
+        device=device,
+        num_envs=num_envs,
+        total_steps=total_steps,
+        seed=seed,
+        out_dir=out_dir,
+        artifacts_dir=artifacts_dir,
+        env=env,
+        sampler=built["sampler"],
+        profile=profile,
+        profiles=profiles,
+        adapter=adapter,
+        prop_manager=prop_manager,
+        policy_dt=built["policy_dt"],
+        control_runtimes=control_runtimes,
+        control_plan=control_plan,
+        actuation_plans=actuation_plans,
+        asset_plan=asset_plan,
+        sensing=sensing,
+        built=built,
+        effective_groups=effective_groups,
+    )
 
-    if not output_enabled:
-        # External-only build: the caller owns the clock, command, termination
-        # and every output.  No sink/writer/logger/recorder/values/replay/
-        # bridge/rewind stack is allocated, and no collect output dir is
-        # created; the env plus one standalone ExternalRunner is the whole run.
-        from unigym.runner.external import ExternalRunner
 
-        seal_runtime()
-        return _LiveRun(
-            env=env,
-            runner=ExternalRunner(env),
-            bridge=None,
-            artifacts_dir=artifacts_dir,
-            out_dir=out_dir,
-        )
-
-    recorder = sensing["recorder"]
+def _build_sync_stack(
+    primary: _PrimaryBuild,
+    sections: _BuildSections,
+    sync: SyncConfig,
+) -> _SyncStack:
+    """Build the terminations/meta/writer/logger/values/sink/bridge stack."""
+    spec = primary.spec
+    cfg = primary.cfg
+    env = primary.env
+    env_cfg = primary.env_cfg
+    col_cfg = primary.col_cfg
+    out_dir = primary.out_dir
+    recorder = primary.sensing["recorder"]
     assert recorder is not None  # a sync build always constructs the recorder
 
-    # unified termination checks (detection-only; a core termination or a
-    # backend-owned due mask ends an episode).  In ``core`` mode the
-    # ``terminations:`` section is the explicit source and no default fall
-    # group is synthesised when it is omitted.  In ``termination_mode:
-    # external`` the core group is empty and never fires: the RL task layer
-    # owns terminated/truncated masks.
-    term_group = _core_termination_group(spec, cfg)
+    term_group = build_core_termination_group(
+        cfg.get("terminations"),
+        mode=spec.termination_mode,
+        config_path=spec.config_path,
+    )
     print(f"[collect] terminations: {term_group.names} " f"(mode={term_group.mode})", flush=True)
 
     # label single-writer: the run process stamps its OWN
@@ -380,10 +480,10 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         "run_name": spec.run_name,
         "config_file": os.path.abspath(spec.config_path),
         "config": cfg,
-        "seed": seed,
-        "num_envs": num_envs,
-        "steps": total_steps,
-        "policy_dt": policy_dt,
+        "seed": primary.seed,
+        "num_envs": primary.num_envs,
+        "steps": primary.total_steps,
+        "policy_dt": primary.policy_dt,
         "sim_dt": _config_float(env_cfg.get("sim_dt", 0.005)),
         # v5 data schema: neutral per-articulation body/contact facts
         # (no body_parts, no foot_names, no foot-derived records).
@@ -393,18 +493,20 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
             for name, art in (env.articulations or {}).items()
             for control in [body_control_for(env, name)]
         },
-        "command_dim": built["command_dim"],
+        "command_dim": primary.built["command_dim"],
         "obs_collect_overridden": (
-            type(adapter).compute_obs_collect is not Adapter.compute_obs_collect
+            type(primary.adapter).compute_obs_collect is not Adapter.compute_obs_collect
         ),
         "language_generator": (
-            type(built["language_gen"]).__name__ if built["language_gen"] is not None else None
+            type(primary.built["language_gen"]).__name__
+            if primary.built["language_gen"] is not None
+            else None
         ),
-        "language_interval_steps": built["lang_interval"],
+        "language_interval_steps": primary.built["lang_interval"],
     }
     # contact force-fact provenance: static owner/frame/unit/bodies metadata
     # lives in meta, never in per-step records.
-    contact_manager = sensing["contact_manager"]
+    contact_manager = primary.sensing["contact_manager"]
     if contact_manager is not None:
         meta["contacts"] = contact_manager.metadata()
     meta["terminations"] = cfg.get("terminations")
@@ -438,14 +540,16 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     from unigym.io.writer import ShardWriter
 
     writer = ShardWriter(
-        out_dir, shard_steps=_config_int(col_cfg.get("shard_steps", 1000)), meta=dict(meta)
+        out_dir,
+        shard_steps=_config_int(col_cfg.get("shard_steps", 1000)),
+        meta=dict(meta),
     )
     logger = DataCollectLogger(
         cfg,
         out_dir,
-        num_envs,
-        total_steps=total_steps,
-        policy_dt=policy_dt,
+        primary.num_envs,
+        total_steps=primary.total_steps,
+        policy_dt=primary.policy_dt,
         log_interval=_config_int(col_cfg.get("log_interval", 500)),
     )
     print(f"[collect] output dir: {out_dir}", flush=True)
@@ -455,39 +559,41 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     # store predates the bridge/wiring seam so it joins the rewind providers
     # exactly once.  Constructing it after either would leave a producer with
     # no transport.
-    values = ValueStore(num_envs, device)
+    from unigym.values import ValueStore
+
+    values = ValueStore(primary.num_envs, primary.device)
     sinks = _build_sinks(
         spec,
         cfg,
         env,
-        adapter,
+        primary.adapter,
         writer,
         logger,
-        built["language_gen"],
-        built["lang_interval"],
+        primary.built["language_gen"],
+        primary.built["lang_interval"],
         recorder,
-        num_envs,
-        total_steps,
-        device,
-        policy_dt,
+        primary.num_envs,
+        primary.total_steps,
+        primary.device,
+        primary.policy_dt,
         out_dir,
-        seed,
-        built["command_dim"],
-        sensing["contact_manager"],
-        director_config,
+        primary.seed,
+        primary.built["command_dim"],
+        primary.sensing["contact_manager"],
+        sections.director_config,
         values.publisher("sink"),
-        sink_plan,
-        effective_groups,
+        sections.sink_plan,
+        primary.effective_groups,
     )
-    assert bridge_config is not None  # a sync build parsed it at step 2
+    assert sections.bridge_config is not None  # a sync build parsed it
     wiring = _build_bridge_and_wiring(
         spec,
         cfg,
-        bridge_config,
-        backend_label,
+        sections.bridge_config,
+        primary.backend_label,
         env,
-        adapter,
-        sensing["camera_manager"],
+        primary.adapter,
+        primary.sensing["camera_manager"],
         out_dir,
         sinks["metrics_source"],
         sinks["sink"],
@@ -496,22 +602,36 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         sinks["event_log"],
         sinks["watch_specs"],
         sinks["stop_when"],
-        num_envs,
+        primary.num_envs,
         replay_spec=sync.replay,
-        scene_ops_factory=runtime.bindings.scene_ops,
+        scene_ops_factory=primary.runtime.bindings.scene_ops,
+    )
+    return _SyncStack(
+        term_group=term_group,
+        writer=writer,
+        logger=logger,
+        recorder=recorder,
+        values=values,
+        sinks=sinks,
+        wiring=wiring,
     )
 
-    seal_runtime()
+
+def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
+    """Bind the sampler and construct the one default SyncRunner."""
+    spec = primary.spec
+    env = primary.env
+    sampler = primary.sampler
     # Command-sampler lifecycle: this is the one live-instance construction
     # seam, so bind the env and the run's value store here exactly once per
     # built run -- before the runner exists.  A run constructs exactly one
     # runner kind, so there is no later selection that could rebind.
     if sampler is not None:
         sampler.bind_env(env)
-        sampler.bind_values(values)
+        sampler.bind_values(stack.values)
     # the store joins the checkpoint payload once (runner-owned provider);
     # its values persist until overwritten -- no automatic clear/reset.
-    wiring["rewind_providers"].append(values)
+    stack.wiring["rewind_providers"].append(stack.values)
 
     # The one default SyncRunner owns the policy output stack.  It receives
     # every constructed resource exactly once; the returned _LiveRun adopts
@@ -521,39 +641,84 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
 
     runner_cfg = spec.runner
     runner = SyncRunner.from_build(
-        cfg,
+        primary.cfg,
         runner_cfg,
         env,
-        adapter=adapter,
+        adapter=primary.adapter,
         sampler=sampler,
-        termination=term_group,
-        sink=wiring["sink"],
-        writer=writer,
-        logger=logger,
-        recorder=recorder,
-        replay=wiring["replay"],
-        values=values,
-        rewind_providers=wiring["rewind_providers"],
-        stop_when=wiring["stop_when"],
-        artifacts_dir=artifacts_dir,
-        out_dir=out_dir,
-        reset_on_termination=reset_on_termination,
+        termination=stack.term_group,
+        sink=stack.wiring["sink"],
+        writer=stack.writer,
+        logger=stack.logger,
+        recorder=stack.recorder,
+        replay=stack.wiring["replay"],
+        values=stack.values,
+        rewind_providers=stack.wiring["rewind_providers"],
+        stop_when=stack.wiring["stop_when"],
+        artifacts_dir=primary.artifacts_dir,
+        out_dir=primary.out_dir,
+        reset_on_termination=bool(spec.runner.get("reset_on_termination", False)),
         reset_mask_fn=runner_cfg.get("reset_mask_fn"),
         auto_reset=bool(runner_cfg.get("auto_reset", True)),
         adapter_joint_targets=_adapter_joint_targets_for(
             env,
-            spec.adapter_name or getattr(adapter, "_unigym_name", None),
+            spec.adapter_name or getattr(primary.adapter, "_unigym_name", None),
         ),
-        action_groups=effective_groups,
-        control_dt=policy_dt,
+        action_groups=primary.effective_groups,
+        control_dt=primary.policy_dt,
     )
-    wiring["rewind_providers"].append(RunnerLifecycleProvider(runner))
-    return _LiveRun(
-        env=env,
-        runner=runner,
-        bridge=wiring["bridge"],
-        artifacts_dir=artifacts_dir,
+    stack.wiring["rewind_providers"].append(RunnerLifecycleProvider(runner))
+    return runner
+
+
+def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
+    """Construct every live resource of one run from ``spec`` + ``sync``."""
+    from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
+
+    at_least_phase(RegistrationPhase.ASSEMBLE)
+    from ..spec import require_runner_kind
+
+    require_runner_kind(spec.runner_kind, spec.config_path)
+    out_dir = sync.output.out_dir
+    if out_dir is None:
+        raise RuntimeError("run output directory is unresolved")
+    artifacts_dir = (
+        Path(sync.output.artifacts_dir) if sync.output.artifacts_dir is not None else None
+    )
+    sections = _parse_build_sections(spec, sync, spec.cfg)
+    primary = _build_primary(
+        spec,
+        spec.cfg,
+        sections,
         out_dir=out_dir,
+        artifacts_dir=artifacts_dir,
+    )
+
+    if not sections.output_enabled:
+        # External-only build: the caller owns the clock, command, termination
+        # and every output.  No sink/writer/logger/recorder/values/replay/
+        # bridge/rewind stack is allocated, and no collect output dir is
+        # created; the env plus one standalone ExternalRunner is the whole run.
+        from unigym.runner.external import ExternalRunner
+
+        seal_runtime()
+        return _LiveRun(
+            env=primary.env,
+            runner=ExternalRunner(primary.env),
+            bridge=None,
+            artifacts_dir=primary.artifacts_dir,
+            out_dir=primary.out_dir,
+        )
+
+    stack = _build_sync_stack(primary, sections, sync)
+    seal_runtime()
+    runner = _build_runner(primary, stack)
+    return _LiveRun(
+        env=primary.env,
+        runner=runner,
+        bridge=stack.wiring["bridge"],
+        artifacts_dir=primary.artifacts_dir,
+        out_dir=primary.out_dir,
     )
 
 

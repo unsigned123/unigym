@@ -9,10 +9,18 @@ import torch
 
 from tests._support.fakes.backend import FakeBackend
 from unigym.errors import ConfigError
-from unigym.run._build.meta import _core_termination_group
+from unigym.terminations.config import build_core_termination_group
 from unigym.run.spec import build_spec
 from unigym.runner.external import ExternalRunner
 from unigym.runtime.actions import NamedAction
+
+
+def _group(spec):
+    return build_core_termination_group(
+        spec.cfg.get("terminations"),
+        mode=spec.termination_mode,
+        config_path=spec.config_path,
+    )
 
 
 def _cfg(**overrides):
@@ -62,7 +70,7 @@ def test_core_mode_is_the_default_and_keeps_the_config_terminations():
 
     assert spec.termination_mode == "core"
     assert spec.cfg["terminations"] == terminations
-    assert _core_termination_group(spec, spec.cfg).names == ["fall"]
+    assert _group(spec).names == ["fall"]
 
 
 @pytest.mark.parametrize("terminations", [None, []], ids=["absent", "empty"])
@@ -78,13 +86,13 @@ def test_external_mode_builds_an_empty_termination_group(terminations):
 
     assert spec.termination_mode == "external"
     assert spec.runner == {"auto_reset": False, "reset_on_termination": False}
-    assert len(_core_termination_group(spec, spec.cfg)) == 0
+    assert len(_group(spec)) == 0
 
 
 def test_external_mode_core_step_has_no_termination_evaluation():
     """The external driver owns termination: the mode has no core group and None."""
     spec = build_spec(_external_cfg(), _args())
-    term_group = _core_termination_group(spec, spec.cfg)
+    term_group = _group(spec)
     env = FakeBackend()
     try:
         runner = ExternalRunner(env)
