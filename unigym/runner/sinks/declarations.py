@@ -53,10 +53,12 @@ __all__ = [
     "SinkContext",
     "SinkDeclaration",
     "SinkFactory",
+    "SinkPlan",
     "SinkSpec",
     "build_custom_sink",
     "effective_sink_name",
     "resolve_sink_factory",
+    "resolve_sink_plan",
     "validate_sink_declarations",
 ]
 
@@ -224,6 +226,19 @@ class SinkContext:
 SinkFactory: TypeAlias = Callable[[SinkContext], Sink]
 
 
+@dataclass(frozen=True)
+class SinkPlan:
+    """The normalized sink chain and its resolved custom factories.
+
+    Every custom factory is resolved here, before any engine allocation, so a
+    bad import path fails before a half-built backend.  A ``CollectSinkSpec``
+    entry carries no factory (the run build owns the built-in collect sink).
+    """
+
+    selections: tuple[CollectSinkSpec | SinkSpec, ...]
+    factories: tuple[SinkFactory | None, ...]
+
+
 def resolve_sink_factory(spec: SinkSpec, config_path: str) -> SinkFactory:
     """Resolve a validated :class:`SinkSpec` to its factory callable.
 
@@ -258,6 +273,40 @@ def resolve_sink_factory(spec: SinkSpec, config_path: str) -> SinkFactory:
     # The runtime callable check above is the only guarantee available here:
     # a factory's parameter/return contract is structural, not introspectable.
     return cast(SinkFactory, target)
+
+
+def resolve_sink_plan(
+    *,
+    sinks: tuple[SinkDeclaration, ...] | None,
+    custom_sink: SinkSpec | None,
+    runner_kind: str,
+    config_path: str,
+) -> SinkPlan:
+    """Normalize the sink selection and resolve every custom factory.
+
+    An external run owns no sink chain (empty plan).  A sync run uses the
+    explicit ``sinks:`` list, else the ``sink:`` shorthand, else the
+    historical single built-in collect sink.  Factory resolution is the
+    existing fail-fast rule and happens here, before env allocation.
+    """
+    if runner_kind != "sync":
+        return SinkPlan(selections=(), factories=())
+    selections: tuple[CollectSinkSpec | SinkSpec, ...]
+    if sinks is not None:
+        selections = sinks
+    elif custom_sink is not None:
+        selections = (custom_sink,)
+    else:
+        selections = (CollectSinkSpec(),)
+    factories: tuple[SinkFactory | None, ...] = tuple(
+        (
+            resolve_sink_factory(declaration, config_path)
+            if isinstance(declaration, SinkSpec)
+            else None
+        )
+        for declaration in selections
+    )
+    return SinkPlan(selections=selections, factories=factories)
 
 
 def build_custom_sink(factory: SinkFactory, ctx: SinkContext) -> Sink:

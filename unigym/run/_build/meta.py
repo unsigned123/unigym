@@ -50,7 +50,7 @@ from unigym.run._config import (
     _config_int,
     _config_list,
 )
-from unigym.runner.sinks.declarations import CollectSinkSpec, SinkSpec
+from unigym.runner.sinks.declarations import resolve_sink_plan
 
 from .bridge import _build_bridge_and_wiring
 from .env import _build_env_and_sampler
@@ -65,7 +65,6 @@ if TYPE_CHECKING:
     from unigym.runtime.bridge import Bridge
 
     from ..api import Run
-    from unigym.runner.sinks.declarations import SinkFactory
 
     from ._shared import RunEnv
 
@@ -172,29 +171,14 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         cfg.get("director"), direct=spec.direct, config_path=spec.config_path
     )
     events_config = parse_events_config(cfg.get("randomization"), config_path=spec.config_path)
-    # Normalize the one sink selection surface BEFORE any engine allocation:
-    # an explicit ``sinks:`` list wins, a custom ``sink:`` shorthand is the sole
-    # sink, and an absent selection keeps the historical single collect sink.
-    selections: tuple[CollectSinkSpec | SinkSpec, ...]
-    if not output_enabled:
-        selections = ()
-    elif sync.sinks is not None:
-        selections = sync.sinks
-    elif sync.custom_sink is not None:
-        selections = (sync.custom_sink,)
-    else:
-        selections = (CollectSinkSpec(),)
-    # Resolve configured sink factories before env construction: a bad import
-    # path must fail here, never after a half-built backend.
-    from unigym.runner.sinks.declarations import resolve_sink_factory
-
-    selected_sink_factories: tuple[SinkFactory | None, ...] = tuple(
-        (
-            resolve_sink_factory(declaration, spec.config_path)
-            if isinstance(declaration, SinkSpec)
-            else None
-        )
-        for declaration in selections
+    # Normalize the sink selection and resolve every custom factory BEFORE any
+    # engine allocation: a bad import path must fail here, never after a
+    # half-built backend.  An external run owns an empty chain.
+    sink_plan = resolve_sink_plan(
+        sinks=sync.sinks,
+        custom_sink=sync.custom_sink,
+        runner_kind=spec.runner_kind,
+        config_path=spec.config_path,
     )
     seed = spec.seed
     import torch
@@ -492,9 +476,8 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         sensing["contact_manager"],
         director_config,
         values.publisher("sink"),
+        sink_plan,
         effective_groups,
-        selections,
-        selected_sink_factories,
     )
     assert bridge_config is not None  # a sync build parsed it at step 2
     wiring = _build_bridge_and_wiring(

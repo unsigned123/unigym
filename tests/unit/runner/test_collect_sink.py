@@ -523,3 +523,36 @@ def test_multiple_body_controls_per_articulation_keep_last_write_wins():
 
     assert summary["articulations"]["go2"]["action_group"] == "arms"
     assert summary["articulations"]["go2"]["joint_names"] == ["shoulder", "elbow"]
+
+
+def test_build_collect_sink_wires_the_build_snapshots():
+    """The owner constructor builds a CollectSink from build-owned resources."""
+    from tests._support.fakes.backend import FakeBackend
+    from unigym.runner.sinks.collect import build_collect_sink
+
+    env = FakeBackend()
+    env.controls = {}
+    env.articulations = {}
+    writer = SimpleNamespace(
+        meta={}, append=lambda rec: None, shard_count=0, total_steps=0, finalize=lambda: None
+    )
+
+    sink = build_collect_sink(
+        env=env,
+        writer=writer,
+        logger=SimpleNamespace(),
+        language_gen=None,
+        lang_interval=1,
+        recorder=SimpleNamespace(enabled=False),
+        adapter=SimpleNamespace(),
+        num_envs=1,
+        total_steps=2,
+        device="cpu",
+        policy_dt=0.02,
+        out_dir=".",
+        seed=0,
+        command_dim=0,
+    )
+
+    assert isinstance(sink, CollectSink)
+    assert sink.num_envs == 1

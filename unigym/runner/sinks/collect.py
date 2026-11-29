@@ -47,8 +47,15 @@ from unigym.runtime.actions import (
 from unigym.runtime.controllers import ControlKey, ResolvedControl
 
 if TYPE_CHECKING:
+    from unigym.adapters.base import Adapter
+    from unigym.env.backends.base import EnvBackend
     from unigym.evaluation import EnvView
+    from unigym.io.writer import ShardWriter
+    from unigym.language.base import LanguageGenerator
+    from unigym.logger import DataCollectLogger
+    from unigym.recorder import Recorder
     from unigym.runtime.rewind_providers import CollectSinkProvider
+    from unigym.sink import Sink
 
 # extra key -> standardized shard-column key (for the writer).  The
 # namespaced form (``articulation/<name>/base_pos_w``) maps by SUFFIX so the
@@ -515,3 +522,63 @@ class CollectSink:
             "[collect] summary:\n" + json.dumps(summary, indent=2, ensure_ascii=False), flush=True
         )
         return summary
+
+
+def build_collect_sink(
+    *,
+    env: EnvBackend,
+    writer: ShardWriter,
+    logger: DataCollectLogger,
+    language_gen: LanguageGenerator | None,
+    lang_interval: int,
+    recorder: Recorder,
+    adapter: Adapter,
+    num_envs: int,
+    total_steps: int,
+    device: str,
+    policy_dt: float,
+    out_dir: str,
+    seed: int,
+    command_dim: int,
+    action_groups: Sequence[OrderedActionGroup] = (),
+) -> Sink:
+    """Construct the build-owned :class:`CollectSink` from existing resources.
+
+    This is the one construction path for the ``kind: collect`` selection.  The
+    collect-only resources stay in the run build and never enter
+    :class:`SinkContext`.
+    """
+    from unigym.runtime.controllers import (
+        articulation_facts,
+        body_controls,
+        build_control_plan,
+        control_rows,
+    )
+
+    # Read-only build-time facts: the collect sink keeps no live env, and a
+    # zero-tick run still writes an honest per-articulation summary.  Body
+    # controls key their facts by articulation; the historical last-write-wins
+    # behavior for multiple body controls is preserved.
+    control_snapshot = tuple(build_control_plan(control_rows(env.controls)))
+    articulation_snapshot = {
+        control.articulation: articulation_facts(env.articulations[control.articulation], control)
+        for control in body_controls(env)
+    }
+    return CollectSink(
+        writer=writer,
+        logger=logger,
+        language_gen=language_gen,
+        lang_interval=lang_interval,
+        recorder=recorder,
+        adapter=adapter,
+        controls=control_snapshot,
+        articulation_facts=articulation_snapshot,
+        num_envs=num_envs,
+        total_steps=total_steps,
+        device=device,
+        policy_dt=policy_dt,
+        out_dir=out_dir,
+        seed=seed,
+        command_dim=command_dim,
+        action_groups=action_groups,
+    )
