@@ -37,7 +37,7 @@ Reset policy (yaml ``runner:`` section, optional):
 Backend dispatch: the yaml ``env.backend`` key selects the collection backend
 (required, canonical only); the backend is built through
 ``unigym.env.backends.build_env_backend(...)`` (now called from
-``unigym.run.build.build_live`` -- the one construction point) and only
+``unigym.run._build.build_live`` -- the one construction point) and only
 talks to the engine
 through the EnvBackend contract (docs/contracts/backend_contract.md).  All isaaclab
 imports stay inside the isaaclab branch so other backends never touch the kit.
@@ -508,7 +508,7 @@ def main():
     )
 
     # the only construction point: spec -> live session
-    from unigym.run.build import build_run
+    from unigym.run._build import build_run
     from unigym.runner.sync import SyncRunner
 
     run = build_run(spec)

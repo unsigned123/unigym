@@ -221,7 +221,7 @@ forbidden_modules = ["unigym.backends", "unigym.backends.**"]
 name = "run composition uses only the composition boundary"
 type = "forbidden"
 allow_indirect_imports = true
-source_modules = ["unigym.run.build", "unigym.run.api", "unigym.env.backends"]
+source_modules = ["unigym.run._build", "unigym.run.api", "unigym.env.backends"]
 forbidden_modules = [
     "unigym.backends.mujoco",
     "unigym.backends.mujoco.**",

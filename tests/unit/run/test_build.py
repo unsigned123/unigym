@@ -6,7 +6,7 @@ import pytest
 
 from unigym.packs import PackError
 from unigym.packs.loader import discover
-from unigym.run.build import _boundary_asset_plan
+from unigym.run._build.robot import _boundary_asset_plan
 
 
 def test_scene_provider_without_a_pack_runtime_gets_an_empty_plan(tmp_path) -> None:

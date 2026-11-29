@@ -6,7 +6,7 @@ import pytest
 
 from unigym.actuators import ActuationError, ActuationGroup
 from unigym.robots.base import RobotProfile
-from unigym.run.build import (
+from unigym.run._build.robot import (
     _build_actuation_plans,
     _reject_removed_actuator_sources,
 )

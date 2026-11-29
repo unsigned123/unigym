@@ -9,7 +9,7 @@ import torch
 
 from tests._support.fakes.backend import FakeBackend
 from unigym.adapters.manual import ManualAdapter
-from unigym.run.build import (
+from unigym.run._build.robot import (
     _body_controls,
     _build_adapter_groups,
     _build_adapter_joint_targets,

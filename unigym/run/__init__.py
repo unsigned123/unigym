@@ -1,7 +1,7 @@
 """Run construction face: spec -> live session.
 
 ``RunSpec`` / ``build_spec`` are data-only and import cheaply.  The live
-construction modules (``build`` / ``api``) are loaded lazily by their callers
+construction modules (``_build`` / ``api``) are loaded lazily by their callers
 so importing ``unigym.run`` for a spec does not drag in backends/adapters.
 """
 

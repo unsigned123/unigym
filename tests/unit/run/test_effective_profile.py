@@ -14,14 +14,16 @@ from unigym.runtime.controllers import (
     ControlRuntime,
     articulation_facts,
 )
-from unigym.run.build import (
-    DATA_SCHEMA_VERSION,
-    _camera_base_mount,
+from unigym.run._build.meta import DATA_SCHEMA_VERSION
+from unigym.run._build.robot import (
     _contact_declarations,
     _effective_profile,
-    _fixture_prop_names,
     _prepare_articulation_models,
     _required_body_ids,
+)
+from unigym.run._build.sensing import (
+    _camera_base_mount,
+    _fixture_prop_names,
 )
 from unigym.scenes.articulation import (
     ArticulationSpec,

@@ -176,7 +176,7 @@ def cmd_describe(a: argparse.Namespace, extra: list[str]) -> int:
     run = None
     try:
         from unigym.backends.compose import backend_runtime
-        from unigym.run.build import build_run
+        from unigym.run._build import build_run
         from unigym.run.spec import build_spec, require_backend
 
         backend = require_backend(cfg["env"], a.config)

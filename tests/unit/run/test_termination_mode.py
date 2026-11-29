@@ -9,7 +9,7 @@ import torch
 
 from tests._support.fakes.backend import FakeBackend
 from unigym.errors import ConfigError
-from unigym.run.build import _core_termination_group
+from unigym.run._build.meta import _core_termination_group
 from unigym.run.spec import build_spec
 from unigym.runner.external import ExternalRunner
 from unigym.runtime.actions import NamedAction

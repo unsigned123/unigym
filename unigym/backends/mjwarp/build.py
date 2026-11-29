@@ -1,6 +1,6 @@
 """MuJoCo-Warp run-construction hooks (``BackendBindings`` faces).
 
-The neutral ``unigym.run.build`` path calls these through the composition
+The neutral ``unigym.run._build`` path calls these through the composition
 bindings; the backend-name knowledge lives here, not there.
 """
 

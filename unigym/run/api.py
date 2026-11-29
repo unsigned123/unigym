@@ -1306,7 +1306,7 @@ class Run:
     def _build_now(self) -> None:
         """Run the one existing construction path (``build_live``)."""
         _LOG.debug("Run(%s): building live resources lazily", self._display_name())
-        from unigym.run.build import build_live
+        from ._build import build_live
 
         live = build_live(self.spec)
         self._env = live.env

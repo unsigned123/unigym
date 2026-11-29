@@ -5,7 +5,7 @@ from __future__ import annotations
 from unigym.actuators import ActuationGroup
 from unigym.backends.bindings import BackendBindings
 from unigym.backends.compose import backend_runtime
-from unigym.run.build import _realize_profiles
+from unigym.run._build.robot import _realize_profiles
 from unigym.scenes.articulation import ArticulationSpec
 from tests._support.profiles import fixture_profile
 

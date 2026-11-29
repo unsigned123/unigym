@@ -1,6 +1,6 @@
 """IsaacLab run-construction hooks (``BackendBindings`` faces).
 
-The neutral ``unigym.run.build`` path calls these through the composition
+The neutral ``unigym.run._build`` path calls these through the composition
 bindings; every isaaclab-specific import (kit, terrain, actuators,
 DR events) stays inside this module / this package.
 """

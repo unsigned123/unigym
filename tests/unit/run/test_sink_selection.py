@@ -11,7 +11,7 @@ from unigym.assets.asset_ref import AssetRef
 from unigym.errors import ConfigError
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.run.build import (
+from unigym.run._build.output import (
     _combine_stop,
     _metrics_source_for,
     _sink_stop_when,
