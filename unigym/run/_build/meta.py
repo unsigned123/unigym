@@ -26,8 +26,14 @@ from unigym.runtime.controllers import (
 )
 from unigym.terminations import TerminationGroup, build_termination_group
 
+from unigym.run._config import (
+    _ISAACLAB_FAMILY_BACKENDS,
+    _config_float,
+    _config_int,
+    _config_list,
+)
 from unigym.runner.sinks.declarations import CollectSinkSpec, SinkSpec
-from ._shared import _ISAACLAB_FAMILY_BACKENDS, _config_float, _config_int, _config_list
+
 from .bridge import _build_bridge_and_wiring
 from .env import (
     _assert_env_ownership,

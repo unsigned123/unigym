@@ -9,12 +9,13 @@ from unigym._typing import JsonValue
 from unigym.env.backends import build_env_backend
 from unigym.env.backends.base import BackendContractError
 
-from ._shared import (
+from unigym.run._config import (
     _ISAACLAB_FAMILY_BACKENDS,
     _config_dict,
     _config_float,
     _config_int,
 )
+
 from .robot import _effective_policy_dt
 
 if TYPE_CHECKING:

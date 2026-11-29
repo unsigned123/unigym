@@ -65,6 +65,40 @@ def test_run_api_import_does_not_pull_the_build_package_or_an_engine() -> None:
 
 
 @pytest.mark.subprocess
+def test_run_api_import_pulls_no_build_package_module() -> None:
+    """The facade imports the spec/authoring layers, never the build package."""
+    code = (
+        "import sys\n"
+        "import unigym.run.api\n"
+        "forbidden = sorted(\n"
+        "    name for name in sys.modules\n"
+        "    if name == 'unigym.run._build'\n"
+        "    or name.startswith('unigym.run._build.')\n"
+        ")\n"
+        "assert not forbidden, forbidden\n"
+    )
+    result = _run_python(code)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.subprocess
+def test_run_spec_package_imports_no_build_package_module() -> None:
+    """The authoring/spec package never imports the private build package."""
+    code = (
+        "import sys\n"
+        "import unigym.run._spec\n"
+        "forbidden = sorted(\n"
+        "    name for name in sys.modules\n"
+        "    if name == 'unigym.run._build'\n"
+        "    or name.startswith('unigym.run._build.')\n"
+        ")\n"
+        "assert not forbidden, forbidden\n"
+    )
+    result = _run_python(code)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.subprocess
 def test_bindings_and_compose_import_no_engine() -> None:
     """The composition modules keep every engine import inside a factory."""
     code = (

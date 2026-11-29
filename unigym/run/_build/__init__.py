@@ -3,7 +3,7 @@
 ``run.api`` keeps the public facade and imports :func:`build_live` lazily;
 every backend/runner/tooling dependency lives behind this package.  The two
 exports are resolved on first attribute access (PEP 562) so importing a
-submodule such as ``unigym.run._build.spec_inputs`` does not pull the
+submodule such as ``unigym.run._spec.inputs`` does not pull the
 composition engine (and its engine imports) into the spec path.
 """
 

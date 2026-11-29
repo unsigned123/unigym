@@ -24,7 +24,7 @@ from unigym.runtime.actions import (
     resolve_control_dt,
 )
 
-from ._shared import _config_dict
+from unigym.run._config import _config_dict
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter

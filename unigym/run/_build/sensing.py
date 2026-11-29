@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, TypedDict
 from unigym._typing import JsonValue, is_json_object
 from unigym.recorder import build_recorder
 
-from ._shared import _config_dict, _lighting_json, _policy_hz
+from unigym.run._config import _config_dict, _lighting_json, _policy_hz
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter

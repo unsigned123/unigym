@@ -20,6 +20,7 @@ import yaml
 from unigym._typing import JsonValue, is_json_object
 from unigym.capabilities.specs import backend_spec
 from unigym.capabilities.traits import Trait
+from unigym.run._config import _existing_section, _section
 from unigym.run.spec import (
     RunSpec,
     RunnerKind,
@@ -28,8 +29,6 @@ from unigym.run.spec import (
     requires_pack_runtime,
 )
 from unigym.runner.sync_config import SyncConfig, parse_sync_config
-
-from ._shared import _existing_section, _section
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

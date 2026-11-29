@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
-from ._shared import _config_bool, _config_float, _config_str
+from unigym.run._config import _config_bool, _config_float, _config_str
 
 if TYPE_CHECKING:
     from collections.abc import Callable

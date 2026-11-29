@@ -13,10 +13,9 @@ from typing import TYPE_CHECKING, TypeAlias
 
 from unigym._typing import JsonValue
 from unigym.camera import CameraSet
+from unigym.run._config import _json_list, _list_section, _section
 from unigym.run.passive import declare_passive_joints
 from unigym.run.spec import require_backend_name
-
-from ._shared import _json_list, _list_section, _section
 
 if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile

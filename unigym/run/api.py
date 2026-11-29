@@ -49,14 +49,14 @@ from typing import TYPE_CHECKING, TypeAlias, Unpack
 
 from unigym._typing import JsonValue
 from unigym.camera import CameraSet
-from unigym.run._build._shared import _existing_section, _section
-from unigym.run._build.assembly import (
+from unigym.run._config import _existing_section, _section
+from unigym.run._spec.assembly import (
     _robot_profile,
     _world_base_section,
     assemble_from_cfg,
     assemble_minimal,
 )
-from unigym.run._build.spec_inputs import (
+from unigym.run._spec.inputs import (
     _RunInputs,
     freeze_inputs,
     load_config_mapping,
@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from unigym.env.backends.base import EnvBackend
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
-    from unigym.run._build.spec_inputs import _FromConfigKwargs
+    from unigym.run._spec.inputs import _FromConfigKwargs
     from unigym.runner.base import Runner, StepResult
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding

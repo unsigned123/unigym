@@ -13,7 +13,8 @@ from unigym.runner.sinks.declarations import (
     SinkSpec,
     effective_sink_name,
 )
-from ._shared import _config_dict, _config_float
+from unigym.run._config import _config_dict, _config_float
+
 from .robot import _body_controls, _control_rows
 
 if TYPE_CHECKING:
