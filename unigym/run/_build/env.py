@@ -41,8 +41,6 @@ if TYPE_CHECKING:
 
 class _EnvBundle(TypedDict):
     env: RunEnv
-    artifacts_dir: Path | None
-    out_dir: str
     sampler: CommandSampler | None
     command_dim: int
     policy_dt: float
@@ -182,8 +180,6 @@ def _build_env_and_sampler(
         )
     return {
         "env": env,
-        "artifacts_dir": artifacts_dir,
-        "out_dir": out_dir,
         "sampler": sampler,
         "command_dim": command_dim,
         "policy_dt": policy_dt,

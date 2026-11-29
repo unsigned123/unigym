@@ -132,8 +132,6 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
 
     at_least_phase(RegistrationPhase.ASSEMBLE)
-    from unigym.runner.sync_config import reject_external_outputs
-
     from ..spec import require_runner_kind
 
     require_runner_kind(spec.runner_kind, spec.config_path)
@@ -154,17 +152,9 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     loader = spec.pack_runtime
     # The runner kind is frozen in the spec.  Only a sync run owns the collect
     # output stack (sink/writer/logger/recorder/bridge); an external run leaves
-    # every output to its caller and must not be configured to create one.
+    # every output to its caller.  ``parse_sync_config`` already rejected an
+    # external run configured with output, so this is selection only.
     output_enabled = spec.runner_kind == "sync"
-    if not output_enabled:
-        reject_external_outputs(
-            runner_kind=spec.runner_kind,
-            sync=sync,
-            direct=spec.direct,
-            bridges=spec.bridges,
-            recorder=spec.recorder,
-            config_path=spec.config_path,
-        )
     # Normalize the one sink selection surface BEFORE any engine allocation:
     # an explicit ``sinks:`` list wins, a custom ``sink:`` shorthand is the sole
     # sink, and an absent selection keeps the historical single collect sink.
@@ -432,7 +422,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         policy_dt=policy_dt,
         log_interval=_config_int(col_cfg.get("log_interval", 500)),
     )
-    print(f"[collect] output dir: {built['out_dir']}", flush=True)
+    print(f"[collect] output dir: {out_dir}", flush=True)
 
     # The run's one value store exists BEFORE the sink build: a custom sink
     # receives its publisher as the write-only construction context, and the

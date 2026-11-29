@@ -61,7 +61,7 @@ def test_core_mode_is_the_default_and_keeps_the_config_terminations():
     spec = build_spec(_cfg(terminations=terminations), _args())
 
     assert spec.termination_mode == "core"
-    assert spec.terminations == terminations
+    assert spec.cfg["terminations"] == terminations
     assert _core_termination_group(spec, spec.cfg).names == ["fall"]
 
 

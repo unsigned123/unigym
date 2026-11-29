@@ -105,18 +105,14 @@ class RunSpec:
     adapter_name: str | None
     adapter_params: dict[str, JsonValue]
     adapter_overrides: tuple[str, ...]
-    props: JsonValue
     cameras: JsonValue
-    contacts: JsonValue
     #: the parsed ``observations:`` declaration (config-declared sources).
     observations: ObservationConfig
-    director: dict[str, JsonValue] | None
     recorder: dict[str, JsonValue]
     bridges: dict[str, JsonValue]
-    terminations: JsonValue
-    #: termination ownership mode: ``core`` (default; the ``terminations:``
-    #: section above is the source) or ``external`` (core builds an empty
-    #: never-firing group and the task layer owns termination).
+    #: termination ownership mode: ``core`` (default; the config's
+    #: ``terminations:`` section is the source) or ``external`` (core builds an
+    #: empty never-firing group and the task layer owns termination).
     termination_mode: str
     runner: dict[str, JsonValue]
     #: The required runner kind chosen at Run construction and frozen here.
@@ -868,8 +864,6 @@ def build_spec(
     termination_mode = _parse_termination_mode(cfg, runner_cfg, args.config)
     _reject_removed_episode_clock(env_cfg, args.config)
     run_name = _require_str(cfg.get("run_name"), "run_name")
-    director_value = cfg.get("director")
-    director = None if director_value is None else _require_config(director_value, "director")
     recorder_cfg = _require_config(cfg.get("recorder") or {}, "recorder")
     bridges: dict[str, JsonValue] = {
         "serve_camera": getattr(args, "serve_camera", None),
@@ -897,14 +891,10 @@ def build_spec(
         adapter_name=adapter_name,
         adapter_params=adapter_params,
         adapter_overrides=tuple(adapter_overrides),
-        props=cfg.get("props"),
         cameras=cfg.get("cameras"),
-        contacts=cfg.get("contacts"),
         observations=observations,
-        director=director,
         recorder=recorder_cfg,
         bridges=bridges,
-        terminations=cfg.get("terminations"),
         termination_mode=termination_mode,
         runner=runner_cfg,
         runner_kind=runner_kind,

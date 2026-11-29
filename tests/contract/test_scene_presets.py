@@ -190,7 +190,7 @@ def test_build_spec_routes_the_content_only_preset(tmp_path: Path) -> None:
 
     assert "scene_preset" not in spec.cfg
     assert spec.world_base == {"mjcf": WORLD}
-    assert spec.props == {"types": [{"name": "run_box"}]}
+    assert spec.cfg["props"] == {"types": [{"name": "run_box"}]}
     assert spec.backend_params["base"] == {"joint": "fixed"}
     assert spec.backend_params["initializer"] == {
         "type": "tabletop_initializer",
@@ -462,7 +462,7 @@ def test_content_only_fixture_preset_builds_without_activation() -> None:
     )
 
     assert spec.cfg["world_base"]["mjcf"].endswith("acme_content/worlds/table.xml")
-    assert spec.props == {"types": [{"name": "table_plate"}]}
+    assert spec.cfg["props"] == {"types": [{"name": "table_plate"}]}
     assert "scene_provider" not in spec.backend_params
 
 

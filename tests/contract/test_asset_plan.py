@@ -210,7 +210,7 @@ def test_run_config_pack_reference_expands_with_a_runtime(
 
     spec = build_spec(_run_config(MESH_REF), args, runtime=runtime)
 
-    assert spec.props["types"][0]["asset"] == str(
+    assert spec.cfg["props"]["types"][0]["asset"] == str(
         runtime.root_by_pack[PACK] / "assets/meshes/cup.stl"
     )
 

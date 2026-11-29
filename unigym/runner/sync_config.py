@@ -48,7 +48,6 @@ class SyncOutputSpec:
     out_dir: str | None = None
     artifacts_dir: str | None = None
     output_root: str = "data_out"
-    artifacts: bool = True
 
 
 @dataclass(frozen=True)
@@ -275,7 +274,6 @@ def parse_sync_config(
         out_dir=requested_out,
         artifacts_dir=None,
         output_root=output_root,
-        artifacts=not bool(getattr(args, "no_artifacts", False)),
     )
     replay = SyncReplaySpec(
         path=getattr(args, "replay", None),

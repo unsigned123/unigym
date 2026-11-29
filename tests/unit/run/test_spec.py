@@ -457,6 +457,19 @@ def test_run_spec_has_no_legacy_scene_field():
     assert not hasattr(spec, "scene")
 
 
+def test_run_spec_has_no_unused_section_fields():
+    """Sections read from ``cfg`` by their owners are not duplicated on the spec."""
+    cfg = _cfg(
+        props={"types": [{"name": "crate"}]},
+        contacts=[{"name": "feet", "sensor_refs": [{"owner": "robot", "body": "*"}]}],
+    )
+    spec = build_spec(cfg, _args())
+
+    for removed in ("props", "contacts", "director", "terminations"):
+        assert not hasattr(spec, removed), removed
+    assert spec.cfg["props"] == cfg["props"]
+
+
 def test_build_spec_selects_the_backend_before_preset_resolution():
     """Backend-specific preset blocks resolve against the selected backend."""
     cfg = _cfg(

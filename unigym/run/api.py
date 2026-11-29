@@ -474,7 +474,7 @@ class Run:
                 raise RuntimeError("Run sync configuration is no longer available")
             self._sync_config = replace(
                 sync,
-                output=replace(sync.output, out_dir=temp, artifacts=False),
+                output=replace(sync.output, out_dir=temp),
             )
 
     def build(self, inspect: bool = False) -> Run:

@@ -339,7 +339,7 @@ def test_world_objects_are_merged_exactly_once(tmp_path: Path) -> None:
     spec = _spec_for(builder)
 
     assert [entry.name for entry in spec.articulations] == [ref.name]
-    props = spec.props
+    props = spec.cfg["props"]
     assert isinstance(props, dict)
     types = props["types"]
     assert isinstance(types, list)

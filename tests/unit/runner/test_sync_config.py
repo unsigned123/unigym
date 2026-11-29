@@ -264,7 +264,6 @@ def test_output_dir_and_no_artifacts_override_the_output_spec() -> None:
     sync = _parse(_cfg(), args=_args(output_dir="chosen", no_artifacts=True))
 
     assert sync.output.out_dir == "chosen"
-    assert sync.output.artifacts is False
 
 
 def test_replay_flags_parse_into_the_replay_spec() -> None:
@@ -308,7 +307,6 @@ def test_external_runner_accepts_an_output_path_without_creating_a_stack() -> No
     )
 
     assert sync.output.out_dir == "chosen"
-    assert sync.output.artifacts is False
     assert sync.sinks is None
     assert sync.custom_sink is None
     assert sync.replay.path is None

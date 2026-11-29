@@ -63,7 +63,6 @@ class _RobotBundle(TypedDict):
     """Backend-built terrain object; opaque to the run layer."""
     prop_manager: PropManager | None
     adapter: Adapter
-    generates_command: bool
     policy_dt: float
     articulation_body_sets: dict[str, dict[str, tuple[str, ...]]]
     contact_assets: dict[str, str]
@@ -704,7 +703,6 @@ def _build_robot_and_props(
     adapter = build_adapter(adapter_section, num_envs=num_envs, device=device)
     # hierarchical adapters generate their own command each step ->
     # no command sampler; the self-generated command is recorded instead.
-    generates_command = bool(adapter.generates_command)
     articulation_body_sets, contact_assets = _contact_declarations(
         builds,
         asset_plan=asset_plan,
@@ -717,7 +715,6 @@ def _build_robot_and_props(
         "terrain": terrain,
         "prop_manager": prop_manager,
         "adapter": adapter,
-        "generates_command": generates_command,
         "policy_dt": _effective_policy_dt(spec, adapter),
         "articulation_body_sets": articulation_body_sets,
         "contact_assets": contact_assets,
