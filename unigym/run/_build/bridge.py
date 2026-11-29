@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
-from unigym.run._config import _config_bool, _config_float, _config_str
+from unigym.runner.replay import build_trace_replay
+from unigym.runtime.bridge_config import BridgeConfig, build_bridge
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -34,34 +34,10 @@ class _WiringBundle(TypedDict):
     stop_when: Callable[[], bool]
 
 
-def _build_replay(spec: SyncReplaySpec, num_envs: int) -> TraceReplay | None:
-    """Trace replay source for --replay (toolkit B; fail-fast at bind)."""
-    if not spec.path:
-        return None
-    from unigym.trace.replay import ReplayError, TraceReplay
-
-    try:
-        replay = TraceReplay(spec.path, mode=spec.mode, strict=spec.strict, key=spec.key)
-        info: dict[str, JsonValue] = replay.bind(num_envs)
-        if spec.freeze_rng:
-            frozen: dict[str, JsonValue] = replay.freeze_rng()
-            print(
-                f"[replay] rng frozen: faces={frozen['faces']} " f"seed={frozen['seed']}",
-                flush=True,
-            )
-        print(
-            f"[replay] bound: mode={info['mode']} every={info['every']} "
-            f"coverage={info['coverage']} ticks raw_key={info['raw_key']}",
-            flush=True,
-        )
-        return replay
-    except ReplayError as e:
-        raise SystemExit(f"[replay] error: {e} | hint: {e.hint}") from e
-
-
 def _build_bridge_and_wiring(
     spec: RunSpec,
     cfg: dict[str, JsonValue],
+    bridge_config: BridgeConfig,
     backend_label: str,
     env: RunEnv,
     adapter: Adapter,
@@ -83,13 +59,19 @@ def _build_bridge_and_wiring(
 
     # trace replay source (toolkit B): fail-fast BEFORE the bridge/worker
     # mounts so a bad trace can never leak a zombie SHM segment
-    replay = _build_replay(replay_spec, num_envs)
+    replay = build_trace_replay(
+        path=replay_spec.path,
+        mode=replay_spec.mode,
+        key=replay_spec.key,
+        strict=replay_spec.strict,
+        freeze_rng=replay_spec.freeze_rng,
+        num_envs=num_envs,
+    )
     # runtime worker (run-slimming): EVERY run mounts the SHM
     # worker (status + interval frame publish + command slot) -- engine
     # zero-change, shutdown arrives as bridge.shutdown_requested during
     # sink.on_step and is honoured through the engine's existing stop_when
     # seam (normal break -> on_run_end teardown, no exception plumbing).
-    from unigym.runtime.bridge import Bridge, make_run_id
     from unigym.runtime.metrics import StepClock
 
     # Metrics read only the policy step period.  Narrow the live backend to
@@ -97,17 +79,13 @@ def _build_bridge_and_wiring(
     # the metrics writer's historical "no sim time / no step count" behavior.
     step_clock = env if isinstance(env, StepClock) else None
 
-    bridge = Bridge(
-        make_run_id(spec.run_name),
-        camera_manager,
-        camera=_config_str(spec.bridges["serve_camera"]),
-        frame_capacity=int(_config_float(spec.bridges["serve_frame_mb"]) * 1024 * 1024),
-        config=os.path.abspath(spec.config_path),
+    bridge = build_bridge(
+        bridge_config,
+        run_name=spec.run_name,
+        config_path=spec.config_path,
         out_dir=out_dir,
-        state_dir=_config_str(spec.bridges["serve_state_dir"]),
+        camera_manager=camera_manager,
         observation_keys=env.obs.schema.record_keys(),
-        paused=_config_bool(spec.bridges["serve_pause"]),
-        log_path=_config_str(spec.bridges["run_log"]),
         # typed queries: effective config snapshot (startup
         # fail-fast on oversize) + sink telemetry feed (episode rings;
         # None when no sink declares a feed)
@@ -198,7 +176,7 @@ def _build_bridge_and_wiring(
     # construction -- adopt that park as the time proxy's command
     # truth so /health.paused is honest from tick 0
     set_paused: object = getattr(adapter, "set_time_truth_paused", None)
-    if _config_bool(spec.bridges["serve_pause"]) and callable(set_paused):
+    if bridge_config.paused and callable(set_paused):
         set_paused(True)
     return {
         "bridge": bridge,

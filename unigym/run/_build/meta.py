@@ -29,6 +29,7 @@ from unigym.runtime.action_plan import (
     build_adapter_joint_targets,
     build_effective_action_groups,
 )
+from unigym.runtime.bridge_config import parse_bridge_config
 from unigym.runtime.controllers import (
     articulation_facts,
     body_control_for,
@@ -153,6 +154,14 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     # every output to its caller.  ``parse_sync_config`` already rejected an
     # external run configured with output, so this is selection only.
     output_enabled = spec.runner_kind == "sync"
+    # Parse the bridge request before any engine allocation.  An external run
+    # owns no bridge, and parse_sync_config already rejected one that asked for
+    # bridge faces, so it never reaches this parser.
+    bridge_config = (
+        parse_bridge_config(spec.bridges, config_path=spec.config_path)
+        if output_enabled
+        else None
+    )
     # Normalize the one sink selection surface BEFORE any engine allocation:
     # an explicit ``sinks:`` list wins, a custom ``sink:`` shorthand is the sole
     # sink, and an absent selection keeps the historical single collect sink.
@@ -465,9 +474,11 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         selections,
         selected_sink_factories,
     )
+    assert bridge_config is not None  # a sync build parsed it at step 2
     wiring = _build_bridge_and_wiring(
         spec,
         cfg,
+        bridge_config,
         backend_label,
         env,
         adapter,
