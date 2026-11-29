@@ -54,7 +54,6 @@ import yaml
 from unigym._typing import (
     JsonValue,
     is_json_object,
-    is_object_sequence,
 )
 from unigym.capabilities.specs import backend_spec
 from unigym.capabilities.traits import CANONICAL_BACKENDS, Trait
@@ -170,18 +169,6 @@ def _coerce_sink_specs(
 def _json_list(values: Iterable[JsonValue]) -> list[JsonValue]:
     """Materialize an iterable as a JSON list (the recursive alias's form)."""
     return list(values)
-
-
-def _optional_str(value: object) -> str | None:
-    """A string runtime attribute, or None when it is not a string."""
-    return value if isinstance(value, str) else None
-
-
-def _str_values(value: object) -> list[str]:
-    """A runtime name sequence as a list of strings."""
-    if is_object_sequence(value):
-        return [str(item) for item in value]
-    return []
 
 
 def _json_object(value: object) -> dict[str, JsonValue]:
@@ -1389,6 +1376,20 @@ class Run:
     def built(self) -> bool:
         """True once the live env/runner/bridge have been constructed."""
         return self._env is not None
+
+    @property
+    def artifacts_dir(self) -> Path | None:
+        """The scene-artifact directory the build resolved, or None."""
+        if self._artifact_paths is None:
+            return None
+        return self._artifact_paths[0]
+
+    @property
+    def out_dir(self) -> str | None:
+        """The run output directory the build resolved, or None."""
+        if self._artifact_paths is None:
+            return None
+        return self._artifact_paths[1]
 
     # ------------------------------------------------------------------ #
     # introspection (static)

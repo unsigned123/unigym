@@ -3,7 +3,7 @@
 :class:`BackendRuntime` is the composition-facing value object:
 :class:`~unigym.capabilities.specs.BackendSpec` metadata plus the lazy
 :class:`~unigym.backends.bindings.BackendBindings` construction callables.
-Only composition code (``run.build``, ``env.backends``, CLI composition) may
+Only composition code (``run._build``, ``env.backends``, CLI composition) may
 import this module; neutral layers use the spec metadata directly.
 """
 

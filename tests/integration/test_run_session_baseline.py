@@ -103,6 +103,18 @@ def test_run_build_returns_the_same_live_run(run: Run) -> None:
     assert second is run
 
 
+def test_built_run_exposes_its_resolved_build_paths(run: Run) -> None:
+    """A built run exposes the output/artifact paths the build resolved."""
+    assert run.artifacts_dir is None
+    assert run.out_dir is None
+
+    built = run.build(inspect=True)
+
+    assert built.artifacts_dir is None
+    assert built.out_dir is not None
+    assert Path(built.out_dir) == Path(run.spec.output.out_dir)
+
+
 def test_run_build_query_is_the_run_query_and_the_env_query(run: Run) -> None:
     """The public query handle is one object at all three entry points."""
     built = run.build(inspect=True)

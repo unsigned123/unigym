@@ -51,7 +51,6 @@ from unigym.runtime.actions import (
     NamedAction,
     OrderedActionGroup,
     OrderedActionSpec,
-    resolve_control_dt,
 )
 from unigym.runtime.bridge import RewindBoundary
 from unigym.values import StepValues, ValueStore, ValueView
@@ -189,47 +188,6 @@ def _adapter_joint_targets_for(
             f"rows: {[(c.name, c.adapter) for c in controls.values()]}"
         )
     return _controls_joint_targets(owned)
-
-
-def _adapter_joint_targets(instance) -> dict[tuple[str, str], str] | None:
-    """The instance adapter's joint -> kind partition (see :func:`_adapter_joint_targets_for`)."""
-    adapter = getattr(instance, "adapter", None)
-    name = getattr(adapter, "_unigym_name", None) or getattr(
-        getattr(instance, "spec", None), "adapter_name", None
-    )
-    return _adapter_joint_targets_for(getattr(instance, "env", None), name)
-
-
-def _instance_action_groups(instance) -> tuple[OrderedActionGroup, ...] | None:
-    """The run's consumer-side action table (authored groups + props).
-
-    The build step stamps it on the instance and on the env; test doubles may
-    omit it entirely (``None`` -> no authoring projection in the bundle).
-    """
-    groups = getattr(instance, "action_groups", None)
-    if groups is None:
-        groups = getattr(getattr(instance, "env", None), "effective_action_groups", None)
-    if groups is None:
-        return None
-    return tuple(groups)
-
-
-def _instance_control_dt(instance) -> float | None:
-    """The effective policy period of a live instance (binding beats adapter).
-
-    The run's ``policies`` bindings are the timing authority; the adapter's
-    own ``control_dt`` is the explicit fallback when no binding of that
-    adapter declares one.  ``None`` means neither source is available (test
-    doubles), not a silent default.
-    """
-    spec = getattr(instance, "spec", None)
-    adapter = getattr(instance, "adapter", None)
-    fallback = getattr(adapter, "control_dt", None)
-    policies = tuple(getattr(spec, "policies", ()) or ())
-    name = getattr(adapter, "_unigym_name", None) or getattr(spec, "adapter_name", None)
-    if not policies or not name:
-        return None if fallback is None else float(fallback)
-    return resolve_control_dt(policies, str(name), fallback)
 
 
 _RESET_SAMPLE_PREFIXES = ("articulation/", "object/", "contact/", "site/", "joints/")

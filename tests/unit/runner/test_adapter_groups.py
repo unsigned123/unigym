@@ -15,7 +15,7 @@ from unigym.run._build.robot import (
     _build_adapter_joint_targets,
     _build_effective_action_groups,
 )
-from unigym.runner.sync import SyncRunner, _adapter_joint_targets
+from unigym.runner.sync import SyncRunner, _adapter_joint_targets_for
 from unigym.runtime.actions import (
     ActionGroupValue,
     NamedAction,
@@ -198,13 +198,12 @@ def test_build_effective_action_groups_rejects_a_name_collision():
         _build_effective_action_groups(spec, controls=[_prop_control(name="door")])
 
 
-def test_adapter_joint_targets_reads_the_explicit_partition():
-    """An explicit env partition is normalized and returned."""
+def test_adapter_joint_targets_for_reads_the_explicit_partition():
+    """An explicit env partition is normalized and returned for the named adapter."""
     env = FakeBackend()
     env.adapter_joint_targets = {"manual": {("arm", "shoulder"): "position"}}
-    instance = SimpleNamespace(env=env, adapter=SimpleNamespace(_unigym_name="manual"))
 
-    assert _adapter_joint_targets(instance) == {("arm", "shoulder"): "position"}
+    assert _adapter_joint_targets_for(env, "manual") == {("arm", "shoulder"): "position"}
 
 
 @pytest.mark.parametrize(
@@ -215,14 +214,13 @@ def test_adapter_joint_targets_reads_the_explicit_partition():
         pytest.param({("arm", "shoulder"): "illegal"}, "illegal target kind", id="bad-kind"),
     ],
 )
-def test_adapter_joint_targets_rejects_malformed_partitions(targets, match):
+def test_adapter_joint_targets_for_rejects_malformed_partitions(targets, match):
     """Malformed adapter partitions fail with a teaching error."""
     env = FakeBackend()
     env.adapter_joint_targets = {"manual": targets}
-    instance = SimpleNamespace(env=env, adapter=SimpleNamespace(_unigym_name="manual"))
 
     with pytest.raises(ValueError, match=match):
-        _adapter_joint_targets(instance)
+        _adapter_joint_targets_for(env, "manual")
 
 
 def test_sync_runner_from_build_rejects_multiple_policy_adapters():
@@ -255,20 +253,15 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
         )
 
 
-def test_sync_runner_uses_only_its_own_adapter_joint_partition():
-    """The sync runner owns one adapter; another policy's joints are not merged."""
+def test_adapter_joint_targets_for_selects_only_the_named_partition():
+    """One adapter's partition is not merged with another policy's joints."""
     env = FakeBackend()
     env.adapter_joint_targets = {
         "a": {("arm", "shoulder"): "position"},
         "b": {("arm", "finger"): "position"},
     }
-    instance = SimpleNamespace(
-        spec=SimpleNamespace(runner={}, cfg={"collect": {"steps": 1}}, adapter_name="a"),
-        env=env,
-        adapter=SimpleNamespace(_unigym_name="a"),
-    )
 
-    assert _adapter_joint_targets(instance) == {("arm", "shoulder"): "position"}
+    assert _adapter_joint_targets_for(env, "a") == {("arm", "shoulder"): "position"}
 
 
 def test_validate_targets_accepts_the_declared_joint():
