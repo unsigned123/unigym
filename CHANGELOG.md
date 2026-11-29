@@ -24,6 +24,11 @@ Breaking: `Run.cfg` is removed.
   `run.spec.cfg`.  There is no alias or deprecation window.  A `Run` freezes
   its construction inputs once and drops them after `run.spec`, so it no
   longer retains the raw config or the builder knobs.
+- Programmatic authoring and the spec freeze live in the private
+  `unigym.run._build` package (`assembly.py`, `spec_inputs.py`); `run.api`
+  keeps only the public factories and the live session.  The build package's
+  `build_live` / `build_run` exports are lazy (PEP 562), so importing
+  `unigym.run.api` does not import a composition engine.
 
 Breaking: the runner kind is required at `Run` construction.
 

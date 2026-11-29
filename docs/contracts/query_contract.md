@@ -78,7 +78,7 @@ Out of scope:
 - an IsaacLab subtree COM Jacobian (the engine exposes body COM only);
 - an inactive/near-contact buffer;
 - any pack-specific consumer;
-- deleting `NativeHandle`, `ModelIR`, `run.model`, `probe_candidate`,
+- deleting `NativeHandle`, `ModelIR`, `env.model`, `probe_candidate`,
   `ResetPrimitives.probe` or `ContactManager.read_detail` (P2-C is
   warning-only deprecation, not removal; `run.live` was removed later in T9b).
 

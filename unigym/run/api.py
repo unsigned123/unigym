@@ -3,9 +3,9 @@
 ``Run`` is a lazy builder and session: it owns a :class:`~unigym.run.spec.
 RunSpec` from the first call, builds the live env/runner/bridge on demand (the
 first live access, or :meth:`Run.build`) and returns itself from
-:meth:`Run.build`.  Static introspection (``spec`` / ``cfg`` / ``model``)
-never requires a runner; the live faces (``step`` / ``steps`` / ``reset``)
-build the one runner kind fixed at construction.
+:meth:`Run.build`.  Static introspection (``spec``) never requires a runner;
+the live faces (``step`` / ``steps`` / ``reset``) build the one runner kind
+fixed at construction.
 
 Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
 (no second config parser); all require ``runner="sync" | "external"``:
@@ -118,10 +118,10 @@ class Run:
       ``DEFAULT_MJ_MODEL`` / ``env.params.mj_model`` leaves no implicit
       world, and there is no implicit default robot.
 
-    Static reads (``spec``, ``cfg``, ``model``) do not need a runner.  Live
-    reads (``step``, ``steps``, ``reset``) build the one runner kind fixed at
-    construction.  ``model`` stays readable after ``close`` because the IR is
-    pure data; ``live`` refuses once the run is closed.
+    A static ``spec`` read does not need a runner.  Live reads (``step``,
+    ``steps``, ``reset``) build the one runner kind fixed at construction.
+    ``run.env.model`` stays readable after ``close`` because the IR is pure
+    data; the live faces refuse once the run is closed.
 
     Runner ownership: the required ``runner`` kind freezes into the spec and
     :meth:`build` constructs exactly that runner.  ``sync`` owns the collect
