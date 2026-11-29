@@ -268,22 +268,51 @@ class _QueryPart:
             raise QueryStaleError("scratch world is closed")
 
     def _frames(self, env: EnvSelection) -> tuple[torch.Tensor, list[mujoco.MjData]]:
-        if self._data is not None:
-            if self._env_id is None:
-                raise QueryShapeError("env_id", "a scratch env id", "None")
-            env_id = int(self._env_id)
-            ids = torch.tensor([env_id], dtype=torch.int64)
-            if env is not None:
-                requested = _select_env(env, self._env.num_envs)
-                if not torch.equal(requested, ids):
-                    raise QueryShapeError(
-                        "env",
-                        f"the scratch env {env_id}",
-                        str(requested.tolist()),
-                    )
-            return ids, [self._data]
-        ids = _select_env(env, self._env.num_envs)
+        ids, datas = self._selection(env)
+        if datas is not None:
+            return ids, datas
         return ids, [self._env.mj_datas[int(index)] for index in ids.tolist()]
+
+    def _selection(
+        self,
+        env: EnvSelection,
+    ) -> tuple[torch.Tensor, list[mujoco.MjData] | None]:
+        """Return the selected env ids and an explicit scratch data view.
+
+        Live queries select ids only; the primitive reads the selected rows
+        from the live data face.  A scratch-bound face keeps the single-row
+        scratch id validation and reads its private copy.
+        """
+        if self._data is None:
+            return _select_env(env, self._env.num_envs), None
+        if self._env_id is None:
+            raise QueryShapeError("env_id", "a scratch env id", "None")
+        env_id = int(self._env_id)
+        ids = torch.tensor([env_id], dtype=torch.int64)
+        if env is not None:
+            requested = _select_env(env, self._env.num_envs)
+            if not torch.equal(requested, ids):
+                raise QueryShapeError(
+                    "env",
+                    f"the scratch env {env_id}",
+                    str(requested.tolist()),
+                )
+        return ids, [self._data]
+
+    def _primitive(
+        self,
+        env: EnvSelection,
+    ) -> tuple[torch.Tensor, MjFamilyQuantity, list[int]]:
+        """Return ``(ids, primitive, selection)`` for one state/contact read.
+
+        Live: the primitive reads the selected ids from the live data face.
+        Scratch: the primitive is bound to the scratch copy and selects its
+        single row, while the output ids keep the scratch env id.
+        """
+        ids, datas = self._selection(env)
+        if datas is None:
+            return ids, MjFamilyQuantity(self._env), [int(value) for value in ids.tolist()]
+        return ids, MjFamilyQuantity(self._env, datas=datas), list(range(len(datas)))
 
     def _model_set(self) -> ModelSet:
         return self._env.model_set
@@ -774,9 +803,7 @@ class _StateQuery(_QueryPart):
         # Keep the IR guards; the primitive resolves by the compiled body name.
         body_id = self._body_id(self._body_row(name, articulation))
         native_name = self._env.mj_model.body(body_id).name
-        ids, datas = self._frames(env)
-        primitive = MjFamilyQuantity(self._env, datas=datas)
-        selection = list(range(len(datas)))
+        ids, primitive, selection = self._primitive(env)
         if native_name:
             values = primitive.read(f"body/{native_name}/pose", selection)
         else:
@@ -794,9 +821,7 @@ class _StateQuery(_QueryPart):
         # Keep the IR guards; the primitive resolves by the compiled site name.
         site_id = self._site_id(self._site_row(name, articulation))
         native_name = self._env.mj_model.site(site_id).name
-        ids, datas = self._frames(env)
-        primitive = MjFamilyQuantity(self._env, datas=datas)
-        selection = list(range(len(datas)))
+        ids, primitive, selection = self._primitive(env)
         if native_name:
             values = primitive.read(f"site/{native_name}/pose", selection)
         else:
@@ -819,13 +844,9 @@ class _StateQuery(_QueryPart):
                 f"frame={frame!r}; only 'world' is implemented in P0A",
             )
         body_id = self._com_body_id(ref)
-        ids, datas = self._frames(env)
-        values = MjFamilyQuantity(self._env, datas=datas).read_com(
-            body_id,
-            ref.subtree,
-            list(range(len(datas))),
-        )
-        return Pose(ids, _tensor(values[:, :3]), _tensor(_identity_quats(len(datas))))
+        ids, primitive, selection = self._primitive(env)
+        values = primitive.read_com(body_id, ref.subtree, selection)
+        return Pose(ids, _tensor(values[:, :3]), _tensor(_identity_quats(len(selection))))
 
     def com_state(
         self,
@@ -843,12 +864,8 @@ class _StateQuery(_QueryPart):
                 f"frame={frame!r}; only 'world' is implemented",
             )
         body_id = self._com_body_id(ref, op="state.com_state")
-        ids, datas = self._frames(env)
-        values = MjFamilyQuantity(self._env, datas=datas).read_com(
-            body_id,
-            ref.subtree,
-            list(range(len(datas))),
-        )
+        ids, primitive, selection = self._primitive(env)
+        values = primitive.read_com(body_id, ref.subtree, selection)
         return ComState(
             ids,
             _tensor(values[:, :3]),
@@ -874,11 +891,8 @@ class _StateQuery(_QueryPart):
                 (),
                 "the articulation has a fixed root",
             )
-        ids, datas = self._frames(env)
-        values = MjFamilyQuantity(self._env, datas=datas).read(
-            f"articulation/{articulation}/base/pose",
-            list(range(len(datas))),
-        )
+        ids, primitive, selection = self._primitive(env)
+        values = primitive.read(f"articulation/{articulation}/base/pose", selection)
         return Pose(ids, _tensor(values[:, :3]), _tensor(values[:, 3:7]))
 
     def root_state(self, articulation: str, *, env: EnvSelection = None) -> RigidState:
@@ -907,9 +921,7 @@ class _StateQuery(_QueryPart):
                 f"articulation {articulation!r} declares a free root but "
                 f"the compiled free joint dof address is unresolved",
             )
-        ids, datas = self._frames(env)
-        primitive = MjFamilyQuantity(self._env, datas=datas)
-        selection = list(range(len(datas)))
+        ids, primitive, selection = self._primitive(env)
         pose = primitive.read(f"articulation/{articulation}/base/pose", selection)
         twist = primitive.read(f"articulation/{articulation}/base/twist_w", selection)
         return RigidState(
@@ -923,9 +935,7 @@ class _StateQuery(_QueryPart):
     def object_state(self, ref: ObjectRef, *, env: EnvSelection = None) -> RigidState:
         self._open()
         self._object_addresses("state.object_state", ref)
-        ids, datas = self._frames(env)
-        primitive = MjFamilyQuantity(self._env, datas=datas)
-        selection = list(range(len(datas)))
+        ids, primitive, selection = self._primitive(env)
         pose = primitive.read(f"object/{ref.name}/pose", selection)
         twist = primitive.read(f"object/{ref.name}/twist_w", selection)
         return RigidState(
@@ -939,11 +949,8 @@ class _StateQuery(_QueryPart):
     def object_com_state(self, ref: ObjectRef, *, env: EnvSelection = None) -> ComState:
         self._open()
         self._object_addresses("state.object_com_state", ref)
-        ids, datas = self._frames(env)
-        values = MjFamilyQuantity(self._env, datas=datas).read(
-            f"object/{ref.name}/com",
-            list(range(len(datas))),
-        )
+        ids, primitive, selection = self._primitive(env)
+        values = primitive.read(f"object/{ref.name}/com", selection)
         return ComState(ids, _tensor(values[:, :3]), _tensor(values[:, 3:6]))
 
     def joint_position(
@@ -996,7 +1003,7 @@ class _StateQuery(_QueryPart):
         art = self._articulation(articulation)
         names = tuple(art.joint_names if joint_names is None else joint_names)
         if not names:
-            ids, _ = self._frames(env)
+            ids, _, _ = self._primitive(env)
             return torch.empty((ids.numel(), 0), dtype=torch.float64)
         index = {name: position for position, name in enumerate(art.joint_names)}
         missing = sorted(set(names) - set(index))
@@ -1012,12 +1019,9 @@ class _StateQuery(_QueryPart):
                 "None",
             )
         columns = [index[name] for name in names]
-        ids, _ = self._frames(env)
+        _ids, primitive, selection = self._primitive(env)
         leaf = "joint_velocity" if velocity else "joint_position"
-        full = MjFamilyQuantity(self._env).read(
-            f"articulation/{articulation}/{leaf}",
-            [int(env_id) for env_id in ids.tolist()],
-        )
+        full = primitive.read(f"articulation/{articulation}/{leaf}", selection)
         return _tensor(full[:, columns])
 
     def _require_1dof(self, name: str, articulation: str, op: str) -> None:
@@ -1459,8 +1463,8 @@ class _ContactQuery(_QueryPart):
         """Return the active contact points of one declared group."""
         self._open()
         self._query.capabilities.require("contacts.manifold")
-        ids, datas = self._frames(env)
-        ragged = MjFamilyQuantity(self._env, datas=datas).read_contacts(
+        ids, primitive, _ = self._primitive(env)
+        ragged = primitive.read_contacts(
             group,
             [int(env_id) for env_id in ids.tolist()],
             backend=self._query.backend,
@@ -1472,8 +1476,8 @@ class _ContactQuery(_QueryPart):
         """Return every active contact with the reserved scan group."""
         self._open()
         self._query.capabilities.require("contacts.scan")
-        ids, datas = self._frames(env)
-        ragged = MjFamilyQuantity(self._env, datas=datas).read_contacts(
+        ids, primitive, _ = self._primitive(env)
+        ragged = primitive.read_contacts(
             CONTACT_SCAN_GROUP,
             [int(env_id) for env_id in ids.tolist()],
             backend=self._query.backend,
@@ -1729,9 +1733,7 @@ class _ActuatorQuery(_QueryPart):
                 "the actuator has no compiled slot",
             )
         slot = int(row.actuator_id)
-        ids, datas = self._frames(env)
-        primitive = MjFamilyQuantity(self._env, datas=datas)
-        selection = list(range(len(datas)))
+        ids, primitive, selection = self._primitive(env)
         compiled_name = self._env.mj_model.actuator(slot).name
         if compiled_name:
             channels = {

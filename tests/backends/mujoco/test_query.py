@@ -247,6 +247,52 @@ def test_scratch_forward_moves_only_the_copy(tiny_env) -> None:
         scratch.body_pose("base")
 
 
+def test_scratch_state_reads_keep_the_scratch_env_id_at_a_nonzero_env(
+    tiny_env_factory, tiny_mjcf, tmp_path
+) -> None:
+    """A nonzero-env scratch reads its own copy and reports the scratch env id."""
+    env = tiny_env_factory(mjcf=_with_site(tiny_mjcf, tmp_path), num_envs=2)
+    query = _query(env)
+    root = torch.tensor([0.5, -0.25, 0.9], dtype=torch.float64)
+
+    with query.scratch(1) as scratch:
+        scratch.set_root_state(
+            "tiny",
+            pos_w=root,
+            quat_wxyz=torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float64),
+        )
+        scratch.forward()
+        body = scratch.body_pose("base")
+        site = scratch.site_pose("ee")
+        com = scratch.com_pose(ComRef("tiny", body="base", subtree=True))
+
+    assert body.env_ids.tolist() == [1]
+    assert site.env_ids.tolist() == [1]
+    assert com.env_ids.tolist() == [1]
+    assert tuple(site.pos_w.shape) == (1, 3)
+    assert tuple(com.quat_wxyz.shape) == (1, 4)
+    np.testing.assert_allclose(body.pos_w[0].numpy(), root.numpy(), atol=1e-9)
+
+
+def test_scratch_scan_keeps_the_scratch_env_id_on_every_point(tiny_env_factory) -> None:
+    """A nonzero-env scratch scan labels every contact point with the scratch env id."""
+    env = tiny_env_factory(num_envs=2)
+    query = _query(env)
+
+    with query.scratch(1) as scratch:
+        scratch.set_root_state(
+            "tiny",
+            pos_w=torch.tensor([0.0, 0.0, 0.2], dtype=torch.float64),
+            quat_wxyz=torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float64),
+        )
+        scratch.forward()
+        manifold = scratch.contacts().scan()
+
+    assert manifold.env_ids.tolist() == [1]
+    assert manifold.points
+    assert all(point.env_id == 1 for point in manifold.points)
+
+
 def test_scratch_is_exclusive_per_env(tiny_env) -> None:
     """A second active scratch for the same env fails loudly."""
     query = _query(tiny_env)
