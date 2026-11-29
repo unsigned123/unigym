@@ -18,8 +18,15 @@ from unigym.camera import CameraSet
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
 from unigym.logger import DataCollectLogger
+from unigym.run._spec.actuation import build_actuation_plans
+from unigym.runtime.action_plan import (
+    build_adapter_groups,
+    build_adapter_joint_targets,
+    build_effective_action_groups,
+)
 from unigym.runtime.controllers import (
     articulation_facts,
+    body_control_for,
     build_control_plan,
     build_control_runtimes,
     control_key,
@@ -42,12 +49,7 @@ from .env import (
 )
 from .output import _build_sinks
 from .robot import (
-    _body_control_for,
     _boundary_asset_plan,
-    _build_actuation_plans,
-    _build_adapter_groups,
-    _build_adapter_joint_targets,
-    _build_effective_action_groups,
     _build_robot_and_props,
     _prepare_articulation_models,
     _reject_removed_actuator_sources,
@@ -217,7 +219,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     # resolved first (they own the physical drive), then one ControlRuntime is
     # derived per action group from (group + policy binding + actuation law +
     # backend addresses).  The same resolved rows freeze into the plan.
-    actuation_plans = _build_actuation_plans(
+    actuation_plans = build_actuation_plans(
         spec.articulations,
         profiles,
         spec.action_spec,
@@ -284,8 +286,13 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         observations=spec.observations,
     )
     env = built["env"]
-    env.adapter_groups = _build_adapter_groups(spec)
-    env.adapter_joint_targets = _build_adapter_joint_targets(spec, controls=env.controls)
+    env.adapter_groups = build_adapter_groups(spec.policies)
+    env.adapter_joint_targets = build_adapter_joint_targets(
+        spec.action_spec,
+        spec.policies,
+        adapter_name=spec.adapter_name,
+        controls=env.controls,
+    )
     if spec.adapter_name:
         adapter._unigym_name = spec.adapter_name
         # articulated-prop action groups are declared by ``objects:`` sugar and
@@ -300,7 +307,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
             env.adapter_groups[spec.adapter_name] = owned + prop_groups
     # consumer-side action table (authored groups + backend-declared prop
     # groups); collect/watchers/trace project onto it.  Never backend input.
-    effective_groups = _build_effective_action_groups(spec, env.controls)
+    effective_groups = build_effective_action_groups(spec.action_spec, env.controls)
     env.control_plan = control_plan
     env.action_groups = effective_groups
     env.declared_cameras = CameraSet(spec.cameras or [])
@@ -365,7 +372,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
         "articulations": {
             name: articulation_facts(art, control)
             for name, art in (env.articulations or {}).items()
-            for control in [_body_control_for(env, name)]
+            for control in [body_control_for(env, name)]
         },
         "command_dim": built["command_dim"],
         "obs_collect_overridden": (

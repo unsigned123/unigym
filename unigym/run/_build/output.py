@@ -14,8 +14,7 @@ from unigym.runner.sinks.declarations import (
     effective_sink_name,
 )
 from unigym.run._config import _config_dict, _config_float
-
-from .robot import _body_controls, _control_rows
+from unigym.runtime.controllers import body_controls, control_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -187,10 +186,10 @@ def _build_collect_sink(
     # zero-tick run still writes an honest per-articulation summary.  Body
     # controls key their facts by articulation; the historical last-write-wins
     # behavior for multiple body controls is preserved.
-    control_snapshot = tuple(build_control_plan(_control_rows(env.controls)))
+    control_snapshot = tuple(build_control_plan(control_rows(env.controls)))
     articulation_snapshot = {
         control.articulation: articulation_facts(env.articulations[control.articulation], control)
-        for control in _body_controls(env)
+        for control in body_controls(env)
     }
     return CollectSink(
         writer=writer,

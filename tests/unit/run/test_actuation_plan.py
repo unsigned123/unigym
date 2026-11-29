@@ -6,10 +6,8 @@ import pytest
 
 from unigym.actuators import ActuationError, ActuationGroup
 from unigym.robots.base import RobotProfile
-from unigym.run._build.robot import (
-    _build_actuation_plans,
-    _reject_removed_actuator_sources,
-)
+from unigym.run._build.robot import _reject_removed_actuator_sources
+from unigym.run._spec.actuation import build_actuation_plans
 from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec
 from unigym.scenes.articulation import ArticulationSpec, JointSpec
 
@@ -50,7 +48,7 @@ def test_plan_covers_exactly_the_driven_joints_in_declaration_order():
         actuation=(_group(),),
     )
 
-    plans = _build_actuation_plans(
+    plans = build_actuation_plans(
         (spec,),
         {"arm": _profile()},
         _spec(_action("body", "arm", ("shoulder", "elbow"))),
@@ -65,7 +63,7 @@ def test_plan_fails_when_a_driven_articulation_omits_actuation():
     spec = ArticulationSpec(name="arm", joints=(JointSpec("shoulder"),))
 
     with pytest.raises(ValueError, match="declares driven joints but no `actuation`"):
-        _build_actuation_plans(
+        build_actuation_plans(
             (spec,),
             {"arm": _profile()},
             _spec(_action("body", "arm", ("shoulder",))),
@@ -86,7 +84,7 @@ def test_plan_requires_a_profile_for_joint_set_addressing():
     )
 
     with pytest.raises(ActuationError, match="joint_set 'body' is unknown"):
-        _build_actuation_plans(
+        build_actuation_plans(
             (spec,),
             {},
             _spec(_action("body", "arm", ("shoulder",))),
@@ -111,7 +109,7 @@ def test_plan_is_per_articulation_and_ignores_non_action_joints():
         "right": _profile("right", {"body": ("shoulder",)}),
     }
 
-    plans = _build_actuation_plans(
+    plans = build_actuation_plans(
         (left, right),
         profiles,
         _spec(
@@ -136,7 +134,7 @@ def test_plan_accepts_direct_drive_laws_on_mujoco_family(target, law):
         actuation=(_group(law=law, joints=("shoulder",)),),
     )
 
-    plans = _build_actuation_plans(
+    plans = build_actuation_plans(
         (spec,),
         {"arm": _profile()},
         _spec(_action("body", "arm", ("shoulder",), target=target)),
@@ -160,7 +158,7 @@ def test_plan_backend_gate_rejects_non_standard_laws(backend, law):
     )
 
     with pytest.raises(ActuationError, match="not supported by backend"):
-        _build_actuation_plans(
+        build_actuation_plans(
             (spec,),
             {"g1": _profile("g1")},
             _spec(_action("g1", "g1", ("shoulder",))),
@@ -181,7 +179,7 @@ def test_plan_backend_gate_accepts_mujoco_family_non_standard_laws():
         actuation=(ActuationGroup(name="hand", law="native_servo", joints=("finger",)),),
     )
 
-    plans = _build_actuation_plans(
+    plans = build_actuation_plans(
         (ct, servo),
         {
             "arm": _profile("arm", {"body": ("shoulder",)}),

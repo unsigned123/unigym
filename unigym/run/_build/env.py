@@ -15,8 +15,7 @@ from unigym.run._config import (
     _config_float,
     _config_int,
 )
-
-from .robot import _effective_policy_dt
+from unigym.runtime.action_plan import effective_policy_dt
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -168,7 +167,14 @@ def _build_env_and_sampler(
     )
     command_dim = sampler.dim if sampler is not None else _adapter_self_command_dim(adapter)
     if policy_dt is None:
-        policy_dt = _effective_policy_dt(spec, adapter)
+        adapter_name = (
+            spec.adapter_name or getattr(adapter, "_unigym_name", None) or type(adapter).__name__
+        )
+        policy_dt = effective_policy_dt(
+            spec.policies,
+            adapter_name=str(adapter_name),
+            adapter_control_dt=getattr(adapter, "control_dt", None),
+        )
     language_section = _config_dict(cfg.get("language"))
     language_gen = build_generator(language_section)
     lang_interval = _config_int((language_section or {}).get("interval_steps", 1))

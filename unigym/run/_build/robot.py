@@ -3,28 +3,18 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, TypedDict
 
 from unigym._typing import JsonValue
-from unigym.actuators.ir import (
-    ResolvedActuationGroup,
-    resolve_actuation_groups,
-    validate_actuation_group,
-)
 from unigym.assets.asset_ref import select_asset_format
 from unigym.backends.compose import backend_runtime
 from unigym.robots import build_robot_profile
 from unigym.robots.assets import select_robot_asset
 from unigym.robots.base import validate_body_bindings
-from unigym.runtime.actions import (
-    OrderedActionGroup,
-    OrderedActionSpec,
-    resolve_control_dt,
-)
-
 from unigym.run._config import _config_dict
+from unigym.runtime.action_plan import effective_policy_dt
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
@@ -32,11 +22,9 @@ if TYPE_CHECKING:
     from unigym.backends.bindings import BackendBindings
     from unigym.backends.compose import BackendRuntime
     from unigym.capabilities.specs import BackendSpec
-    from unigym.env.backends.base import EnvBackend
     from unigym.packs.loader import PackLoader
     from unigym.props.base import PropManager
     from unigym.robots.base import CanonicalBodyId, RobotProfile
-    from unigym.runtime.controllers import ControlRuntime
     from unigym.scenes.articulation import (
         ArticulationSpec,
         ContactSensorInventory,
@@ -66,169 +54,6 @@ class _RobotBundle(TypedDict):
     policy_dt: float
     articulation_body_sets: dict[str, dict[str, tuple[str, ...]]]
     contact_assets: dict[str, str]
-
-
-def _effective_policy_dt(spec: RunSpec, adapter: Adapter) -> float:
-    """The run's effective policy period (bindings win over the adapter).
-
-    The single sync adapter owns the tick clock: every ``policies`` binding
-    naming it may declare ``control_dt``, and that value is authoritative over
-    ``adapter.control_dt`` (which is the explicit fallback when the binding
-    omits it).  Conflicting binding values fail loud.
-    """
-    adapter_name = (
-        spec.adapter_name or getattr(adapter, "_unigym_name", None) or type(adapter).__name__
-    )
-    return resolve_control_dt(
-        spec.policies,
-        str(adapter_name),
-        getattr(adapter, "control_dt", None),
-    )
-
-
-def _body_controls(env: EnvBackend) -> list[ControlRuntime]:
-    """The explicit body control groups (one per articulation)."""
-    return [c for c in (env.controls or {}).values() if c.role == "body"]
-
-
-def _body_control_for(env: EnvBackend, articulation: str) -> ControlRuntime:
-    """The explicit body control group of one articulation (or its first)."""
-    controls = list((env.controls or {}).values())
-    for control in controls:
-        if control.articulation == articulation and control.role == "body":
-            return control
-    for control in controls:
-        if control.articulation == articulation:
-            return control
-    raise RuntimeError(f"articulation {articulation!r} has no control group")
-
-
-def _build_adapter_groups(spec: RunSpec) -> dict[str, tuple[tuple[str, str], ...]]:
-    """``{adapter_name: tuple[(articulation, group), ...]}`` from policies.
-
-    This is the authoritative policy partition: the config's ``policies:``
-    bindings name exactly which action group each adapter drives.  Group
-    identity is ``(articulation, name)``.  One group cannot be claimed by two
-    policies; profile-derived extra groups and articulated props are NOT
-    implicitly added here (an adapter that emits them must have them declared
-    as action groups and bound to a policy).
-    """
-    groups: dict[str, list[tuple[str, str]]] = {}
-    owners: dict[tuple[str, str], str] = {}
-    for binding in getattr(spec, "policies", ()) or ():
-        for identity in binding.groups:
-            prev = owners.get(identity)
-            if prev is not None:
-                raise ValueError(
-                    f"action group {identity!r} is claimed by two policies: "
-                    f"{prev!r} and {binding.adapter!r}"
-                )
-            owners[identity] = str(binding.adapter)
-            groups.setdefault(str(binding.adapter), []).append(identity)
-    return {owner: tuple(keys) for owner, keys in groups.items()}
-
-
-def _control_rows(
-    controls: Mapping[tuple[str, str], ControlRuntime] | Sequence[ControlRuntime] | None,
-) -> list[ControlRuntime]:
-    """The control rows of an ``env.controls`` mapping or an iterable."""
-    if controls is None:
-        return []
-    if isinstance(controls, Mapping):
-        return list(controls.values())
-    return list(controls)
-
-
-def _build_adapter_joint_targets(
-    spec: RunSpec,
-    *,
-    controls: Mapping[tuple[str, str], ControlRuntime] | Sequence[ControlRuntime] | None = None,
-) -> dict[str, dict[tuple[str, str], str]]:
-    """``{adapter_name: {(articulation, joint): target_kind}}`` from policies.
-
-    This is the authoring/validation partition: every joint driven by an
-    action group bound to an adapter is owned by that adapter with the group's
-    target kind.  When *controls* is supplied, every actuated prop control's
-    joints join the emitting adapter's partition (the config's ``action_spec``
-    cannot name backend-declared props).  Backend routing never reads it.
-    """
-    groups = {
-        (group.articulation, group.name): group for group in getattr(spec, "action_spec").groups
-    }
-    targets: dict[str, dict[tuple[str, str], str]] = {}
-    for binding in getattr(spec, "policies", ()) or ():
-        owned = targets.setdefault(str(binding.adapter), {})
-        for identity in binding.groups:
-            group = groups.get(identity)
-            if group is None:
-                raise ValueError(
-                    f"policy binding adapter {binding.adapter!r} references "
-                    f"undeclared action group {identity!r}; declared groups: "
-                    f"{sorted(groups)}"
-                )
-            for joint in group.joints:
-                key = (group.articulation, joint)
-                previous = owned.get(key)
-                if previous is not None:
-                    raise ValueError(
-                        f"adapter {binding.adapter!r} joint target {key!r} is "
-                        f"declared more than once"
-                    )
-                owned[key] = group.target
-    emitting = getattr(spec, "adapter_name", None)
-    if controls is None or not emitting:
-        return targets
-    owned = targets.setdefault(str(emitting), {})
-    for control in _control_rows(controls):
-        if not getattr(control, "prop", False):
-            continue
-        for joint in control.joint_names:
-            key = (str(control.articulation), str(joint))
-            if key in owned:
-                raise ValueError(
-                    f"prop control {control.name!r} declares joint {key!r}, which "
-                    f"adapter {emitting!r} already owns"
-                )
-            owned[key] = str(control.target)
-    return targets
-
-
-def _build_effective_action_groups(
-    spec: RunSpec,
-    controls: Mapping[tuple[str, str], ControlRuntime] | Sequence[ControlRuntime] | None = None,
-) -> tuple[OrderedActionGroup, ...]:
-    """The consumer-side action table: authored groups + declared prop groups.
-
-    Prop groups are backend-declared, so ``RunSpec.action_spec`` cannot name
-    them.  They are appended explicitly to preserve the historical
-    ``action_target/<prop>`` recording columns.  The result is authoring /
-    metadata only -- no backend routes physics through it.  A prop control whose
-    ``(articulation, name)`` identity collides with an authored group fails
-    loud (the backend control tables already reject the same collision).
-    """
-    groups = list(getattr(spec, "action_spec").groups)
-    seen = {(group.articulation, group.name) for group in groups}
-    for control in _control_rows(controls):
-        if not getattr(control, "prop", False):
-            continue
-        identity = (str(control.articulation), str(control.name))
-        if identity in seen:
-            raise ValueError(
-                f"effective action group {identity!r} is declared twice "
-                f"(authored action_spec vs backend prop control); action group "
-                f"names must be unique per articulation"
-            )
-        seen.add(identity)
-        groups.append(
-            OrderedActionGroup(
-                name=control.name,
-                articulation=control.articulation,
-                joints=tuple(control.joint_names),
-                target=control.target,
-                role="aux",
-            )
-        )
-    return tuple(groups)
 
 
 def _profile_section(art: ArticulationSpec) -> dict[str, JsonValue]:
@@ -599,53 +424,6 @@ def _reject_removed_actuator_sources(cfg: dict[str, JsonValue]) -> None:
         )
 
 
-def _build_actuation_plans(
-    articulations: Sequence[ArticulationSpec],
-    profiles: Mapping[str, RobotProfile],
-    action_spec: OrderedActionSpec,
-    backend: str,
-) -> dict[str, tuple[ResolvedActuationGroup, ...]]:
-    """Resolve each driven articulation's actuation plan (exactly-once).
-
-    The coverage universe is the action-group driven joints of each
-    articulation; passive joints are excluded and every driven joint must be
-    covered by exactly one declared group.
-    """
-    driven_by_articulation: dict[str, list[str]] = {}
-    for group in action_spec.groups:
-        driven = driven_by_articulation.setdefault(group.articulation, [])
-        for joint in group.joints:
-            if joint not in driven:
-                driven.append(joint)
-    plans: dict[str, tuple[ResolvedActuationGroup, ...]] = {}
-    for art in articulations:
-        driven = driven_by_articulation.get(art.name, [])
-        if not driven:
-            continue
-        profile = profiles.get(art.name)
-        groups = art.actuation
-        if groups is None and profile is not None and profile.actuation:
-            groups = profile.actuation
-        if groups is None or not groups:
-            raise ValueError(
-                f"articulation {art.name!r} declares driven joints but no "
-                f"`actuation`; declare at least one ActuationGroup covering "
-                f"the driven joints {driven} (there is no implicit default law)"
-            )
-        joint_sets = dict(profile.joint_sets) if profile is not None else None
-        resolved = resolve_actuation_groups(
-            groups,
-            articulation=art.name,
-            joints=tuple(driven),
-            joint_sets=joint_sets,
-            passive_joints=art.passive_joints,
-        )
-        for row in resolved:
-            validate_actuation_group(row.group, backend=backend)
-        plans[art.name] = resolved
-    return plans
-
-
 def _build_robot_and_props(
     spec: RunSpec,
     cfg: dict[str, JsonValue],
@@ -707,6 +485,14 @@ def _build_robot_and_props(
         builds,
         asset_plan=asset_plan,
     )
+    adapter_name = (
+        spec.adapter_name or getattr(adapter, "_unigym_name", None) or type(adapter).__name__
+    )
+    policy_dt = effective_policy_dt(
+        spec.policies,
+        adapter_name=str(adapter_name),
+        adapter_control_dt=getattr(adapter, "control_dt", None),
+    )
     return {
         "profile": profile,
         "profiles": profiles,
@@ -715,7 +501,7 @@ def _build_robot_and_props(
         "terrain": terrain,
         "prop_manager": prop_manager,
         "adapter": adapter,
-        "policy_dt": _effective_policy_dt(spec, adapter),
+        "policy_dt": policy_dt,
         "articulation_body_sets": articulation_body_sets,
         "contact_assets": contact_assets,
     }
