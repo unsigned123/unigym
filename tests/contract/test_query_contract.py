@@ -17,7 +17,7 @@ _QUERY_BACKENDS = ("mujoco", "mjwarp", "isaaclab2", "isaaclab3_physx", "isaaclab
 
 def _run(backend: str, env: object = None) -> Run:
     """A Run exposing only the fields the query gate reads."""
-    run = Run({"env": {"backend": backend}})
+    run = Run({"env": {"backend": backend}}, runner="sync")
     run._spec = SimpleNamespace(backend=backend)
     run._env = env
     return run

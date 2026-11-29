@@ -122,7 +122,7 @@ SimulationBuilder(
   `policies`, which are run/facade-owned. `builder.terrain` is sugar for
   `builder.world.terrain`. `World.flat()` is not accepted here yet (it
   declares no asset and raises `NoWorldError`); use `Run(world=World.flat(),
-  ...)` directly. See [World and `World.flat()`](world.md).
+  runner="external", ...)` directly. See [World and `World.flat()`](world.md).
 - `add_articulation(profile, *, name=None, control=...)` requires an explicit
   `Control` spec; there is no implicit control. Authoring action groups are
   resolved against the `RobotProfile`, their authoring identity is
@@ -358,7 +358,9 @@ All facade errors derive from `unigym.errors.UniGymError`. `NoWorldError` and
 
 `SimulationBuilder.from_config` builds a facade over an existing run config
 (the world, articulation, control and camera tables), through the one
-`Run.from_config` parser.
+`Run.from_config(..., runner="external")` parser.  The facade is an external
+driver, so the run owns no sink/writer/logger/recorder/bridge; a config that
+declares one of those output faces is rejected with a teaching `ConfigError`.
 
 ```python
 reloaded = SimulationBuilder.from_config("sim.yaml", pack_set=packs)

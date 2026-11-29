@@ -78,6 +78,7 @@ def test_run_profile_path_builds_with_profile_assets_and_actuation(tmp_path: Pat
         policies=POLICIES,
         steps=1,
         inspect=True,
+        runner="sync",
     )
     try:
         assert run.spec.robot_profiles == {"tiny": profile}
@@ -103,6 +104,7 @@ def test_run_profile_path_requires_explicit_action_and_policies(tmp_path: Path) 
             robot=_profile(assets=None),
             backend="mujoco",
             steps=1,
+            runner="sync",
         )
 
 
@@ -121,6 +123,7 @@ def test_profile_release_assets_resolve_only_at_build(
         policies=POLICIES,
         steps=1,
         inspect=True,
+        runner="sync",
     )
     try:
         assert run.spec.articulations[0].model is not None
@@ -154,6 +157,7 @@ def test_mujoco_build_does_not_resolve_an_unselected_release_format(
         policies=POLICIES,
         steps=1,
         inspect=True,
+        runner="sync",
     )
     try:
         run.build(inspect=True)
@@ -231,6 +235,7 @@ def test_injected_profile_wins_over_a_pack_profile_with_the_same_id(
         pack_runtime=runtime,
         discover_runtime=False,
         inspect=True,
+        runner="sync",
     )
     try:
         resolved = run.spec.robot_profiles
@@ -294,6 +299,7 @@ def test_pack_profiles_cover_every_articulation_sharing_a_selector(
         pack_runtime=runtime,
         discover_runtime=False,
         inspect=True,
+        runner="sync",
     )
     try:
         resolved = run.spec.robot_profiles
@@ -353,6 +359,7 @@ def test_config_mode_composes_the_selected_profile_asset(
         pack_runtime=runtime,
         discover_runtime=False,
         inspect=True,
+        runner="sync",
     )
     try:
         run.build(inspect=True)
@@ -380,6 +387,7 @@ def test_run_spawn_full_quaternion_reaches_the_articulation_entry(tmp_path: Path
         policies=POLICIES,
         steps=1,
         inspect=True,
+        runner="sync",
     )
     try:
         assert run.cfg["articulations"][0]["spawn"] == {

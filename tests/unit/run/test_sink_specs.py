@@ -38,7 +38,7 @@ def _cfg(**overrides: JsonValue) -> dict[str, JsonValue]:
 
 
 def _args() -> Namespace:
-    return Namespace(config="run.yaml")
+    return Namespace(config="run.yaml", runner_kind="sync")
 
 
 def test_absent_sinks_leaves_the_default_collect_selection_to_the_builder() -> None:
@@ -113,12 +113,12 @@ def test_config_mode_and_sinks_rejects_the_removed_mode() -> None:
 
 def test_api_mode_and_sinks_rejects_the_removed_mode() -> None:
     with pytest.raises(ConfigError, match="top-level `mode:` was removed"):
-        Run(_cfg(), mode="collect", sinks=[CollectSinkSpec()]).spec
+        Run(_cfg(), mode="collect", sinks=[CollectSinkSpec()], runner="sync").spec
 
 
 def test_api_sinks_with_a_config_mode_rejects_the_removed_mode() -> None:
     with pytest.raises(ConfigError, match="top-level `mode:` was removed"):
-        Run(_cfg(mode="collect"), sinks=[CollectSinkSpec()]).spec
+        Run(_cfg(mode="collect"), sinks=[CollectSinkSpec()], runner="sync").spec
 
 
 def test_only_one_builtin_collect_entry_is_allowed() -> None:
@@ -137,6 +137,7 @@ def test_only_one_builtin_collect_entry_is_allowed() -> None:
         Run(
             _cfg(),
             sinks=[CollectSinkSpec(name="first"), CollectSinkSpec(name="second")],
+            runner="sync",
         )
 
 
@@ -226,6 +227,7 @@ def test_run_accepts_the_explicit_sinks_shape() -> None:
             CollectSinkSpec(),
             SinkSpec(factory="acme.sinks:make_sink", name="bench"),
         ],
+        runner="sync",
     )
     try:
         spec = run.spec
@@ -242,6 +244,7 @@ def test_run_sinks_override_a_config_sink_section() -> None:
     run = Run(
         _cfg(sink={"factory": "acme.config:make_sink"}),
         sinks=[CollectSinkSpec()],
+        runner="sync",
     )
     try:
         spec = run.spec
@@ -257,17 +260,18 @@ def test_run_rejects_sink_and_sinks_together() -> None:
             _cfg(),
             sink="acme.sinks:make_sink",
             sinks=[CollectSinkSpec()],
+            runner="sync",
         )
 
 
 def test_run_rejects_an_empty_sinks_sequence() -> None:
     with pytest.raises(ConfigError, match="at least one"):
-        Run(_cfg(), sinks=[])
+        Run(_cfg(), sinks=[], runner="sync")
 
 
 def test_run_rejects_non_declaration_entries() -> None:
     with pytest.raises(TypeError, match="CollectSinkSpec or SinkSpec"):
-        Run(_cfg(), sinks=[object()])  # type: ignore[list-item]
+        Run(_cfg(), sinks=[object()], runner="sync")  # type: ignore[list-item]
 
 
 def test_run_rejects_multientry_missing_names() -> None:
@@ -275,4 +279,5 @@ def test_run_rejects_multientry_missing_names() -> None:
         Run(
             _cfg(),
             sinks=[CollectSinkSpec(), SinkSpec(factory="acme.sinks:make_sink")],
+            runner="sync",
         )

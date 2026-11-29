@@ -75,6 +75,7 @@ def _run(tmp_path: Path) -> Run:
         steps=1,
         inspect=True,
         command={"module": SAMPLER_FACTORY, "dim": 1, "params": {"seats": 2}},
+        runner="sync",
     )
 
 

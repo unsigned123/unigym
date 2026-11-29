@@ -202,6 +202,7 @@ def test_collect_custom_sink_api_runs_the_full_lifecycle(tmp_path: Path) -> None
             factory=make_external_sink,
             options={"target_episodes": 2, "terminal_after_steps": 2},
         ),
+        runner="sync",
     )
     try:
         run.build(inspect=True)
@@ -210,7 +211,7 @@ def test_collect_custom_sink_api_runs_the_full_lifecycle(tmp_path: Path) -> None
         assert declaration.factory is make_external_sink
         sink = _external_sink(run)
 
-        runner = run.select_runner("sync")
+        runner = run.runner
         _drive(runner, total_steps=STEPS, stop_when=run.runner.stop_when)
 
         _assert_lifecycle(sink, runner)
@@ -263,6 +264,7 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
         pack_runtime=runtime,
         discover_runtime=False,
         inspect=True,
+        runner="sync",
     )
     try:
         run.build(inspect=True)
@@ -271,7 +273,7 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
         assert declaration.factory == "tests._support.fakes.external_sink:make_external_sink"
         sink = _external_sink(run)
 
-        runner = run.select_runner("sync")
+        runner = run.runner
         _drive(runner, total_steps=STEPS, stop_when=run.runner.stop_when)
 
         _assert_lifecycle(sink, runner)
@@ -295,12 +297,13 @@ def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
             options={"terminal_after_steps": 1, "env_id": 0},
         ),
         discover_runtime=False,
+        runner="sync",
     )
     try:
         run.build(inspect=True)
         sink = _terminal_request_sink(run)
 
-        runner = run.select_runner("sync")
+        runner = run.runner
         first = runner.tick(actions_override=_zero_actions(0))
 
         assert sink.drain_calls == 1
@@ -333,11 +336,12 @@ def test_manual_terminate_and_reset_on_the_output_runner(tmp_path: Path) -> None
         steps=STEPS,
         inspect=True,
         sink=SinkSpec(factory=make_external_sink, options={"target_episodes": 5}),
+        runner="sync",
     )
     try:
         run.build(inspect=True)
         sink = _external_sink(run)
-        runner = run.select_runner("sync")
+        runner = run.runner
 
         first = runner.tick(actions_override=_zero_actions(0))
         assert first.reset_env_ids.numel() == 0
@@ -379,6 +383,7 @@ def test_custom_sink_builds_without_a_pack_runtime(tmp_path: Path) -> None:
         ),
         pack_runtime=None,
         discover_runtime=False,
+        runner="sync",
     )
     try:
         run.build(inspect=True)
@@ -386,7 +391,7 @@ def test_custom_sink_builds_without_a_pack_runtime(tmp_path: Path) -> None:
         assert run.env.run_identity is not None
         sink = _external_sink(run)
 
-        runner = run.select_runner("sync")
+        runner = run.runner
         _drive(runner, total_steps=STEPS, stop_when=run.runner.stop_when)
 
         _assert_lifecycle(sink, runner)

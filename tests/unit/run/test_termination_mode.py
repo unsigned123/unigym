@@ -51,7 +51,7 @@ def _external_cfg(**overrides):
 
 
 def _args():
-    return Namespace(config="run.yaml")
+    return Namespace(config="run.yaml", runner_kind="sync")
 
 
 def test_core_mode_is_the_default_and_keeps_the_config_terminations():

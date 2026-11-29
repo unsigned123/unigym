@@ -8,15 +8,17 @@ Quickstart (no doctest markers on purpose)::
 
     import unigym
 
-    with unigym.Run.from_config("config/simple/simple_pick_scripted_mj.yaml") as run:
+    with unigym.Run.from_config(
+        "config/simple/simple_pick_scripted_mj.yaml", runner="sync"
+    ) as run:
         print(run.model.joints.names())      # static IR (no runner needed)
         print(next(iter(run.env.controls.values())).name)  # controls by identity
         result = run.step()                  # builds the live env on demand
         print(result.t, result.obs.keys())
 
 Use ``run.model`` for the frozen model IR; typed runtime reads are available
-from ``run.build().query``, and ``run.step`` / ``run.steps`` drive the default
-synchronous runner.
+from ``run.build().query``, and ``run.step`` / ``run.steps`` drive the
+``runner`` kind fixed at construction (``sync`` or ``external``).
 """
 
 from __future__ import annotations

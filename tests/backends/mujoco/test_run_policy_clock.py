@@ -91,6 +91,7 @@ def test_run_owned_articulation_supplies_actuation_on_flat_world(tiny_mjcf: Path
         observations={"robot": ["tiny"]},
         inspect=True,
         backend="mujoco",
+        runner="sync",
     )
     try:
         run.build()
@@ -106,20 +107,20 @@ def test_run_owned_articulation_supplies_actuation_on_flat_world(tiny_mjcf: Path
 
 def test_policy_control_dt_is_authoritative_in_the_meta_and_runner(tiny_mjcf: Path) -> None:
     """A declared policy period overrides the adapter period (0.02) everywhere."""
-    run = Run(_clock_cfg(tiny_mjcf, 0.1), inspect=True)
+    run = Run(_clock_cfg(tiny_mjcf, 0.1), inspect=True, runner="sync")
     try:
         run.build()
 
         assert run.runner.writer.meta["policy_dt"] == 0.1
         assert run.env.controls[("tiny", "tiny")].control_dt == 0.1
-        assert run.select_runner("sync").control_dt == 0.1
+        assert run.runner.control_dt == 0.1
     finally:
         run.close()
 
 
 def test_policy_control_dt_falls_back_to_the_adapter_period(tiny_mjcf: Path) -> None:
     """Without a binding period the adapter's explicit value is the fallback."""
-    run = Run(_clock_cfg(tiny_mjcf, None), inspect=True)
+    run = Run(_clock_cfg(tiny_mjcf, None), inspect=True, runner="sync")
     try:
         run.build()
 
@@ -131,7 +132,7 @@ def test_policy_control_dt_falls_back_to_the_adapter_period(tiny_mjcf: Path) -> 
 
 def test_run_meta_carries_the_observation_schema(tiny_mjcf: Path) -> None:
     """``meta['observations']`` is the schema snapshot; the catalog is gone."""
-    run = Run(_clock_cfg(tiny_mjcf, None), inspect=True)
+    run = Run(_clock_cfg(tiny_mjcf, None), inspect=True, runner="sync")
     try:
         run.build(inspect=True)
         meta = run.runner.writer.meta

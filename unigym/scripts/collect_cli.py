@@ -415,6 +415,11 @@ else:
     args_cli.headless = True
     _warn_retired_flags(args_cli)
 
+# collect_cli is the sync output driver: it owns the collect sink/writer/
+# recorder stack.  The runner kind is required at construction and never
+# selected dynamically.
+args_cli.runner_kind = "sync"
+
 
 def _resolve_artifacts_dir(cfg, args_cli, out_dir) -> Path | None:
     """Resolve the per-run scene artifact directory.

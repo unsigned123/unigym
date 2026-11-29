@@ -921,7 +921,7 @@ def test_query_after_close_is_stale(tiny_env) -> None:
 
 def test_run_query_is_lazy_reused_and_closed_with_the_run(tiny_env) -> None:
     """Run.query returns the cached env query and goes stale with the run."""
-    run = Run({"env": {"backend": "mujoco"}})
+    run = Run({"env": {"backend": "mujoco"}}, runner="sync")
     run._spec = SimpleNamespace(backend="mujoco")
     run._env = tiny_env
 

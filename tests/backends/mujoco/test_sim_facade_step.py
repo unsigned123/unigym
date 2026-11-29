@@ -59,11 +59,12 @@ def test_facade_step_matches_the_raw_external_runner(tmp_path: Path, tiny_mjcf: 
 
         raw_run = Run(
             sim.run.spec.cfg,
+            runner="external",
             robot_profiles={handle.name: handle.profile},
             no_artifacts=True,
             device="cpu",
         )
-        raw_runner = raw_run.select_runner("external")
+        raw_runner = raw_run.runner
         raw = []
         for action in actions:
             result = raw_runner.step(

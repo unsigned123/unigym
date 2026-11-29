@@ -74,6 +74,7 @@ def _run(tmp_path: Path) -> Run:
         steps=1,
         inspect=True,
         command={"module": SAMPLER_FACTORY, "dim": 1, "params": {"seats": 2}},
+        runner="sync",
     )
 
 
@@ -92,7 +93,7 @@ def test_build_binds_the_sampler_before_any_runner_exists(tmp_path):
 
 
 def test_two_runners_over_one_run_do_not_rebind_the_sampler(tmp_path):
-    """The sync selector returns the build-owned runner; binding stays once."""
+    """A second make_runner returns the build-owned runner; binding stays once."""
     run = _run(tmp_path)
     try:
         run.build(inspect=True)

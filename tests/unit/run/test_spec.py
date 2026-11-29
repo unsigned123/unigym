@@ -38,7 +38,7 @@ def _cfg(**overrides):
 
 
 def _args(**overrides):
-    return Namespace(config="run.yaml", **overrides)
+    return Namespace(config="run.yaml", runner_kind="sync", **overrides)
 
 
 def test_build_spec_normalizes_minimal_run_config():
@@ -104,7 +104,7 @@ def test_build_spec_rejects_the_removed_mode_key(mode):
 def test_run_api_rejects_the_removed_mode_key():
     """The API override reaches the same config boundary and teaching error."""
     with pytest.raises(ConfigError, match="top-level `mode:` was removed"):
-        Run(_cfg(), mode="collect").spec
+        Run(_cfg(), mode="collect", runner="sync").spec
 
 
 @pytest.mark.parametrize("action_spec", [None, []], ids=["absent", "empty"])
@@ -339,7 +339,7 @@ def test_build_spec_rejects_the_removed_benchmark_section():
 def test_run_api_rejects_the_removed_benchmark_section():
     """An API ``benchmark=`` override is config data and fails at the same boundary."""
     with pytest.raises(ConfigError, match="top-level `benchmark:` was removed"):
-        Run(_cfg(), benchmark={"tasks": []}).spec
+        Run(_cfg(), benchmark={"tasks": []}, runner="sync").spec
 
 
 @pytest.mark.parametrize(

@@ -78,7 +78,7 @@ def test_injected_runtime_is_used_and_discovery_is_never_called(
     monkeypatch.setattr("unigym.pack_api.discover", _forbidden_discovery)
 
     with pytest.raises(PackError, match="missing.preset"):
-        _ = Run(dict(_runtime_cfg()), pack_runtime=runtime).spec
+        _ = Run(dict(_runtime_cfg()), pack_runtime=runtime, runner="sync").spec
 
 
 def test_injected_runtime_is_stored_on_the_spec_even_without_a_requirement(
@@ -88,7 +88,7 @@ def test_injected_runtime_is_stored_on_the_spec_even_without_a_requirement(
     runtime = _runtime_lacking_the_preset()
     monkeypatch.setattr("unigym.pack_api.discover", _forbidden_discovery)
 
-    spec = Run(dict(_plain_cfg()), pack_runtime=runtime).spec
+    spec = Run(dict(_plain_cfg()), pack_runtime=runtime, runner="sync").spec
 
     assert spec.pack_runtime is runtime
 
@@ -107,7 +107,7 @@ def test_none_preserves_the_ambient_discovery_fallback(
     monkeypatch.setattr("unigym.pack_api.discover", _spy_discovery)
 
     with pytest.raises(PackError, match="missing.preset"):
-        _ = Run(dict(_runtime_cfg())).spec
+        _ = Run(dict(_runtime_cfg()), runner="sync").spec
 
     assert calls == [True]
 
@@ -119,7 +119,7 @@ def test_discover_runtime_false_raises_the_teaching_error_without_discovery(
     monkeypatch.setattr("unigym.pack_api.discover", _forbidden_discovery)
 
     with pytest.raises(ConfigError, match="pack_set=.*pack_runtime="):
-        _ = Run(dict(_runtime_cfg()), discover_runtime=False).spec
+        _ = Run(dict(_runtime_cfg()), discover_runtime=False, runner="sync").spec
 
 
 def _write_runtime_config(tmp_path: Path) -> Path:
@@ -150,7 +150,7 @@ def test_load_forwards_the_injected_runtime(
     monkeypatch.setattr("unigym.pack_api.discover", _forbidden_discovery)
 
     with pytest.raises(PackError, match="missing.preset"):
-        _ = load(config, pack_runtime=runtime).spec
+        _ = load(config, pack_runtime=runtime, runner="sync").spec
 
 
 def test_load_forwards_discover_runtime_false(
@@ -161,4 +161,4 @@ def test_load_forwards_discover_runtime_false(
     monkeypatch.setattr("unigym.pack_api.discover", _forbidden_discovery)
 
     with pytest.raises(ConfigError, match="pack_set=.*pack_runtime="):
-        _ = load(config, discover_runtime=False).spec
+        _ = load(config, discover_runtime=False, runner="sync").spec

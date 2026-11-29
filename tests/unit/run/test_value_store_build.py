@@ -81,6 +81,7 @@ def _run(tmp_path: Path, *, custom_sink: bool = False) -> Run:
         inspect=True,
         command={"module": SAMPLER_FACTORY, "dim": 1, "params": {"seats": 2}},
         sink=SinkSpec(factory=make_value_publishing_sink) if custom_sink else None,
+        runner="sync",
     )
 
 
@@ -134,7 +135,7 @@ def test_the_store_joins_rewind_providers_exactly_once(tmp_path):
 
 
 def test_two_runners_over_one_run_do_not_rebind_values(tmp_path):
-    """The sync selector returns the build-owned runner and binds values once."""
+    """A second make_runner returns the build-owned runner and binds values once."""
     run = _run(tmp_path)
     try:
         run.build(inspect=True)

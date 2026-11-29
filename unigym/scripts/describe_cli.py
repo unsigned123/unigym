@@ -30,6 +30,7 @@ _FACES = ("summary", "joints", "bodies", "cameras", "geoms", "sites", "actuators
 _TABLES = ("bodies", "joints", "geoms", "sites", "cameras", "actuators", "materials")
 
 _SPEC_DEFAULTS = dict(
+    runner_kind="sync",
     num_envs=None,
     steps=None,
     no_artifacts=True,

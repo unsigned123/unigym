@@ -5,15 +5,16 @@ RunSpec` from the first call, builds the live env/runner/bridge on demand (the
 first live access, or :meth:`Run.build`) and returns itself from
 :meth:`Run.build`.  Static introspection (``spec`` / ``cfg`` / ``model``)
 never requires a runner; the live faces (``step`` / ``steps`` / ``reset``)
-build one automatically.
+build the one runner kind fixed at construction.
 
 Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
-(no second config parser):
+(no second config parser); all require ``runner="sync" | "external"``:
 
-* ``Run.from_config(path)`` / ``Run(cfg_dict)`` -- an existing run yaml;
+* ``Run.from_config(path, runner=...)`` / ``Run(cfg_dict, runner=...)`` -- an
+  existing run yaml;
 * ``Run(world=..., world_base=..., cameras=[...], adapter=..., robot=...,
-  ...)`` -- a programmatic assembly whose pieces are builder objects that
-  emit the existing config schema (see :mod:`unigym.world` /
+  runner=..., ...)`` -- a programmatic assembly whose pieces are builder
+  objects that emit the existing config schema (see :mod:`unigym.world` /
   :mod:`unigym.camera`); ``robot`` is required here;
 * ``Run()`` / ``Run.minimal()`` with neither a cfg nor a world/base raise
   :class:`~unigym.errors.ConfigError`: there is no zero-argument default
@@ -26,7 +27,8 @@ The live and static surfaces are deliberately separate:
   ``merged`` IR (``None`` when the backend cannot merge losslessly);
 * ``run.env`` -- the live backend (profiles, controls, articulations,
   declared cameras and managers);
-* ``run.runner`` -- the active runner (adapter, outputs, rewind, stop);
+* ``run.runner`` -- the active runner object for the construction kind
+  (sync: adapter/outputs/rewind/stop; external: caller-driven clock only);
 * ``run.query`` / ``run.build().query`` -- typed on-demand runtime reads
   (state, kinematics, geometry, contacts, actuators); ``run.model`` stays the
   static IR source.
@@ -65,7 +67,15 @@ from unigym.run.sink import (
     SinkSpec,
     validate_sink_declarations,
 )
-from unigym.run.spec import RunSpec, build_spec, require_backend, require_backend_name
+from unigym.run.spec import (
+    RunSpec,
+    RunnerKind,
+    build_spec,
+    reject_external_outputs,
+    require_backend,
+    require_backend_name,
+    require_runner_kind,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -79,7 +89,6 @@ if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
     from unigym.run.sink import SinkContext
     from unigym.runner.base import Runner, StepResult
-    from unigym.runner.external import ActionFn
     from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
     from unigym.runtime.bridge import Bridge
     from unigym.sink import Sink
@@ -221,17 +230,9 @@ _LOG = logging.getLogger(__name__)
 _DEFAULT_STEPS = 10
 
 
-def _runner_kwargs(
-    kind: str,
-    kwargs: dict[str, JsonValue],
-) -> dict[str, JsonValue]:
-    """Validate the runner kind before a build (fail fast, no side effects)."""
-    from unigym.runner import _RUNNER_KINDS
-
-    if kind not in _RUNNER_KINDS:
-        known = ", ".join(sorted(_RUNNER_KINDS))
-        raise ValueError(f"unknown runner kind {kind!r} (known: {known})")
-    return kwargs
+def _require_runner_kind(kind: str) -> RunnerKind:
+    """Validate the required construction-time runner kind."""
+    return require_runner_kind(kind, "Run")
 
 
 def _adapter_section(adapter: JsonValue) -> dict[str, JsonValue]:
@@ -627,27 +628,32 @@ class Run:
 
     Construction forms:
 
-    * ``Run(cfg_dict)`` / ``Run.from_config(path)`` -- existing configs;
-    * ``Run(world=..., world_base=..., cameras=..., adapter=..., robot=...)``
-      -- assemble the config from programmatic builders (``robot`` required);
+    * ``Run(cfg_dict, runner=...)`` / ``Run.from_config(path, runner=...)`` --
+      existing configs; the runner kind is required;
+    * ``Run(world=..., world_base=..., cameras=..., adapter=..., robot=...,
+      runner=...)`` -- assemble the config from programmatic builders
+      (``robot`` required);
     * ``Run()`` / ``Run.minimal()`` with no cfg/world/base raise
       :class:`~unigym.errors.ConfigError` -- the removal of
       ``DEFAULT_MJ_MODEL`` / ``env.params.mj_model`` leaves no implicit
       world, and there is no implicit default robot.
 
     Static reads (``spec``, ``cfg``, ``model``) do not need a runner.  Live
-    reads (``step``, ``steps``, ``reset``) create the default synchronous
-    runner on demand.  ``model`` stays readable after ``close`` because the
-    IR is pure data; ``live`` refuses once the run is closed.
+    reads (``step``, ``steps``, ``reset``) build the one runner kind fixed at
+    construction.  ``model`` stays readable after ``close`` because the IR is
+    pure data; ``live`` refuses once the run is closed.
 
-    Runner ownership: :meth:`runner` may be called before the first step;
-    the chosen ``sync``/``external`` runner becomes the active one and
-    :meth:`step` delegates to it.  Changing the runner **kind** after the
-    first step raises (one time owner per run).
+    Runner ownership: the required ``runner`` kind freezes into the spec and
+    :meth:`build` constructs exactly that runner.  ``sync`` owns the collect
+    output stack; ``external`` owns no sink/writer/logger/recorder/bridge and
+    leaves output to the caller.  :attr:`runner` returns the active object.
 
     Args:
         cfg: An existing run config mapping (``None`` selects the
             programmatic form; a world/base is then required).
+        runner: Required runner kind: ``"sync"`` (adapter-driven collect
+            rollout with the output stack) or ``"external"`` (caller-driven
+            env steps with no output stack).
         world: A :class:`unigym.world.World` declaration.
         world_base: An explicit world asset (``{mjcf|urdf|usd: <path>}`` or a
             path string normalized to ``mjcf``) merged into the run config top
@@ -710,6 +716,7 @@ class Run:
         self,
         cfg: dict[str, JsonValue] | None = None,
         *,
+        runner: RunnerKind,
         world: World | None = None,
         world_base: JsonValue = None,
         cameras: CameraSet | JsonValue = None,
@@ -739,6 +746,7 @@ class Run:
         _config_path: str | None = None,
         **overrides: JsonValue,
     ) -> None:
+        runner_kind = _require_runner_kind(runner)
         if cfg is not None and not isinstance(cfg, dict):
             raise TypeError(f"Run() config must be a mapping, got {type(cfg).__name__}")
         if "episode_length_s" in overrides:
@@ -764,7 +772,8 @@ class Run:
 
             raise ConfigError(
                 "Run() needs an explicit construction source: pass a config "
-                "(Run(cfg) / Run.from_config(path)), a World declaration "
+                "(Run(cfg, runner=...) / Run.from_config(path, runner=...)), "
+                "a World declaration "
                 "(Run(world=World.base(mjcf=...))), or world_base=...; "
                 "v101 A1 removed the zero-argument default and "
                 "env.params.mj_model"
@@ -873,8 +882,7 @@ class Run:
         self._runner: Runner | None = None
         self._bridge: Bridge | None = None
         self._artifact_paths: tuple[Path | None, str | None] | None = None
-        self._runner_kind: str | None = None
-        self._stepped = False
+        self._runner_kind: RunnerKind = runner_kind
         self._closed = False
 
     # ------------------------------------------------------------------ #
@@ -931,6 +939,7 @@ class Run:
     def minimal(
         cls,
         *,
+        runner: RunnerKind,
         world: World | None = None,
         world_base: JsonValue = None,
         cameras: CameraSet | JsonValue = None,
@@ -955,9 +964,10 @@ class Run:
         sink: SinkInput = None,
         sinks: Sequence[CollectSinkSpec | SinkSpec] | None = None,
     ) -> Run:
-        """Same as ``Run(**kwargs)``; a world/base and an explicit robot are required."""
+        """Same as ``Run(**kwargs)``; runner, world/base and robot are required."""
         return cls(
             None,
+            runner=runner,
             world=world,
             world_base=world_base,
             cameras=cameras,
@@ -988,6 +998,7 @@ class Run:
         cls,
         path: str | os.PathLike[str],
         *,
+        runner: RunnerKind,
         num_envs: int | None = None,
         seed: int | None = None,
         backend: str | None = None,
@@ -1008,6 +1019,7 @@ class Run:
 
         Args:
             path: Run config path (``.yaml``).
+            runner: Required runner kind (``sync`` or ``external``).
             num_envs: Override ``env.num_envs``.
             seed: Override the run seed.
             backend: Override ``env.backend``.
@@ -1044,6 +1056,7 @@ class Run:
             )
         return cls(
             _config_mapping(cfg),
+            runner=runner,
             num_envs=num_envs,
             seed=seed,
             backend=backend,
@@ -1069,6 +1082,7 @@ class Run:
             adapter_params = json.dumps(adapter_params)
         return Namespace(
             config=self._config_path,
+            runner_kind=self._runner_kind,
             num_envs=self._num_envs,
             steps=self._steps,
             output_dir=self._output_dir,
@@ -1205,6 +1219,15 @@ class Run:
             spec = replace(spec, sinks=self._sink_specs, custom_sink=None)
         elif self._sink_spec is not None:
             spec = replace(spec, custom_sink=self._sink_spec, sinks=None)
+        reject_external_outputs(
+            runner_kind=spec.runner_kind,
+            custom_sink=spec.custom_sink,
+            sinks=spec.sinks,
+            direct=spec.direct,
+            bridges=spec.bridges,
+            recorder=spec.recorder,
+            config_path=spec.config_path,
+        )
         return spec
 
     @classmethod
@@ -1238,8 +1261,7 @@ class Run:
         run._runner = None
         run._bridge = None
         run._artifact_paths = None
-        run._runner_kind = None
-        run._stepped = False
+        run._runner_kind = spec.runner_kind
         run._closed = False
         return run
 
@@ -1291,7 +1313,6 @@ class Run:
         self._runner = live.runner
         self._bridge = live.bridge
         self._artifact_paths = (live.artifacts_dir, live.out_dir)
-        self._runner_kind = "sync"
 
     def close(self) -> None:
         """Close runner -> bridge -> env once; repeated calls are no-ops.
@@ -1401,10 +1422,13 @@ class Run:
 
     @property
     def runner(self) -> Runner:
-        """The active runner (builds the sync runner on first access)."""
+        """The active runner object for the kind fixed at construction."""
         if self._runner is None:
-            return self.select_runner("sync")
-        return self._runner
+            self.build()
+        runner = self._runner
+        if runner is None:
+            raise RuntimeError("Run has no live runner; build the run first")
+        return runner
 
     @property
     def bridge(self) -> Bridge:
@@ -1413,6 +1437,11 @@ class Run:
             self.build()
         bridge = self._bridge
         if bridge is None:
+            if self.spec.runner_kind == "external":
+                raise RuntimeError(
+                    "the external runner owns no bridge: construct the run with "
+                    "runner='sync' for the collect bridge"
+                )
             raise RuntimeError("Run has no live bridge; build the run first")
         return bridge
 
@@ -1556,103 +1585,13 @@ class Run:
     # ------------------------------------------------------------------ #
     # live faces
     # ------------------------------------------------------------------ #
-    def select_runner(
-        self,
-        kind: str | None = None,
-        *,
-        action_fn: ActionFn | None = None,
-        options: Mapping[str, JsonValue] | None = None,
-        **kwargs: JsonValue,
-    ) -> Runner:
-        """Build or return this run's active :class:`Runner`.
-
-        This is the transitional dynamic selector; it is replaced by a
-        required runner at construction in a later phase.
-
-        Args:
-            kind: Runner kind (``sync`` / ``external``).  ``None`` returns
-                the active runner (default ``sync`` when none exists yet).
-            action_fn: Optional ``t -> Sequence[NamedAction]`` for the
-                external driver's ``run`` loop.
-            options: Kind-specific options forwarded to ``make_runner``.
-            **kwargs: The same options passed as keywords.
-
-        Returns:
-            The runner.  The active default used by ``step`` is the most
-            recent ``sync``/``external`` runner.
-
-        Raises:
-            RuntimeError: A DIFFERENT kind was requested after the first
-                step (one time owner per run).
-        """
-        if kind is None:
-            if self._runner is not None:
-                return self._runner
-            kind = "sync"
-        if options is not None and kwargs:
-            raise TypeError("pass runner options as either options= or keywords, not both")
-        extra = dict(options) if options is not None else {}
-        extra.update(kwargs)
-        _runner_kwargs(kind, extra)
-        if self._runner is not None:
-            if self._stepped and kind != self._runner_kind:
-                raise RuntimeError(
-                    f"cannot change runner kind after stepping: active "
-                    f"{self._runner_kind!r}, requested {kind!r} | hint: one "
-                    f"runner owns the tick clock per run; create a new Run "
-                    f"to use a different kind"
-                )
-            if kind == self._runner_kind and not extra and action_fn is None:
-                return self._runner
-        self.build()
-        from unigym.runner import make_runner
-        from unigym.runner.sync import SyncRunner
-
-        if kind == "external":
-            if not self._stepped and self._runner_kind == "sync" and self._runner is not None:
-                self._runner.close()
-                self._runner = None
-            runner = make_runner(self.env, kind=kind, action_fn=action_fn, options=extra)
-        else:
-            if not isinstance(self._runner, SyncRunner):
-                raise RuntimeError(
-                    "this run has no build-owned sync runner left (an external "
-                    "runner replaced it); create a new Run to select sync again"
-                )
-            runner = make_runner(
-                self.env,
-                kind=kind,
-                sync_runner=self._runner,
-                action_fn=action_fn,
-                options=extra,
-            )
-        self._runner = runner
-        self._runner_kind = kind
-        return runner
-
-    def external(
-        self,
-        *,
-        action_fn: ActionFn | None = None,
-        **kwargs: JsonValue,
-    ) -> Runner:
-        """Convenience alias for ``select_runner("external", **kwargs)``."""
-        return self.select_runner("external", action_fn=action_fn, options=kwargs)
-
-    def _default_runner(self) -> Runner:
-        """Return the cached active runner, creating sync on first use."""
-        runner = self._runner
-        if runner is None:
-            runner = self.select_runner("sync")
-        return runner
-
     def reset(self, env_ids: Sequence[int] | None = None) -> StepResult:
         """Reset the named envs (all when *None*) via the active runner.
 
         Returns:
             The runner's :class:`~unigym.runner.base.StepResult`.
         """
-        return self._default_runner().reset(env_ids)
+        return self.runner.reset(env_ids)
 
     def step(
         self,
@@ -1670,24 +1609,27 @@ class Run:
                 the external driver; optional (adapter hook) for sync.
             command: Optional command tensor for the external driver only.
         """
-        runner = self._default_runner()
-        from unigym.runner.external import ExternalRunner
+        runner = self.runner
+        if self.spec.runner_kind == "external":
+            from unigym.runner.external import ExternalRunner
 
-        if isinstance(runner, ExternalRunner):
+            if not isinstance(runner, ExternalRunner):
+                raise RuntimeError(
+                    "runner='external' did not build an ExternalRunner; the "
+                    "live runner kind is inconsistent with the frozen spec"
+                )
             if actions is None:
                 raise RuntimeError(
                     "the external runner has no policy clock: pass "
-                    "actions=... to Run.step(); use Run.select_runner('sync') for "
-                    "an adapter-driven tick"
+                    "actions=... to Run.step(); construct a sync run for an "
+                    "adapter-driven tick"
                 )
-            self._stepped = True
             return runner.step(actions, command=command)
         if command is not None:
             raise ValueError(
                 "command= is only accepted by the external runner; the sync "
                 "runner forwards its adapter/sampler command internally"
             )
-        self._stepped = True
         if actions is None:
             return runner.tick()
         return runner.tick(actions_override=actions)
@@ -1698,15 +1640,17 @@ class Run:
         Args:
             n: Number of ticks.  ``None`` yields until the spec's
                 ``total_steps`` budget is exhausted.
-        """
-        runner = self._default_runner()
-        from unigym.runner.external import ExternalRunner
 
-        if isinstance(runner, ExternalRunner):
+        Raises:
+            RuntimeError: The run was constructed with ``runner='external'``;
+                an external run has no fixed rollout length.
+        """
+        if self.spec.runner_kind == "external":
             raise RuntimeError(
                 "the external runner has no fixed rollout length; call "
                 "Run.step(actions) with each tick's Sequence[NamedAction]"
             )
+        runner = self.runner
         if n is None:
             n = max(int(self.spec.total_steps) - int(runner.ticks_done), 0)
         for _ in range(int(n)):
@@ -1785,15 +1729,18 @@ class Run:
 
 def load(
     path: str | os.PathLike[str],
+    *,
+    runner: RunnerKind,
     **kwargs: Unpack[_FromConfigKwargs],
 ) -> Run:
     """Load a run config path into a lazy :class:`Run`.
 
     Args:
         path: Run config path.
+        runner: Required runner kind (``sync`` or ``external``).
         **kwargs: Same override knobs as :meth:`Run.from_config`.
 
     Returns:
         A lazily built ``Run``.
     """
-    return Run.from_config(path, **kwargs)
+    return Run.from_config(path, runner=runner, **kwargs)

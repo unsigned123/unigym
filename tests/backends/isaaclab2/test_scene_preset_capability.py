@@ -38,7 +38,7 @@ def test_scene_provider_is_accepted_for_isaaclab2() -> None:
     """A provider-only preset routes the scene keys and no static shapes."""
     spec = build_spec(
         _cfg({"provider": "acme.table_top", "params": {}}),
-        Namespace(config="run.yaml"),
+        Namespace(config="run.yaml", runner_kind="sync"),
     )
 
     assert spec.backend_params["scene_provider"] == "acme.table_top"
@@ -49,7 +49,7 @@ def test_world_preset_without_a_compatible_format_fails_at_resolution() -> None:
     with pytest.raises(ConfigError, match="no compatible world format"):
         build_spec(
             _cfg({"provider": "acme.table_top", "world": {"mjcf": "scene.xml"}}),
-            Namespace(config="run.yaml"),
+            Namespace(config="run.yaml", runner_kind="sync"),
         )
 
 
@@ -59,7 +59,7 @@ def test_content_fill_is_still_refused_by_isaaclab2() -> None:
     cfg["objects"] = {"filler": "acme.fill"}
 
     with pytest.raises(ConfigError, match="content spec is not supported"):
-        build_spec(cfg, Namespace(config="run.yaml"))
+        build_spec(cfg, Namespace(config="run.yaml", runner_kind="sync"))
 
 
 def test_world_base_is_still_refused_by_isaaclab2() -> None:
@@ -68,7 +68,7 @@ def test_world_base_is_still_refused_by_isaaclab2() -> None:
     cfg["world_base"] = {"usd": "table.usd"}
 
     with pytest.raises(ConfigError, match="does not consume a world base"):
-        build_spec(cfg, Namespace(config="run.yaml"))
+        build_spec(cfg, Namespace(config="run.yaml", runner_kind="sync"))
 
 
 def test_env_kwargs_forwards_internal_scene_routing_keys() -> None:

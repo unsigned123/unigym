@@ -1,5 +1,28 @@
 # Runner contract (episode facts)
 
+## Runner kind is required at Run construction
+
+`Run(cfg, runner="sync" | "external")`, `Run.from_config(path, runner=...)` and
+`load(path, runner=...)` require the kind; there is no default and no dynamic
+selection.  The kind freezes into `RunSpec.runner_kind` and `build_live`
+constructs exactly that runner.  `run.runner` is a property returning the
+active runner object, not a selector method.
+
+- `sync` owns the collect output stack: the sink chain, `ShardWriter`,
+  `DataCollectLogger`, `Recorder`, `ValueStore`, replay and bridge/rewind
+  wiring are allocated at build time.
+- `external` owns no output.  It constructs one standalone `ExternalRunner`
+  over the env and nothing else: no sink, writer, logger, recorder, collect
+  output dir, bridge or rewind stack.  The caller owns commands, termination,
+  reset and output.  Configuring `sink:`/`sinks:`, `recorder.enabled`, a
+  director (`--direct`) or bridge wiring (`--serve-camera`,
+  `--serve-state-dir`, `--run-log`, `--pause`) with `runner="external"` fails
+  fast with a teaching `ConfigError` instead of silently half-building.
+- `Run.step(actions=None, command=None)`: for `external`, `actions` is
+  required and `command` is forwarded to `env.step(..., cmd=command)`; no auto
+  reset or termination evaluation happens.  For `sync`, `command` is rejected
+  and `actions=None` uses the adapter clock.  `Run.steps` is sync-only.
+
 The `SyncRunner` callback stream is the single source of episode facts.  The
 `bundle` handed to sinks carries:
 
@@ -320,8 +343,8 @@ and before `_build_bridge_and_wiring`.  `_build_sinks` hands
 `values.publisher("sink")` to `SinkContext.values`, and the built sync runner
 owns the store as `run.runner.values`; `sampler.bind_env(env)` and
 `sampler.bind_values(values)` run at the live-instance construction seam,
-before any runner exists.  `SyncRunner` never binds, so multiple runner
-selections over one cached `Run` cannot rebind.  The store joins
+before the runner exists.  `SyncRunner` never binds, and a `Run` constructs
+exactly one runner kind, so nothing can rebind the store later.  The store joins
 `rewind_providers` as the `"values"` provider exactly once; a custom sink must
 not expose the store as a second provider.
 Watchers are debug-only: they receive no value publisher and the watcher engine

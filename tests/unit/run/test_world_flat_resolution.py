@@ -55,6 +55,7 @@ def _spec(backend: str) -> Run:
         observations={"robot": ["tiny"]},
         backend=backend,
         inspect=True,
+        runner="sync",
     )
 
 

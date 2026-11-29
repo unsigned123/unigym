@@ -17,6 +17,7 @@ from unigym.run.build import (
     _sink_stop_when,
 )
 from unigym.run.sink import CollectSinkSpec, SinkSpec
+from unigym.run.spec import RunnerKind
 from unigym.runner.sinks import CollectSink, FanOutSink
 from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
 from unigym.world import World
@@ -170,6 +171,7 @@ def _floor_world(tmp_path: Path) -> Path:
 def _run(
     tmp_path: Path,
     *,
+    runner: RunnerKind = "sync",
     sink: SinkSpec | None = None,
     sinks: tuple[CollectSinkSpec | SinkSpec, ...] | None = None,
 ) -> Run:
@@ -185,6 +187,7 @@ def _run(
         sink=sink,
         sinks=sinks,
         discover_runtime=False,
+        runner=runner,
     )
 
 
@@ -257,6 +260,7 @@ def test_build_rejects_an_invalid_factory_before_constructing_the_env(tmp_path: 
         inspect=True,
         sink="no_such_unigym_sink_factory:make",
         discover_runtime=False,
+        runner="sync",
     )
     try:
         with pytest.raises(ConfigError, match="sink.factory.*could not be imported"):
@@ -314,7 +318,7 @@ def _run_zero_actions(run: Run) -> dict:
 
     try:
         run.build(inspect=True)
-        runner = run.select_runner("sync")
+        runner = run.runner
         total = int(run.spec.total_steps)
         t = 0
         while t < total and not run.runner.stop_when():
@@ -388,9 +392,8 @@ def test_build_explicit_multi_selection_fans_out_in_declaration_order(
 
 def test_run_step_external_requires_actions_and_has_no_steps_loop(tmp_path: Path) -> None:
     """``Run.step`` drives the external env clock; ``Run.steps`` stays sync-only."""
-    run = _run(tmp_path)
+    run = _run(tmp_path, runner="external")
     try:
-        run.select_runner("external")
         with pytest.raises(RuntimeError, match="actions"):
             run.step()
         result = run.step((NamedAction.zeros(1, "tiny", JOINTS, "position"),))

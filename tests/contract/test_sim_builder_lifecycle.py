@@ -37,10 +37,11 @@ class _RunSeam:
             raise RuntimeError("run build failure")
         return self
 
-    def select_runner(self, kind: str | None = None) -> FakeRunner:
-        """Return the one runner the builder must accept as ExternalRunner."""
-        if kind != "external":
-            raise AssertionError(f"unexpected runner kind {kind!r}")
+    @property
+    def runner(self) -> FakeRunner:
+        """The one runner the builder must accept as ExternalRunner."""
+        if self.kwargs.get("runner") != "external":
+            raise AssertionError(f"unexpected runner kind {self.kwargs.get('runner')!r}")
         return self.runner_obj
 
     @property
@@ -140,7 +141,7 @@ def test_non_external_runner_is_refused_and_closes_the_run(
     _patch_run(monkeypatch, external=False)
     builder = _builder(tmp_path)
 
-    with pytest.raises(RuntimeError, match="expected ExternalRunner"):
+    with pytest.raises(RuntimeError, match="expected an external runner"):
         builder.build()
 
     assert len(_RunSeam.instances) == 1

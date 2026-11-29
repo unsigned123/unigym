@@ -116,7 +116,7 @@ class _NativeEnv:
 
 def _run(backend: str, env: object) -> Run:
     """A small real Run whose live env is the supplied native fake."""
-    run = Run(_cfg())
+    run = Run(_cfg(), runner="sync")
     run._spec = SimpleNamespace(backend=backend)
     run._env = env
     return run

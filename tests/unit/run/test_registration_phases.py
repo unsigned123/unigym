@@ -102,6 +102,7 @@ def test_run_lifecycle_enters_spec_assemble_backend_build_then_seals(
         policies=POLICIES,
         steps=1,
         inspect=True,
+        runner="sync",
     )
     try:
         assert current_phase() is None
@@ -205,7 +206,7 @@ def test_injected_pack_runtime_is_activated_when_required(
     runtime = discover([root])
     assert "acme.run" not in ADAPTER_REGISTRY
 
-    run = Run(_adapter_config(), pack_runtime=runtime, discover_runtime=False)
+    run = Run(_adapter_config(), pack_runtime=runtime, discover_runtime=False, runner="sync")
     try:
         spec = run.spec
         assert spec.adapter_name == "acme.run"
@@ -299,7 +300,7 @@ def test_law_only_config_requires_and_activates_an_injected_runtime(
     assert "acme.run_law" not in ACTUATOR_LAW_REGISTRY
     assert requires_pack_runtime(cfg) is True
 
-    run = Run(cfg, pack_runtime=runtime, discover_runtime=False)
+    run = Run(cfg, pack_runtime=runtime, discover_runtime=False, runner="sync")
     try:
         spec = run.spec
         assert spec.pack_runtime is runtime

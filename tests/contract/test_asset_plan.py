@@ -196,7 +196,7 @@ def _run_config(asset: str) -> dict:
 
 def test_run_config_pack_reference_without_runtime_is_a_teaching_error(tmp_path: Path) -> None:
     """A run config carrying a pack reference needs an explicit runtime."""
-    args = Namespace(config=str(tmp_path / "run.yaml"))
+    args = Namespace(config=str(tmp_path / "run.yaml"), runner_kind="sync")
 
     with pytest.raises(PlaceholderError, match="explicit asset context"):
         build_spec(_run_config(MESH_REF), args)
@@ -206,7 +206,7 @@ def test_run_config_pack_reference_expands_with_a_runtime(
     tmp_path: Path, runtime: PackLoader
 ) -> None:
     """With a runtime, the run config's pack reference expands to an absolute path."""
-    args = Namespace(config=str(tmp_path / "run.yaml"))
+    args = Namespace(config=str(tmp_path / "run.yaml"), runner_kind="sync")
 
     spec = build_spec(_run_config(MESH_REF), args, runtime=runtime)
 

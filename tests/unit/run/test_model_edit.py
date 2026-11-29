@@ -74,7 +74,7 @@ class _EditEnv:
 
 
 def _run(backend: str, env: object) -> Run:
-    run = Run(_cfg())
+    run = Run(_cfg(), runner="sync")
     run._spec = SimpleNamespace(backend=backend)
     run._env = env
     return run
@@ -115,7 +115,7 @@ def test_run_model_edit_rejects_a_missing_env_method() -> None:
 
 def test_run_model_edit_builds_lazily_and_delegates(monkeypatch) -> None:
     """Run.model_edit builds once and delegates to the env."""
-    run = Run(_cfg())
+    run = Run(_cfg(), runner="sync")
     env = _EditEnv()
     builds: list[str] = []
 
@@ -135,7 +135,7 @@ def test_run_model_edit_builds_lazily_and_delegates(monkeypatch) -> None:
 
 def test_run_model_edit_closed_run_fails_before_building(monkeypatch) -> None:
     """A closed Run refuses the editor and never triggers a build."""
-    run = Run(_cfg())
+    run = Run(_cfg(), runner="sync")
     monkeypatch.setattr(
         run,
         "build",

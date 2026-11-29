@@ -37,7 +37,7 @@ def _cfg() -> dict[str, JsonValue]:
 
 
 def _context() -> SinkContext:
-    spec = build_spec(_cfg(), Namespace(config="run.yaml"))
+    spec = build_spec(_cfg(), Namespace(config="run.yaml", runner_kind="sync"))
     return SinkContext(
         spec=spec,
         out_dir="data_out/r",

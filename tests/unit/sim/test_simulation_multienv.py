@@ -55,7 +55,10 @@ def _sim(*, runner: FakeRunner | None = None, num_envs: int = 2) -> Simulation:
     owner = object()
     handle = _handle(owner)
     live = FakeRunner(num_envs=num_envs) if runner is None else runner
-    run = Run({"run_name": "facade-multienv", "env": {"backend": "mujoco", "num_envs": num_envs}})
+    run = Run(
+        {"run_name": "facade-multienv", "env": {"backend": "mujoco", "num_envs": num_envs}},
+        runner="sync",
+    )
     return Simulation(
         backend="mujoco",
         num_envs=num_envs,

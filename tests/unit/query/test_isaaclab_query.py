@@ -1075,7 +1075,7 @@ def test_unknown_actuator_names_the_available_rows() -> None:
 def test_run_query_reuses_the_isaaclab_handle() -> None:
     """run.query returns the exact IsaacLab env.query object."""
     query, _ = _query("isaaclab2")
-    run = Run({"env": {"backend": "isaaclab2"}})
+    run = Run({"env": {"backend": "isaaclab2"}}, runner="sync")
     run._spec = SimpleNamespace(backend="isaaclab2")
     run._env = SimpleNamespace(query=query)
 

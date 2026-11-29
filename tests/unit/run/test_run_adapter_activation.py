@@ -102,7 +102,7 @@ def test_run_spec_activates_non_manual_pack_adapter(
     monkeypatch.setenv("UNIGYM_PACKS", str(tmp_path / "adapter_run_pack"))
     assert "acme.run" not in ADAPTER_REGISTRY
 
-    run = Run(_config())
+    run = Run(_config(), runner="sync")
     spec = run.spec
 
     assert spec.adapter_name == "acme.run"
@@ -115,7 +115,7 @@ def test_run_spec_inspection_rebuild_reuses_pack_activation(
     """A spec inspection rebuild must not re-run pack activation side effects."""
     _write_pack(tmp_path / "adapter_run_pack")
     monkeypatch.setenv("UNIGYM_PACKS", str(tmp_path / "adapter_run_pack"))
-    run = Run(_config())
+    run = Run(_config(), runner="sync")
 
     first = run.spec
     run._prepare_inspect()

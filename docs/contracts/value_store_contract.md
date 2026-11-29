@@ -180,8 +180,9 @@ are debug-only: they receive no publisher, publish no values, and join rewind as
 `"watchers"` for specs, trigger state and template windows only.
 
 Direct `SyncRunner` construction may pass `values=None`; it then creates no
-store and every step boundary carries an empty `StepValues`.  Reusing one
-cached `Run` across runner selections never rebinds.
+store and every step boundary carries an empty `StepValues`.  A `Run`
+constructs exactly one runner kind, so there is no later runner selection that
+could rebind the store.
 
 ## Selected observation publication
 

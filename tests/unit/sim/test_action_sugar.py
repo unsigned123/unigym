@@ -80,7 +80,10 @@ def _spec(handle: ArticulationHandle) -> OrderedActionSpec:
 
 def _sim(handle: ArticulationHandle, runner: FakeRunner) -> Simulation:
     """Construct the facade directly over the typed runner double."""
-    run = Run({"run_name": "facade-sugar", "env": {"backend": "mujoco", "num_envs": 1}})
+    run = Run(
+        {"run_name": "facade-sugar", "env": {"backend": "mujoco", "num_envs": 1}},
+        runner="sync",
+    )
     return Simulation(
         backend="mujoco",
         num_envs=runner.env.num_envs,

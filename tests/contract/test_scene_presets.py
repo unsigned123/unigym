@@ -132,7 +132,7 @@ def _cfg(**overrides):
 
 
 def _args():
-    return Namespace(config="run.yaml")
+    return Namespace(config="run.yaml", runner_kind="sync")
 
 
 def _table_top(params, context):
@@ -567,7 +567,7 @@ def test_world_add_isaaclab2_routes_through_the_scene_provider() -> None:
     world = World()
     world.add(Box((0.2, 0.2, 0.2), name="crate", pos=(0.0, 0.0, 0.1)))
 
-    spec = Run(_consumer_run_cfg(), world=world).spec
+    spec = Run(_consumer_run_cfg(), world=world, runner="sync").spec
 
     assert spec.static_shapes == ()
     provider = spec.backend_params["scene_provider"]
@@ -590,7 +590,7 @@ def test_world_inline_primitives_isaaclab2_route_through_the_consumer() -> None:
         ),
     )
 
-    spec = Run(_consumer_run_cfg(), world=World.inline(scene)).spec
+    spec = Run(_consumer_run_cfg(), world=World.inline(scene), runner="sync").spec
 
     assert spec.static_shapes == ()
     assert spec.backend_params["scene_provider"].startswith("_inline_")
@@ -610,7 +610,7 @@ def test_world_inline_asset_instances_isaaclab2_route_through_the_consumer() -> 
         ),
     )
 
-    spec = Run(_consumer_run_cfg(), world=World.inline(scene)).spec
+    spec = Run(_consumer_run_cfg(), world=World.inline(scene), runner="sync").spec
 
     assert spec.static_shapes == ()
     assert spec.backend_params["scene_provider"].startswith("_inline_")

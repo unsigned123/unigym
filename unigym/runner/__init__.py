@@ -35,7 +35,7 @@ def _reject_unknown_options(kind: str, options: Mapping[str, JsonValue]) -> None
 
 def make_runner(
     env: EnvBackend,
-    kind: str = "sync",
+    kind: str,
     *,
     sync_runner: SyncRunner | None = None,
     action_fn: ActionFn | None = None,

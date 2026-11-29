@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+import json
 from pathlib import Path
 
 import pytest
@@ -39,20 +41,26 @@ def test_constructor_accepts_the_keyword_without_changing_the_config() -> None:
     """``pack_runtime=`` is an additive constructor keyword."""
     cfg = _cfg()
 
-    run = Run(cfg, pack_runtime=discover([]))
+    run = Run(cfg, pack_runtime=discover([]), runner="sync")
 
     assert run.cfg["run_name"] == "r"
     assert run.cfg["world_base"] == {"mjcf": "model.xml"}
 
 
-def test_constructor_keeps_the_old_form_when_the_keyword_is_omitted() -> None:
-    """The keyword defaults to ``None``; the old call shape is unchanged."""
-    cfg = _cfg()
+def test_constructor_requires_an_explicit_runner_kind() -> None:
+    """The runner kind has no default; every constructor advertises it."""
+    assert inspect.signature(Run).parameters["runner"].default is inspect.Parameter.empty
+    assert (
+        inspect.signature(Run.from_config).parameters["runner"].default is inspect.Parameter.empty
+    )
+    assert inspect.signature(load).parameters["runner"].default is inspect.Parameter.empty
 
-    run = Run(cfg)
 
-    assert run.cfg["run_name"] == "r"
-    assert run.cfg["world_base"] == {"mjcf": "model.xml"}
+def test_constructor_rejects_an_unknown_runner_kind() -> None:
+    """Only the two canonical runner kinds are accepted."""
+    dynamic_kind = json.loads('"gym"')
+    with pytest.raises(ConfigError, match="runner kind"):
+        Run(_cfg(), runner=dynamic_kind)
 
 
 def test_from_config_and_load_accept_the_keyword(tmp_path: Path) -> None:
@@ -79,8 +87,8 @@ def test_from_config_and_load_accept_the_keyword(tmp_path: Path) -> None:
     )
     runtime = discover([])
 
-    from_config = Run.from_config(path, pack_runtime=runtime)
-    loaded = load(path, pack_runtime=runtime)
+    from_config = Run.from_config(path, pack_runtime=runtime, runner="sync")
+    loaded = load(path, pack_runtime=runtime, runner="sync")
 
     assert from_config.cfg["run_name"] == "r"
     assert loaded.cfg["run_name"] == "r"
@@ -89,4 +97,4 @@ def test_from_config_and_load_accept_the_keyword(tmp_path: Path) -> None:
 def test_constructor_rejects_the_removed_episode_length_keyword() -> None:
     """The old clock keyword is a teaching error, never an ignored override."""
     with pytest.raises(ConfigError, match=r"episode_length_s=.*was removed"):
-        Run(_cfg(), episode_length_s=10.0)
+        Run(_cfg(), episode_length_s=10.0, runner="sync")

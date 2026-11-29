@@ -92,6 +92,7 @@ selectors = [
   "tests/integration/test_external_sink.py",
   "tests/integration/test_sink_selection_paths.py",
   "tests/integration/test_run_session_baseline.py",
+  "tests/integration/test_run_runner_kind.py",
 ]
 
 [lanes.daemon]

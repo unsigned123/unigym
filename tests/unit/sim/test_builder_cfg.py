@@ -292,6 +292,7 @@ def _spec_for(builder: SimulationBuilder) -> RunSpec:
         pack_runtime=builder.pack_runtime,
         discover_runtime=False,
         no_artifacts=True,
+        runner="sync",
     ).spec
 
 

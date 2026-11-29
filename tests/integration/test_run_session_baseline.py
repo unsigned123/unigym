@@ -86,6 +86,7 @@ def run(tmp_path: Path):
         policies=_POLICIES,
         steps=1,
         inspect=True,
+        runner="sync",
     )
     try:
         yield run

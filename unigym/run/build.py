@@ -78,7 +78,7 @@ if TYPE_CHECKING:
     from unigym.props.base import PropManager
     from unigym.recorder import Recorder
     from unigym.robots.base import CanonicalBodyId, RobotProfile
-    from unigym.runner.sync import SyncRunner
+    from unigym.runner.base import Runner
     from unigym.runtime.bridge import Bridge, MetricsSource
     from unigym.runtime.controllers import ControlRuntime
     from unigym.runtime.rewind_providers import RewindStateProvider
@@ -125,11 +125,15 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class _LiveRun:
-    """The live resources one build produces; ``Run`` adopts these fields."""
+    """The live resources one build produces; ``Run`` adopts these fields.
+
+    ``bridge`` is ``None`` for an external-only run: that runner owns no
+    collect bridge, sink chain or output stack.
+    """
 
     env: RunEnv
-    runner: SyncRunner
-    bridge: Bridge
+    runner: Runner
+    bridge: Bridge | None
     artifacts_dir: Path | None
     out_dir: str | None
 
@@ -173,7 +177,8 @@ class _SensingBundle(TypedDict):
     director_cfg: dict[str, JsonValue] | None
     events_cfg: object | None
     """Backend-built DR events object; opaque to the run layer."""
-    recorder: Recorder
+    recorder: Recorder | None
+    """The sync output recorder; ``None`` for an external-only build."""
 
 
 class _EnvBundle(TypedDict):
@@ -1070,8 +1075,14 @@ def _build_sensing(
     policy_dt: float,
     prop_manager: PropManager | None,
     observations: ObservationConfig,
+    *,
+    with_recorder: bool,
 ) -> _SensingBundle:
-    """Step 2: camera/contact managers + lighting/director/events/recorder."""
+    """Step 2: camera/contact managers + lighting/director/events/recorder.
+
+    ``with_recorder`` is false only for an external-only build: the recorder is
+    a sync output resource and must not be constructed there.
+    """
     backend_label = runtime.spec.name
     # camera manager built from the declared cameras + observations.camera
     # (sensors must join the scene cfg prior to cloning; also feeds the
@@ -1185,15 +1196,18 @@ def _build_sensing(
         events_cfg = events_factory(events_section)
     # the recorder binds an explicitly declared in-scene camera
     # only (recorder.camera_ref REQUIRED; no self-built camera path).  The
-    # camera_manager MUST be built before this call (above).
-    recorder = build_recorder(rec_cfg, num_envs=num_envs, camera_manager=camera_manager)
-    if recorder.enabled:
-        print(
-            f"[collect] camera recording enabled "
-            f"(ref {recorder.camera_ref}, env {recorder.record_env}, "
-            f"interval {recorder.record_interval})",
-            flush=True,
-        )
+    # camera_manager MUST be built before this call (above).  An external-only
+    # build owns no recorder: the caller records output.
+    recorder: Recorder | None = None
+    if with_recorder:
+        recorder = build_recorder(rec_cfg, num_envs=num_envs, camera_manager=camera_manager)
+        if recorder.enabled:
+            print(
+                f"[collect] camera recording enabled "
+                f"(ref {recorder.camera_ref}, env {recorder.record_env}, "
+                f"interval {recorder.record_interval})",
+                flush=True,
+            )
     return {
         "camera_manager": camera_manager,
         "contact_manager": contact_manager,
@@ -1220,7 +1234,7 @@ def _build_env_and_sampler(
     effective_lighting: JsonValue,
     director_cfg: dict[str, JsonValue] | None,
     events_cfg: object | None,
-    recorder: Recorder,
+    recorder: Recorder | None,
     policy_dt: float | None = None,
     controls: Sequence[ControlRuntime] | None = None,
     profiles: Mapping[str, RobotProfile] | None = None,
@@ -1873,6 +1887,9 @@ def build_live(spec: RunSpec) -> _LiveRun:
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
 
     at_least_phase(RegistrationPhase.ASSEMBLE)
+    from .spec import reject_external_outputs, require_runner_kind
+
+    require_runner_kind(spec.runner_kind, spec.config_path)
     cfg = spec.cfg
     backend_label = spec.backend
     _reject_removed_actuator_sources(cfg)
@@ -1888,11 +1905,27 @@ def build_live(spec: RunSpec) -> _LiveRun:
         _materialize_pack_actuators(spec, canonical)
     runtime = backend_runtime(backend_label)
     loader = spec.pack_runtime
+    # The runner kind is frozen in the spec.  Only a sync run owns the collect
+    # output stack (sink/writer/logger/recorder/bridge); an external run leaves
+    # every output to its caller and must not be configured to create one.
+    output_enabled = spec.runner_kind == "sync"
+    if not output_enabled:
+        reject_external_outputs(
+            runner_kind=spec.runner_kind,
+            custom_sink=spec.custom_sink,
+            sinks=spec.sinks,
+            direct=spec.direct,
+            bridges=spec.bridges,
+            recorder=spec.recorder,
+            config_path=spec.config_path,
+        )
     # Normalize the one sink selection surface BEFORE any engine allocation:
     # an explicit ``sinks:`` list wins, a custom ``sink:`` shorthand is the sole
     # sink, and an absent selection keeps the historical single collect sink.
     selections: tuple[CollectSinkSpec | SinkSpec, ...]
-    if spec.sinks is not None:
+    if not output_enabled:
+        selections = ()
+    elif spec.sinks is not None:
         selections = spec.sinks
     elif spec.custom_sink is not None:
         selections = (spec.custom_sink,)
@@ -1979,6 +2012,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         policy_dt,
         prop_manager,
         spec.observations,
+        with_recorder=output_enabled,
     )
     built = _build_env_and_sampler(
         spec,
@@ -2031,6 +2065,25 @@ def build_live(spec: RunSpec) -> _LiveRun:
     _assert_env_ownership(env)
     sampler = built["sampler"]
     policy_dt = built["policy_dt"]
+
+    if not output_enabled:
+        # External-only build: the caller owns the clock, command, termination
+        # and every output.  No sink/writer/logger/recorder/values/replay/
+        # bridge/rewind stack is allocated, and no collect output dir is
+        # created; the env plus one standalone ExternalRunner is the whole run.
+        from unigym.runner.external import ExternalRunner
+
+        seal_runtime()
+        return _LiveRun(
+            env=env,
+            runner=ExternalRunner(env),
+            bridge=None,
+            artifacts_dir=built["artifacts_dir"],
+            out_dir=built["out_dir"],
+        )
+
+    recorder = sensing["recorder"]
+    assert recorder is not None  # a sync build always constructs the recorder
 
     # unified termination checks (detection-only; a core termination or a
     # backend-owned due mask ends an episode).  In ``core`` mode the
@@ -2086,7 +2139,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         meta["contacts"] = contact_manager.metadata()
     meta["terminations"] = cfg.get("terminations")
     meta["init_pose"] = cfg.get("init_pose")
-    meta["camera_enabled"] = sensing["recorder"].enabled
+    meta["camera_enabled"] = recorder.enabled
     # director: static startup face (live state lives in
     # director/status.json + commands.jsonl, contract §7)
     meta["director_enabled"] = bool(spec.direct)
@@ -2142,7 +2195,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         logger,
         built["language_gen"],
         built["lang_interval"],
-        sensing["recorder"],
+        recorder,
         num_envs,
         total_steps,
         device,
@@ -2178,9 +2231,8 @@ def build_live(spec: RunSpec) -> _LiveRun:
     seal_runtime()
     # Command-sampler lifecycle: this is the one live-instance construction
     # seam, so bind the env and the run's value store here exactly once per
-    # built run -- before any runner exists.  Run.select_runner("sync") /
-    # Run.select_runner("external") reuse the built resources and must not
-    # rebind.
+    # built run -- before the runner exists.  A run constructs exactly one
+    # runner kind, so there is no later selection that could rebind.
     if sampler is not None:
         sampler.bind_env(env)
         sampler.bind_values(values)
@@ -2205,7 +2257,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         sink=wiring["sink"],
         writer=writer,
         logger=logger,
-        recorder=sensing["recorder"],
+        recorder=recorder,
         replay=wiring["replay"],
         values=values,
         rewind_providers=wiring["rewind_providers"],

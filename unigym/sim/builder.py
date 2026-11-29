@@ -259,6 +259,7 @@ class SimulationBuilder:
         loader = None if pack_set is None else PackLoader.from_pack_set(pack_set)
         run = Run.from_config(
             path,
+            runner="external",
             pack_runtime=loader,
             discover_runtime=False,
             backend=backend,
@@ -657,6 +658,7 @@ class SimulationBuilder:
 
         run = Run(
             cfg,
+            runner="external",
             world=world,
             pack_runtime=self._pack_loader,
             robot_profiles={handle.name: handle.profile for handle in self._articulations},
@@ -665,11 +667,11 @@ class SimulationBuilder:
         )
         try:
             run.build()
-            runner = run.select_runner("external")
+            runner = run.runner
             if not isinstance(runner, ExternalRunner):
                 raise RuntimeError(
-                    f"SimulationBuilder.runner('external') returned "
-                    f"{type(runner).__name__}, expected ExternalRunner"
+                    f"SimulationBuilder expected an external runner, got "
+                    f"{type(runner).__name__}"
                 )
             state = run.env.record()
             sim = Simulation(
@@ -710,11 +712,11 @@ class SimulationBuilder:
 
         try:
             run.build()
-            runner = run.select_runner("external")
+            runner = run.runner
             if not isinstance(runner, ExternalRunner):
                 raise RuntimeError(
-                    f"SimulationBuilder.runner('external') returned "
-                    f"{type(runner).__name__}, expected ExternalRunner"
+                    f"SimulationBuilder expected an external runner, got "
+                    f"{type(runner).__name__}"
                 )
             articulations, action_spec = self._adopt_config_articulations(run.env, spec)
             cameras = self._adopt_config_cameras(spec)

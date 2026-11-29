@@ -2,8 +2,9 @@
 
 ``build_spec(cfg, args)`` performs the pre-engine half of the old inline
 ``collect_cli.main`` path -- content-key normalization, scene-preset
-resolution, placeholder expansion, label/override validation and the CLI
-overrides -- and freezes the result into a :class:`RunSpec`.  It never
+resolution, placeholder expansion, label/override validation, the required
+runner kind and the CLI overrides -- and freezes the result into a
+:class:`RunSpec`.  It never
 builds an engine object: profiles, adapters, managers, envs, sinks and the
 bridge are all constructed by :func:`unigym.run.build.build_live`.
 
@@ -20,7 +21,7 @@ from argparse import Namespace
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
 from unigym._typing import (
     JsonValue,
@@ -70,6 +71,12 @@ _ASSET_REF_MARKERS = ("${UNIGYM_ASSET_ROOT}", "${UNIGYM_ASSET_PACK}")
 #: ``external`` disables core terminations so an external task layer (the RL
 #: TaskEnv) owns every terminated/truncated mask.
 _TERMINATION_MODES = ("core", "external")
+
+RunnerKind: TypeAlias = Literal["sync", "external"]
+"""The required runner kinds a run may construct."""
+
+RUNNER_KIND_NAMES: tuple[RunnerKind, ...] = ("sync", "external")
+"""The canonical runner kinds, in declaration order."""
 
 if TYPE_CHECKING:
     from unigym.packs.loader import PackLoader
@@ -140,6 +147,9 @@ class RunSpec:
     #: never-firing group and the task layer owns termination).
     termination_mode: str
     runner: dict[str, JsonValue]
+    #: The required runner kind chosen at Run construction and frozen here.
+    #: ``build_live`` constructs exactly this kind; it never selects one later.
+    runner_kind: RunnerKind
     output: OutputSpec
     #: the explicit ``sinks:`` selection (ordered).  ``None`` means the key was
     #: absent: the builder falls back to a single built-in collect sink unless
@@ -815,6 +825,72 @@ def _parse_sinks_section(value: object, config_path: str) -> tuple[SinkDeclarati
     return declarations
 
 
+def require_runner_kind(kind: str | None, where: str) -> RunnerKind:
+    """Validate one required runner kind at a construction boundary."""
+    from unigym.errors import ConfigError
+
+    if kind == "sync":
+        return "sync"
+    if kind == "external":
+        return "external"
+    raise ConfigError(
+        f"{where}: runner kind is required at construction "
+        f"(known: {', '.join(RUNNER_KIND_NAMES)}); got {kind!r} | hint: pass "
+        f"runner=... to Run()/Run.from_config()/load(), or --runner on the CLI"
+    )
+
+
+def _parse_runner_kind(args: Namespace | SimpleNamespace, config_path: str) -> RunnerKind:
+    """Read the required runner kind from the construction arguments."""
+    return require_runner_kind(getattr(args, "runner_kind", None), config_path)
+
+
+def reject_external_outputs(
+    *,
+    runner_kind: RunnerKind,
+    custom_sink: SinkSpec | None,
+    sinks: tuple[SinkDeclaration, ...] | None,
+    direct: bool,
+    bridges: dict[str, JsonValue],
+    recorder: dict[str, JsonValue],
+    config_path: str,
+) -> None:
+    """Fail fast when an external-only run is configured to create output.
+
+    The external runner owns no sink, writer, logger, recorder or bridge: its
+    caller owns every output.  A config that asks for those faces would be a
+    silent half-build, so the construction boundary rejects it instead.
+    """
+    if runner_kind != "external":
+        return
+    from unigym.errors import ConfigError
+
+    if sinks is not None or custom_sink is not None:
+        raise ConfigError(
+            f"{config_path}: runner='external' owns no output stack; remove the "
+            "`sink:` / `sinks:` declaration | hint: the caller owns output for "
+            "an external run, or construct the run with runner='sync'"
+        )
+    bridge_faces = [
+        name
+        for name in ("serve_camera", "serve_state_dir", "run_log", "serve_pause")
+        if bridges.get(name)
+    ]
+    if direct or bridge_faces:
+        requested = ", ".join((["direct"] if direct else []) + bridge_faces)
+        raise ConfigError(
+            f"{config_path}: runner='external' owns no bridge/director "
+            f"(requested: {requested}); remove the bridge/director wiring | "
+            "hint: use runner='sync' for the collect bridge"
+        )
+    if recorder.get("enabled"):
+        raise ConfigError(
+            f"{config_path}: runner='external' owns no recorder; remove "
+            "`recorder.enabled` | hint: the caller records output for an "
+            "external run, or construct the run with runner='sync'"
+        )
+
+
 def build_spec(
     cfg: dict[str, JsonValue],
     args: Namespace | SimpleNamespace,
@@ -840,6 +916,7 @@ def build_spec(
     from unigym.registration import RegistrationPhase, at_least_phase
 
     at_least_phase(RegistrationPhase.SPEC)
+    runner_kind = _parse_runner_kind(args, args.config)
     raw_cfg = copy.deepcopy(cfg)
     reject_legacy_scene_keys(raw_cfg, source=args.config)
     if "mode" in raw_cfg:
@@ -1015,6 +1092,24 @@ def build_spec(
         requested_out = os.path.join(output_root, run_name)
     director_value = cfg.get("director")
     director = None if director_value is None else _require_config(director_value, "director")
+    recorder_cfg = _require_config(cfg.get("recorder") or {}, "recorder")
+    bridges: dict[str, JsonValue] = {
+        "serve_camera": getattr(args, "serve_camera", None),
+        "serve_frame_mb": getattr(args, "serve_frame_mb", 4.0),
+        "serve_state_dir": getattr(args, "serve_state_dir", None),
+        "run_log": getattr(args, "run_log", None),
+        "serve_pause": bool(getattr(args, "serve_pause", False)),
+    }
+    direct = bool(getattr(args, "direct", False))
+    reject_external_outputs(
+        runner_kind=runner_kind,
+        custom_sink=custom_sink,
+        sinks=sinks,
+        direct=direct,
+        bridges=bridges,
+        recorder=recorder_cfg,
+        config_path=args.config,
+    )
     adapter_name_value = adapter_cfg.get("name")
     adapter_name = None if adapter_name_value is None else str(adapter_name_value)
     return RunSpec(
@@ -1038,17 +1133,12 @@ def build_spec(
         contacts=cfg.get("contacts"),
         observations=observations,
         director=director,
-        recorder=_require_config(cfg.get("recorder") or {}, "recorder"),
-        bridges={
-            "serve_camera": getattr(args, "serve_camera", None),
-            "serve_frame_mb": getattr(args, "serve_frame_mb", 4.0),
-            "serve_state_dir": getattr(args, "serve_state_dir", None),
-            "run_log": getattr(args, "run_log", None),
-            "serve_pause": bool(getattr(args, "serve_pause", False)),
-        },
+        recorder=recorder_cfg,
+        bridges=bridges,
         terminations=cfg.get("terminations"),
         termination_mode=termination_mode,
         runner=runner_cfg,
+        runner_kind=runner_kind,
         output=OutputSpec(
             out_dir=requested_out,
             artifacts_dir=None,
@@ -1058,7 +1148,7 @@ def build_spec(
         sinks=sinks,
         overrides=tuple(override_diffs),
         label=getattr(args, "label", None),
-        direct=bool(getattr(args, "direct", False)),
+        direct=direct,
         watch=getattr(args, "watch", None),
         enable_cameras=bool(getattr(args, "enable_cameras", False)),
         replay=ReplaySpec(

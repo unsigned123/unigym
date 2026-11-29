@@ -73,7 +73,10 @@ def _sim(
     spec = OrderedActionSpec(
         tuple(group for handle in declared for group in handle.action_groups.values())
     )
-    run = Run({"run_name": "facade-unit", "env": {"backend": "mujoco", "num_envs": num_envs}})
+    run = Run(
+        {"run_name": "facade-unit", "env": {"backend": "mujoco", "num_envs": num_envs}},
+        runner="sync",
+    )
     return Simulation(
         backend="mujoco",
         num_envs=num_envs,
@@ -498,7 +501,10 @@ class _EchoRunner:
 
 def _run() -> Run:
     """One Run shell for the direct Simulation seam."""
-    return Run({"run_name": "facade-multi", "env": {"backend": "mujoco", "num_envs": 1}})
+    return Run(
+        {"run_name": "facade-multi", "env": {"backend": "mujoco", "num_envs": 1}},
+        runner="sync",
+    )
 
 
 def _two_state(

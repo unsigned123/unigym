@@ -60,7 +60,7 @@ def _cfg(**overrides: JsonValue) -> dict[str, JsonValue]:
 
 
 def _args() -> Namespace:
-    return Namespace(config="run.yaml")
+    return Namespace(config="run.yaml", runner_kind="sync")
 
 
 def _make_sink() -> object:
@@ -168,9 +168,9 @@ def test_build_spec_keeps_no_custom_sink_paths_unchanged() -> None:
 
 def test_run_api_accepts_a_sink_spec_string_or_callable() -> None:
     """The facade normalizes all three forms without resolving the factory."""
-    from_spec = Run(_cfg(), sink=SinkSpec(factory=_make_sink)).spec
-    from_path = Run(_cfg(), sink="acme.sinks:make_sink").spec
-    from_callable = Run(_cfg(), sink=_make_sink).spec
+    from_spec = Run(_cfg(), sink=SinkSpec(factory=_make_sink), runner="sync").spec
+    from_path = Run(_cfg(), sink="acme.sinks:make_sink", runner="sync").spec
+    from_callable = Run(_cfg(), sink=_make_sink, runner="sync").spec
 
     assert from_spec.custom_sink is not None
     assert from_spec.custom_sink.factory is _make_sink
@@ -215,6 +215,7 @@ def test_run_minimal_accepts_a_sink() -> None:
     policies = (PolicyBinding.from_mapping({"adapter": "manual", "groups": [["tiny", "tiny"]]}),)
 
     run = Run.minimal(
+        runner="sync",
         world=World.flat(),
         robot=profile,
         action_spec=action_spec,
@@ -264,7 +265,7 @@ def test_from_config_reads_a_sink_section_into_the_spec(tmp_path: Path) -> None:
     """A YAML ``sink:`` declaration reaches ``Run.spec.custom_sink``."""
     path = _write_run_yaml(tmp_path, sink_factory="acme.config:make_sink")
 
-    run = Run.from_config(path)
+    run = Run.from_config(path, runner="sync")
     try:
         assert run.spec.custom_sink is not None
         assert run.spec.custom_sink.factory == "acme.config:make_sink"
@@ -277,8 +278,8 @@ def test_from_config_and_load_accept_a_sink(tmp_path: Path) -> None:
     """Both lazy loaders share the additive keyword on the public surface."""
     path = _write_run_yaml(tmp_path)
 
-    from_config = Run.from_config(path, sink=_make_sink)
-    loaded = load(path, sink="acme.sinks:make_sink")
+    from_config = Run.from_config(path, sink=_make_sink, runner="sync")
+    loaded = load(path, sink="acme.sinks:make_sink", runner="sync")
     try:
         assert from_config.spec.custom_sink is not None
         assert from_config.spec.custom_sink.factory is _make_sink
@@ -293,8 +294,8 @@ def test_explicit_sink_keyword_overrides_a_config_sink(tmp_path: Path) -> None:
     """The API declaration wins over the same config's ``sink:`` section."""
     path = _write_run_yaml(tmp_path, sink_factory="acme.config:make_sink")
 
-    from_config = Run.from_config(path, sink="acme.api:make_sink")
-    loaded = load(path, sink=_make_sink)
+    from_config = Run.from_config(path, sink="acme.api:make_sink", runner="sync")
+    loaded = load(path, sink=_make_sink, runner="sync")
     try:
         assert from_config.spec.custom_sink is not None
         assert from_config.spec.custom_sink.factory == "acme.api:make_sink"
@@ -407,13 +408,13 @@ def test_sink_spec_rejects_a_non_callable_non_string_factory() -> None:
 def test_run_api_rejects_an_unsupported_sink_input() -> None:
     """The facade names the accepted forms instead of coercing silently."""
     with pytest.raises(TypeError, match="accepts a SinkSpec"):
-        Run(_cfg(), sink=123)  # type: ignore[arg-type]
+        Run(_cfg(), sink=123, runner="sync")  # type: ignore[arg-type]
 
 
 def test_run_api_rejects_a_malformed_sink_path() -> None:
     """A malformed API path fails at SinkSpec creation, before any build."""
     with pytest.raises(ConfigError, match="must be 'module:callable'"):
-        Run(_cfg(), sink="bad-path")
+        Run(_cfg(), sink="bad-path", runner="sync")
 
 
 def _context() -> SinkContext:

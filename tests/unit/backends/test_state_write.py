@@ -135,7 +135,7 @@ class _StateWriteRecorder:
 
 def test_run_delegates_state_writes_and_never_settles_implicitly(monkeypatch) -> None:
     """The facade forwards exactly one call per method; no hidden settle."""
-    run = Run(_cfg())
+    run = Run(_cfg(), runner="sync")
     env = _StateWriteRecorder()
     monkeypatch.setattr(run, "build", lambda inspect=False: SimpleNamespace(env=env))
     zero = torch.zeros(1, 3)
@@ -169,7 +169,7 @@ def test_run_state_write_delegates_for_isaaclab3_physx(monkeypatch) -> None:
     cfg = _cfg()
     cfg["env"] = {"backend": "isaaclab3_physx", "num_envs": 1}
     cfg.pop("world_base")
-    run = Run(cfg)
+    run = Run(cfg, runner="sync")
     env = _StateWriteRecorder()
     monkeypatch.setattr(run, "build", lambda inspect=False: SimpleNamespace(env=env))
 
@@ -181,7 +181,7 @@ def test_run_state_write_delegates_for_mjwarp(monkeypatch) -> None:
     """mjwarp now declares STATE_WRITE, so the facade forwards to its env."""
     cfg = _cfg()
     cfg["env"] = {"backend": "mjwarp", "num_envs": 1}
-    run = Run(cfg)
+    run = Run(cfg, runner="sync")
     env = _StateWriteRecorder()
     monkeypatch.setattr(run, "build", lambda inspect=False: SimpleNamespace(env=env))
 

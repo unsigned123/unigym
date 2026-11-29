@@ -128,6 +128,7 @@ def test_world_flat_builds_with_a_profile_asset_on_mujoco(robot_asset: Path) -> 
         observations={"robot": ["flatbot"]},
         backend="mujoco",
         inspect=True,
+        runner="sync",
     )
     try:
         run.build()
@@ -163,6 +164,7 @@ def test_world_flat_inherits_the_single_articulation_contact_options(
         observations={"robot": ["flatbot"]},
         backend="mujoco",
         inspect=True,
+        runner="sync",
     )
     try:
         model = run.build().env.mj_model
@@ -192,6 +194,7 @@ def test_world_flat_rejects_conflicting_world_and_articulation_options(
         observations={"robot": ["flatbot"]},
         backend="mujoco",
         inspect=True,
+        runner="sync",
     )
     try:
         with pytest.raises(ConfigError, match="conflicting <option>.*cone"):

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+Breaking: the runner kind is required at `Run` construction.
+
+- `Run(cfg, runner="sync" | "external", ...)`,
+  `Run.from_config(path, runner=...)`, `Run.minimal(..., runner=...)` and
+  `load(path, runner=...)` require the kind.  There is no default and no
+  dynamic selection: the kind freezes into `RunSpec.runner_kind` and
+  `build_live` constructs exactly that runner.
+- Removed `Run.select_runner`, `Run.external`, `_runner_kind` switching and
+  the "kind changed after stepping" error.  `run.runner` is now a property
+  returning the active runner object.  For an action-driven `run()` loop,
+  construct `ExternalRunner(env, action_fn=...)` directly; `run.step(actions)`
+  remains the `Run`-level external path.
+- `runner="external"` builds the env plus one standalone `ExternalRunner` only:
+  no sink, `ShardWriter`, `DataCollectLogger`, `Recorder`, collect output dir,
+  bridge or rewind stack.  A config that declares `sink:`/`sinks:`,
+  `recorder.enabled`, a director or bridge wiring with `external` fails fast
+  with a teaching `ConfigError`.
+- `Run.step(actions=None, command=None)` requires `actions` for external runs
+  and forwards `command`; sync runs reject `command`.  `Run.steps` stays
+  sync-only.
+- `SimulationBuilder` and `SimulationBuilder.from_config` construct the run
+  with `runner="external"` and read its `run.runner` property.
+
 Breaking: `ExternalRunner` is now a standalone env driver.
 
 - `ExternalRunner(env, *, action_fn=None)` replaces
@@ -26,8 +49,9 @@ Breaking: the Gymnasium runners and `unigym.make` are removed from core.
   exactly two kinds, `sync` and `external`; `make_runner` no longer takes an
   `instance` or gym-only `reward_fn`/`max_steps` options.
 - `unigym.make` no longer exists: `import unigym; unigym.make` raises
-  `AttributeError`.  `Run.runner("gym")` and `Run.runner("gym_vector")` raise
-  `ValueError` naming only `external, sync`.
+  `AttributeError`.  The run constructors accept only `runner="sync"` or
+  `runner="external"`; the removed gym kinds are rejected by that required
+  kind.
 - Migration: build a Gymnasium facade outside core (for example in the external
   `unigym-rl` package) on top of the public `Run`/`EnvBackend`/`NamedAction`
   contracts.  Core no longer imports or exposes Gymnasium vocabulary at the

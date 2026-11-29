@@ -12,8 +12,8 @@ binding. `World.fragment()` emits `scene_preset` / `world_base` / `objects`
 and never `articulations` / `action_spec` / `policies`. Those tables are the
 owner of the `Run` / `EnvSpec` layer:
 
-- robot identity and asset (`Run(robot=<RobotProfile>)`),
-- root spawn (`Run(..., spawn={"pos": ...})`),
+- robot identity and asset (`Run(robot=<RobotProfile>, runner=...)`),
+- root spawn (`Run(..., runner=..., spawn={"pos": ...})`),
 - the explicit action layout (`action_spec=`) and policy bindings
   (`policies=`).
 
@@ -68,7 +68,7 @@ Go2 (and every other single-robot flat-world profile) keeps the asset's
 
 - `unigym.sim.SimulationBuilder` requires `builder.world` to declare a
   non-empty world asset, so it still rejects `World.flat()` with
-  `NoWorldError`. Use `Run(world=World.flat(), ...)` for flat RL tasks until
-  the facade gains a world-less declaration form.
+  `NoWorldError`. Use `Run(world=World.flat(), runner=..., ...)` for flat RL
+  tasks until the facade gains a world-less declaration form.
 - The IsaacLab 3 identities declare `TERRAIN`; `World.flat()` resolves to the
   shared flat terrain preset (the PhysX flat/steps presets are lane-tested).

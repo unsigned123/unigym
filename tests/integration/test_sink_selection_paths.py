@@ -88,6 +88,7 @@ def _run_declaration(
         sink=sink,
         sinks=sinks,
         discover_runtime=False,
+        runner="sync",
     )
 
 
@@ -99,7 +100,7 @@ def _run_selected_sink(run: Run) -> None:
 
     try:
         run.build(inspect=True)
-        runner = run.select_runner("sync")
+        runner = run.runner
         t = 0
         while t < int(run.spec.total_steps) and not run.runner.stop_when():
             runner.tick(actions_override=zero_actions(t))

@@ -30,15 +30,15 @@ def _world() -> World:
 def test_minimal_construction_without_robot_fails():
     """The world/minimal form has no implicit default robot."""
     with pytest.raises(ConfigError, match="explicit robot"):
-        Run(world=_world())
+        Run(world=_world(), runner="sync")
     with pytest.raises(ConfigError, match="explicit robot"):
-        Run.minimal(world=_world())
+        Run.minimal(world=_world(), runner="sync")
 
 
 def test_minimal_construction_requires_an_explicit_backend():
     """There is no implicit backend default; the hint lists the canonical names."""
     with pytest.raises(ConfigError, match=r"backend is required") as excinfo:
-        Run(world=_world(), robot="fixture_arm")
+        Run(world=_world(), robot="fixture_arm", runner="sync")
 
     message = str(excinfo.value)
     for canonical in (
@@ -58,6 +58,7 @@ def test_minimal_construction_accepts_explicit_robot():
         robot="fixture_arm",
         backend="mujoco",
         observations={"robot": ["fixture_arm"]},
+        runner="sync",
     )
 
     assert run.cfg["articulations"][0]["name"] == "fixture_arm"
@@ -84,7 +85,7 @@ def test_cfg_with_articulations_needs_no_robot_injection():
         "observations": {"robot": ["arm"]},
     }
 
-    run = Run(cfg)
+    run = Run(cfg, runner="sync")
 
     assert [art["name"] for art in run.cfg["articulations"]] == ["arm"]
     assert run.cfg["action_spec"][0]["articulation"] == "arm"
@@ -106,6 +107,7 @@ def test_robot_declaration_dict_passes_actuation_through():
         robot={"name": "fixture_arm", "actuation": actuation},
         backend="mujoco",
         observations={"robot": ["fixture_arm"]},
+        runner="sync",
     )
 
     assert run.cfg["articulations"][0]["actuation"] == actuation
@@ -118,6 +120,7 @@ def test_bare_robot_string_live_build_fails_the_actuation_hard_cut():
         robot="fixture_arm",
         backend="mujoco",
         observations={"robot": ["fixture_arm"]},
+        runner="sync",
     )
 
     with pytest.raises(ValueError, match="no `actuation`"):
@@ -151,14 +154,14 @@ def test_live_build_rejects_top_level_actuator():
     cfg["actuator"] = {"type": "implicit_pd"}
 
     with pytest.raises(ValueError, match="top-level `actuator:`"):
-        Run(cfg).build()
+        Run(cfg, runner="sync").build()
 
 
 @pytest.mark.parametrize("key", ["actuators", "kp", "kd", "hand_kp", "hand_kd"])
 def test_live_build_rejects_removed_gain_env_params(key):
     """The removed env actuator/gain channels fail before construction."""
     with pytest.raises(ValueError, match="removed actuator/gain keys"):
-        Run(_live_cfg(**{key: {}})).build()
+        Run(_live_cfg(**{key: {}}), runner="sync").build()
 
 
 def test_live_build_isaaclab3_without_stack_raises_selection_error():
@@ -170,7 +173,7 @@ def test_live_build_isaaclab3_without_stack_raises_selection_error():
     cfg["env"]["backend"] = "isaaclab3_physx"
 
     with pytest.raises(BackendSelectionError, match="isaaclab stack"):
-        Run(cfg).build()
+        Run(cfg, runner="sync").build()
 
 
 def test_spec_rejects_the_removed_camera_depth_key():
@@ -179,7 +182,7 @@ def test_spec_rejects_the_removed_camera_depth_key():
     cfg["camera_depth"] = {"width": 106, "height": 60}
 
     with pytest.raises(ConfigError, match="camera_depth"):
-        Run(cfg).spec
+        Run(cfg, runner="sync").spec
 
 
 def test_spec_rejects_the_removed_filters_key_with_a_migration_hint():
@@ -188,7 +191,7 @@ def test_spec_rejects_the_removed_filters_key_with_a_migration_hint():
     cfg["filters"] = [{"name": "base_contact", "params": {}}]
 
     with pytest.raises(ConfigError, match="filters") as excinfo:
-        Run(cfg).spec
+        Run(cfg, runner="sync").spec
 
     message = str(excinfo.value)
     assert "no longer supported" in message
@@ -203,7 +206,7 @@ def test_spec_keeps_a_renamed_profile_backed_articulation():
     cfg["action_spec"][0]["articulation"] = "humanoid"
     cfg["policies"][0]["groups"] = [["humanoid", "arm"]]
 
-    spec = Run(cfg).spec
+    spec = Run(cfg, runner="sync").spec
 
     assert spec.articulations[0].name == "humanoid"
     assert spec.articulations[0].params == {"profile": "g1"}
