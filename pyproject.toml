@@ -218,6 +218,21 @@ source_modules = [
 forbidden_modules = ["unigym.backends", "unigym.backends.**"]
 
 [[tool.importlinter.contracts]]
+name = "runner declarations and sync config never import the run layer at runtime"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "unigym.runner.sinks.declarations",
+    "unigym.runner.sync_config",
+]
+forbidden_modules = ["unigym.run", "unigym.run.**"]
+ignore_imports = [
+    # ``SinkContext.spec`` names RunSpec for typing only; the subprocess
+    # import-boundary test proves no runtime edge.
+    "unigym.runner.sinks.declarations -> unigym.run.spec",
+]
+
+[[tool.importlinter.contracts]]
 name = "run composition uses only the composition boundary"
 type = "forbidden"
 allow_indirect_imports = true

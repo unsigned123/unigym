@@ -296,7 +296,7 @@ class SimulationBuilder:
         builder._pack_loader = loader
         builder._name = spec.run_name
         builder._steps = spec.total_steps
-        builder._artifacts = spec.output.artifacts
+        builder._artifacts = True
         builder._device = spec.device
         builder._world = None
         builder._articulations = []

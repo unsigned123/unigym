@@ -16,7 +16,8 @@ if TYPE_CHECKING:
     from unigym.cameras.manager import CameraManager
     from unigym.director import Director
     from unigym.sink import Sink
-    from unigym.run.spec import ReplaySpec, RunSpec
+    from unigym.run.spec import RunSpec
+    from unigym.runner.sync_config import SyncReplaySpec
     from unigym.runtime.bridge import Bridge, MetricsSource
     from unigym.runtime.rewind_providers import RewindStateProvider
     from unigym.trace.replay import TraceReplay
@@ -33,7 +34,7 @@ class _WiringBundle(TypedDict):
     stop_when: Callable[[], bool]
 
 
-def _build_replay(spec: ReplaySpec, num_envs: int) -> TraceReplay | None:
+def _build_replay(spec: SyncReplaySpec, num_envs: int) -> TraceReplay | None:
     """Trace replay source for --replay (toolkit B; fail-fast at bind)."""
     if not spec.path:
         return None
@@ -74,6 +75,7 @@ def _build_bridge_and_wiring(
     watch_specs: list[dict[str, JsonValue]] | None,
     stop_when: Callable[[], bool] | None,
     num_envs: int,
+    replay_spec: SyncReplaySpec,
     scene_ops_factory: Callable[[], object] | None = None,
 ) -> _WiringBundle:
     """Step 6: replay + bridge + runtime attach + rewind providers."""
@@ -81,7 +83,7 @@ def _build_bridge_and_wiring(
 
     # trace replay source (toolkit B): fail-fast BEFORE the bridge/worker
     # mounts so a bad trace can never leak a zombie SHM segment
-    replay = _build_replay(spec.replay, num_envs)
+    replay = _build_replay(replay_spec, num_envs)
     # runtime worker (run-slimming): EVERY run mounts the SHM
     # worker (status + interval frame publish + command slot) -- engine
     # zero-change, shutdown arrives as bridge.shutdown_requested during

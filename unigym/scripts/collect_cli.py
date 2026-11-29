@@ -458,12 +458,23 @@ def main():
     # normalization / scene preset / placeholder expansion / CLI overrides:
     # the pure-data half of the old inline path (unigym/run/spec.py).
     from unigym.run.spec import build_spec
+    from unigym.runner.sync_config import parse_sync_config
 
     spec = build_spec(
         cfg,
         args_cli,
         runtime=runtime,
         content_router=backend_runtime(backend_label).bindings.content_router,
+    )
+    sync = parse_sync_config(
+        spec.cfg,
+        args_cli,
+        run_name=spec.run_name,
+        runner_kind=spec.runner_kind,
+        direct=spec.direct,
+        bridges=spec.bridges,
+        recorder=spec.recorder,
+        config_path=spec.config_path,
     )
 
     # the run output dir resolves BEFORE the backend build: the recorded
@@ -476,7 +487,7 @@ def main():
     # videos or a previous run's ledger) rotates to the timestamped sibling.
     # The pid tag means a shared-name spawn can never clobber the previous
     # run's ledger.
-    out_dir = spec.output.out_dir
+    out_dir = sync.output.out_dir
     if out_dir is None:
         raise SystemExit("[collect] error: run output dir is unresolved")
     spawn_dir = out_dir
@@ -498,10 +509,10 @@ def main():
     artifacts_dir = _resolve_artifacts_dir(spec.cfg, args_cli, out_dir)
     from dataclasses import replace
 
-    spec = replace(
-        spec,
+    sync = replace(
+        sync,
         output=replace(
-            spec.output,
+            sync.output,
             out_dir=out_dir,
             artifacts_dir=(str(artifacts_dir) if artifacts_dir is not None else None),
         ),
@@ -511,7 +522,7 @@ def main():
     from unigym.run._build import build_run
     from unigym.runner.sync import SyncRunner
 
-    run = build_run(spec)
+    run = build_run(spec, sync)
     engine = run.runner
     if not isinstance(engine, SyncRunner):
         raise RuntimeError(f"collect_cli built {type(engine).__name__}, expected the sync runner")

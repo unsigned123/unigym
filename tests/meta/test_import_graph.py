@@ -96,6 +96,33 @@ def test_runner_sinks_package_is_lazy_and_sync_still_resolves() -> None:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.subprocess
+def test_runner_declarations_do_not_load_the_run_layer_or_sync_engine() -> None:
+    """The declaration/sync-config pair stays independent of run and runner.sync."""
+    code = (
+        "import sys\n"
+        "import unigym.runner.sinks.declarations\n"
+        "import unigym.runner.sync_config\n"
+        "assert 'unigym.run.spec' not in sys.modules\n"
+        "assert 'unigym.runner.sync' not in sys.modules\n"
+    )
+    result = _run_python(code)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.subprocess
+def test_run_spec_imports_neither_runner_nor_the_sink_protocol() -> None:
+    """The session spec no longer owns sink/output declarations."""
+    code = (
+        "import sys\n"
+        "import unigym.run.spec\n"
+        "assert 'unigym.runner' not in sys.modules\n"
+        "assert 'unigym.sink' not in sys.modules\n"
+    )
+    result = _run_python(code)
+    assert result.returncode == 0, result.stderr
+
+
 def test_registry_facade_is_removed() -> None:
     """The temporary pure-vocabulary façade is gone after the P1c cutover."""
     import importlib.util

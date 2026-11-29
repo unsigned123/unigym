@@ -8,82 +8,26 @@ assembly: no spec freeze, no backend, no engine import.
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, TypeAlias
 
 from unigym._typing import JsonValue
 from unigym.camera import CameraSet
 from unigym.run.passive import declare_passive_joints
-from unigym.runner.sinks.declarations import (
-    CollectSinkSpec,
-    SinkSpec,
-    validate_sink_declarations,
-)
 from unigym.run.spec import require_backend_name
 
 from ._shared import _json_list, _list_section, _section
 
 if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
-    from unigym.runner.sinks.declarations import SinkContext, SinkDeclaration
     from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
-    from unigym.sink import Sink
     from unigym.world import World
 
-    SinkInput: TypeAlias = SinkSpec | str | Callable[[SinkContext], Sink] | None
     ActionSpecInput: TypeAlias = OrderedActionSpec | Sequence[Mapping[str, JsonValue]]
     PolicyInput: TypeAlias = Sequence[PolicyBinding | Mapping[str, JsonValue]]
 
 
 _DEFAULT_STEPS = 10
-
-
-def _coerce_sink_spec(sink: SinkInput) -> SinkSpec | None:
-    """Normalize the ``Run(sink=...)`` input to one inert :class:`SinkSpec`.
-
-    A callable factory is kept as-is; a string is validated as a
-    ``module:callable`` path.  Neither form is imported or invoked here: the
-    builder resolves the factory after the spec boundary.
-    """
-    if sink is None or isinstance(sink, SinkSpec):
-        return sink
-    if isinstance(sink, str) or callable(sink):
-        return SinkSpec(factory=sink)
-    raise TypeError(
-        "Run(sink=...) accepts a SinkSpec, a 'module:callable' string or a "
-        f"callable factory, got {type(sink).__name__}"
-    )
-
-
-def _coerce_sink_specs(
-    sinks: Sequence[CollectSinkSpec | SinkSpec] | None,
-) -> tuple[SinkDeclaration, ...] | None:
-    """Normalize the explicit ``Run(sinks=...)`` sequence to inert declarations.
-
-    Only declaration data is accepted: a live sink, a live factory callable or
-    a bare string belongs to the ``sink=`` single shorthand.  Names and the
-    multi-entry uniqueness rule are checked at the same boundary as config.
-    """
-    from unigym.errors import ConfigError
-
-    if sinks is None:
-        return None
-    if isinstance(sinks, (str, bytes)) or not isinstance(sinks, Sequence):
-        raise TypeError(
-            "Run(sinks=...) accepts a sequence of CollectSinkSpec / SinkSpec, "
-            f"got {type(sinks).__name__}"
-        )
-    declarations = tuple(sinks)
-    if not declarations:
-        raise ConfigError("Run(sinks=...) requires at least one sink declaration")
-    for index, declaration in enumerate(declarations):
-        if not isinstance(declaration, (CollectSinkSpec, SinkSpec)):
-            raise TypeError(
-                f"Run(sinks=...)[{index}] must be a CollectSinkSpec or SinkSpec, "
-                f"got {type(declaration).__name__}"
-            )
-    validate_sink_declarations(declarations, "Run(sinks=...)")
-    return declarations
 
 
 def _adapter_section(adapter: JsonValue) -> dict[str, JsonValue]:

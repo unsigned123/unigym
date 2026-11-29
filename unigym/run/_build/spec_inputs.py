@@ -1,8 +1,9 @@
-"""Construction inputs -> frozen :class:`~unigym.run.spec.RunSpec`.
+"""Construction inputs -> frozen session spec + runner sync config.
 
 ``_RunInputs`` is the one private snapshot of the construction knobs a ``Run``
-collects before its spec freezes.  ``freeze_spec`` runs the single existing
-normalization path (``build_spec``) and marks the world built at that cut.
+collects before its spec freezes.  ``freeze_inputs`` runs the single existing
+normalization path (``build_spec``) plus the runner-owned ``parse_sync_config``
+and marks the world built at that cut.
 """
 
 from __future__ import annotations
@@ -26,25 +27,16 @@ from unigym.run.spec import (
     require_backend,
     requires_pack_runtime,
 )
-from unigym.runner.sync_config import SyncConfig, reject_external_outputs
+from unigym.runner.sync_config import SyncConfig, parse_sync_config
 
 from ._shared import _existing_section, _section
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
-    from unigym.runner.sinks.declarations import (
-        CollectSinkSpec,
-        SinkContext,
-        SinkDeclaration,
-        SinkSpec,
-    )
-    from unigym.sink import Sink
     from unigym.world import World
-
-    SinkInput = SinkSpec | str | Callable[[SinkContext], Sink] | None
 
 
 class _FromConfigKwargs(TypedDict, total=False):
@@ -63,8 +55,14 @@ class _FromConfigKwargs(TypedDict, total=False):
     inspect: bool
     pack_runtime: PackLoader | None
     discover_runtime: bool
-    sink: SinkInput
-    sinks: Sequence[CollectSinkSpec | SinkSpec] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _FrozenInputs:
+    """The frozen session spec paired with its runner-owned sync config."""
+
+    spec: RunSpec
+    sync: SyncConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,8 +85,6 @@ class _RunInputs:
     pack_runtime: PackLoader | None
     robot_profiles: Mapping[str, RobotProfile] | None
     discover_runtime: bool
-    sink_spec: SinkSpec | None
-    sink_specs: tuple[SinkDeclaration, ...] | None
     world: World | None
 
 
@@ -206,7 +202,7 @@ def _flat_ground_world_base() -> dict[str, JsonValue]:
     return {"mjcf": str(resource)}
 
 
-def freeze_spec(inputs: _RunInputs) -> RunSpec:
+def freeze_inputs(inputs: _RunInputs) -> _FrozenInputs:
     """Run the one existing normalization path and freeze the construction cut."""
     from unigym.registration import RegistrationPhase, at_least_phase
 
@@ -285,9 +281,10 @@ def freeze_spec(inputs: _RunInputs) -> RunSpec:
         runtime.activate_all()
     from unigym.backends.compose import backend_runtime
 
+    args = _args(inputs)
     spec = build_spec(
         cfg,
-        _args(inputs),
+        args,
         runtime=runtime,
         robot_profiles=inputs.robot_profiles,
         content_router=backend_runtime(backend).bindings.content_router,
@@ -304,18 +301,11 @@ def freeze_spec(inputs: _RunInputs) -> RunSpec:
             spec = replace(spec, terrain=terrain)
         if static_shapes:
             spec = replace(spec, static_shapes=static_shapes)
-    if inputs.sink_specs is not None:
-        spec = replace(spec, sinks=inputs.sink_specs, custom_sink=None)
-    elif inputs.sink_spec is not None:
-        spec = replace(spec, custom_sink=inputs.sink_spec, sinks=None)
-    reject_external_outputs(
+    sync = parse_sync_config(
+        spec.cfg,
+        args,
+        run_name=spec.run_name,
         runner_kind=spec.runner_kind,
-        sync=SyncConfig(
-            output=spec.output,
-            replay=spec.replay,
-            sinks=spec.sinks,
-            custom_sink=spec.custom_sink,
-        ),
         direct=spec.direct,
         bridges=spec.bridges,
         recorder=spec.recorder,
@@ -323,4 +313,4 @@ def freeze_spec(inputs: _RunInputs) -> RunSpec:
     )
     if world is not None:
         world._mark_built()
-    return spec
+    return _FrozenInputs(spec=spec, sync=sync)

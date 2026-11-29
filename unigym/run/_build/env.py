@@ -80,6 +80,8 @@ def _build_env_and_sampler(
     director_cfg: dict[str, JsonValue] | None,
     events_cfg: object | None,
     recorder: Recorder | None,
+    out_dir: str,
+    artifacts_dir: Path | None,
     policy_dt: float | None = None,
     controls: Sequence[ControlRuntime] | None = None,
     profiles: Mapping[str, RobotProfile] | None = None,
@@ -104,12 +106,6 @@ def _build_env_and_sampler(
     # videos or a previous run's ledger) rotates to the timestamped sibling.
     # The pid tag means a shared-name spawn can never clobber the previous
     # run's ledger.
-    out_dir = spec.output.out_dir
-    if out_dir is None:
-        raise RuntimeError("run output directory is unresolved")
-    artifacts_dir = (
-        Path(spec.output.artifacts_dir) if spec.output.artifacts_dir is not None else None
-    )
     env_kwargs_factory = runtime.bindings.env_kwargs
     if env_kwargs_factory is None:
         raise TypeError(f"backend {runtime.spec.name!r} declares no env_kwargs factory")

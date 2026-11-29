@@ -20,14 +20,11 @@ from unigym.core.episode_termination import EpisodeOutcome, Termination, Termina
 from unigym.pack_api import discover
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.runner.sinks import SinkSpec
 from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
 from unigym.world import World
 from tests._support.fakes.external_sink import (
     ExternalSink,
     TerminalRequestSink,
-    make_external_sink,
-    make_terminal_request_sink,
 )
 
 if TYPE_CHECKING:
@@ -187,8 +184,8 @@ def _assert_lifecycle(sink: ExternalSink, runner: Runner) -> None:
     assert runner.ticks_done < STEPS
 
 
-def test_collect_custom_sink_api_runs_the_full_lifecycle(tmp_path: Path) -> None:
-    """An API-injected sink sees every callback and stops after two episodes."""
+def test_collect_custom_sink_config_key_runs_the_full_lifecycle(tmp_path: Path) -> None:
+    """A config-key ``sink`` override sees every callback and stops after two episodes."""
     run = Run(
         world=World.base(mjcf=_floor_world(tmp_path)),
         robot=_profile(),
@@ -198,17 +195,14 @@ def test_collect_custom_sink_api_runs_the_full_lifecycle(tmp_path: Path) -> None
         policies=POLICIES,
         steps=STEPS,
         inspect=True,
-        sink=SinkSpec(
-            factory=make_external_sink,
-            options={"target_episodes": 2, "terminal_after_steps": 2},
-        ),
+        sink={
+            "factory": "tests._support.fakes.external_sink:make_external_sink",
+            "options": {"target_episodes": 2, "terminal_after_steps": 2},
+        },
         runner="sync",
     )
     try:
         run.build(inspect=True)
-        declaration = run.spec.custom_sink
-        assert declaration is not None
-        assert declaration.factory is make_external_sink
         sink = _external_sink(run)
 
         runner = run.runner
@@ -268,9 +262,6 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
     )
     try:
         run.build(inspect=True)
-        declaration = run.spec.custom_sink
-        assert declaration is not None
-        assert declaration.factory == "tests._support.fakes.external_sink:make_external_sink"
         sink = _external_sink(run)
 
         runner = run.runner
@@ -292,10 +283,10 @@ def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
         policies=POLICIES,
         steps=STEPS,
         inspect=True,
-        sink=SinkSpec(
-            factory=make_terminal_request_sink,
-            options={"terminal_after_steps": 1, "env_id": 0},
-        ),
+        sink={
+            "factory": "tests._support.fakes.external_sink:make_terminal_request_sink",
+            "options": {"terminal_after_steps": 1, "env_id": 0},
+        },
         discover_runtime=False,
         runner="sync",
     )
@@ -335,7 +326,10 @@ def test_manual_terminate_and_reset_on_the_output_runner(tmp_path: Path) -> None
         policies=POLICIES,
         steps=STEPS,
         inspect=True,
-        sink=SinkSpec(factory=make_external_sink, options={"target_episodes": 5}),
+        sink={
+            "factory": "tests._support.fakes.external_sink:make_external_sink",
+            "options": {"target_episodes": 5},
+        },
         runner="sync",
     )
     try:
@@ -377,10 +371,10 @@ def test_custom_sink_builds_without_a_pack_runtime(tmp_path: Path) -> None:
         policies=POLICIES,
         steps=STEPS,
         inspect=True,
-        sink=SinkSpec(
-            factory=make_external_sink,
-            options={"target_episodes": 2, "terminal_after_steps": 2},
-        ),
+        sink={
+            "factory": "tests._support.fakes.external_sink:make_external_sink",
+            "options": {"target_episodes": 2, "terminal_after_steps": 2},
+        },
         pack_runtime=None,
         discover_runtime=False,
         runner="sync",

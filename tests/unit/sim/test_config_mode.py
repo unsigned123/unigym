@@ -82,6 +82,13 @@ def test_from_config_requires_the_explicit_engine_timing(tmp_path: Path) -> None
         SimulationBuilder.from_config(path)
 
 
+def test_config_mode_keeps_scene_artifacts_enabled(tmp_path: Path) -> None:
+    """A config-mode builder has no ``no_artifacts`` facade; artifacts stay on."""
+    builder = _config_builder(tmp_path)
+
+    assert builder._artifacts is True
+
+
 def test_config_mode_without_pack_set_has_no_pack_runtime(tmp_path: Path) -> None:
     """A pack-less config-mode builder refuses an implicit runtime."""
     builder = _config_builder(tmp_path)

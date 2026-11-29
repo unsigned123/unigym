@@ -14,14 +14,12 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from unigym.run.spec import RunSpec
-
     from .meta import build_live, build_run
 
 __all__ = ["build_live", "build_run"]
 
 
-def __getattr__(name: str) -> Callable[[RunSpec], object]:
+def __getattr__(name: str) -> Callable[..., object]:
     if name in {"build_live", "build_run"}:
         from . import meta
 

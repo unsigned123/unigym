@@ -50,7 +50,8 @@ def test_spec_freeze_drops_the_construction_inputs() -> None:
 
 
 def test_from_spec_starts_with_no_construction_inputs() -> None:
-    spec = Run(_cfg(), runner="sync").spec
-    run = Run._from_spec(spec)
+    source = Run(_cfg(), runner="sync")
+    spec, sync = source._freeze()
+    run = Run._from_spec(spec, sync)
     assert run._inputs is None
     assert run.spec is spec

@@ -51,8 +51,6 @@ from unigym._typing import JsonValue
 from unigym.camera import CameraSet
 from unigym.run._build._shared import _existing_section, _section
 from unigym.run._build.assembly import (
-    _coerce_sink_spec,
-    _coerce_sink_specs,
     _robot_profile,
     _world_base_section,
     assemble_from_cfg,
@@ -60,10 +58,9 @@ from unigym.run._build.assembly import (
 )
 from unigym.run._build.spec_inputs import (
     _RunInputs,
-    freeze_spec,
+    freeze_inputs,
     load_config_mapping,
 )
-from unigym.runner.sinks.declarations import CollectSinkSpec, SinkSpec
 from unigym.run.spec import (
     RunSpec,
     RunnerKind,
@@ -71,7 +68,6 @@ from unigym.run.spec import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
     import torch
@@ -80,14 +76,12 @@ if TYPE_CHECKING:
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
     from unigym.run._build.spec_inputs import _FromConfigKwargs
-    from unigym.runner.sinks.declarations import SinkContext
     from unigym.runner.base import Runner, StepResult
+    from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
     from unigym.runtime.bridge import Bridge
-    from unigym.sink import Sink
     from unigym.world import World
 
-    SinkInput: TypeAlias = SinkSpec | str | Callable[[SinkContext], Sink] | None
     ActionSpecInput: TypeAlias = OrderedActionSpec | Sequence[Mapping[str, JsonValue]]
     PolicyInput: TypeAlias = Sequence[PolicyBinding | Mapping[str, JsonValue]]
 
@@ -180,16 +174,8 @@ class Run:
         discover_runtime: Allow ambient entry-point discovery when the config
             needs a runtime and none was injected (default ``True``).  The
             facade passes ``False`` so its owner boundary never discovers.
-        sink: An optional custom sink declaration: a
-            :class:`~unigym.run.SinkSpec`, a ``module:callable`` factory path,
-            or a callable factory.  It is recorded as construction data; the
-            factory is not imported or invoked by this facade.
-        sinks: An explicit ordered sink selection: a sequence of
-            :class:`~unigym.run.CollectSinkSpec` (core built-in ``collect``)
-            and/or :class:`~unigym.run.SinkSpec` (custom factory) declarations.
-            It overrides any ``sink:`` / ``sinks:`` section in *cfg*.  It is
-            mutually exclusive with ``sink=``.
-        **overrides: Extra top-level config keys (existing schema only).
+        **overrides: Extra top-level config keys (existing schema only),
+            including the ``sink`` / ``sinks`` output declaration keys.
     """
 
     def __init__(
@@ -221,8 +207,6 @@ class Run:
         inspect: bool = False,
         pack_runtime: PackLoader | None = None,
         discover_runtime: bool = True,
-        sink: SinkInput = None,
-        sinks: Sequence[CollectSinkSpec | SinkSpec] | None = None,
         _config_path: str | None = None,
         **overrides: JsonValue,
     ) -> None:
@@ -238,15 +222,6 @@ class Run:
                 "terminal, or a backend-owned due mask | hint: delete the "
                 "episode_length_s argument"
             )
-        if sink is not None and sinks is not None:
-            from unigym.errors import ConfigError
-
-            raise ConfigError(
-                "Run(...) accepts either sink= (one custom sink shorthand) or "
-                "sinks= (an explicit list), not both"
-            )
-        sink_spec = _coerce_sink_spec(sink)
-        sink_specs = _coerce_sink_specs(sinks)
         if cfg is None and world is None and world_base is None:
             from unigym.errors import ConfigError
 
@@ -336,11 +311,10 @@ class Run:
             pack_runtime=pack_runtime,
             robot_profiles=injected or None,
             discover_runtime=bool(discover_runtime),
-            sink_spec=sink_spec,
-            sink_specs=sink_specs,
             world=world,
         )
         self._spec: RunSpec | None = None
+        self._sync_config: SyncConfig | None = None
         self._env: EnvBackend | None = None
         self._runner: Runner | None = None
         self._bridge: Bridge | None = None
@@ -373,8 +347,6 @@ class Run:
         adapter_params: dict[str, JsonValue] | None = None,
         no_artifacts: bool = False,
         inspect: bool = False,
-        sink: SinkInput = None,
-        sinks: Sequence[CollectSinkSpec | SinkSpec] | None = None,
     ) -> Run:
         """Same as ``Run(**kwargs)``; runner, world/base and robot are required."""
         return cls(
@@ -401,8 +373,6 @@ class Run:
             adapter_params=adapter_params,
             no_artifacts=no_artifacts,
             inspect=inspect,
-            sink=sink,
-            sinks=sinks,
         )
 
     @classmethod
@@ -424,8 +394,6 @@ class Run:
         inspect: bool = False,
         pack_runtime: PackLoader | None = None,
         discover_runtime: bool = True,
-        sink: SinkInput = None,
-        sinks: Sequence[CollectSinkSpec | SinkSpec] | None = None,
     ) -> Run:
         """Load a run yaml and return a lazy :class:`Run` for it.
 
@@ -449,13 +417,6 @@ class Run:
                 config needs a runtime and none was injected (default
                 ``True``).  ``False`` raises a teaching ``ConfigError``
                 naming ``pack_set=`` / ``pack_runtime=`` instead.
-            sink: An optional custom sink declaration (``SinkSpec``,
-                ``module:callable`` path or callable factory); it overrides a
-                ``sink:`` section already present in the loaded config.
-            sinks: An explicit ordered sink selection (``CollectSinkSpec`` /
-                ``SinkSpec`` declarations); it overrides a ``sink:`` or
-                ``sinks:`` section already present in the loaded config and is
-                mutually exclusive with ``sink=``.
 
         Returns:
             A lazy ``Run`` whose spec is built on first access.
@@ -477,16 +438,15 @@ class Run:
             inspect=inspect,
             pack_runtime=pack_runtime,
             discover_runtime=discover_runtime,
-            sink=sink,
-            sinks=sinks,
             _config_path=config_path,
         )
 
     @classmethod
-    def _from_spec(cls, spec: RunSpec) -> Run:
-        """Create a Run around an already frozen spec (no config re-parse)."""
+    def _from_spec(cls, spec: RunSpec, sync: SyncConfig) -> Run:
+        """Create a Run around an already frozen spec + sync config."""
         run = cls.__new__(cls)
         run._spec = spec
+        run._sync_config = sync
         run._inputs = None
         run._display_name_value = spec.run_name
         run._display_backend = spec.backend
@@ -509,9 +469,12 @@ class Run:
                 raise RuntimeError("Run construction inputs are no longer available")
             self._inputs = replace(inputs, no_artifacts=True, output_dir=temp)
         else:
-            self._spec = replace(
-                self._spec,
-                output=replace(self._spec.output, out_dir=temp, artifacts=False),
+            sync = self._sync_config
+            if sync is None:
+                raise RuntimeError("Run sync configuration is no longer available")
+            self._sync_config = replace(
+                sync,
+                output=replace(sync.output, out_dir=temp, artifacts=False),
             )
 
     def build(self, inspect: bool = False) -> Run:
@@ -548,11 +511,13 @@ class Run:
         _LOG.debug("Run(%s): building live resources lazily", self._display_name())
         from ._build import build_live
 
-        live = build_live(self.spec)
+        spec, sync = self._freeze()
+        live = build_live(spec, sync)
         self._env = live.env
         self._runner = live.runner
         self._bridge = live.bridge
         self._artifact_paths = (live.artifacts_dir, live.out_dir)
+        self._sync_config = None
 
     def close(self) -> None:
         """Close runner -> bridge -> env once; repeated calls are no-ops.
@@ -641,16 +606,30 @@ class Run:
     # ------------------------------------------------------------------ #
     # introspection (static)
     # ------------------------------------------------------------------ #
-    @property
-    def spec(self) -> RunSpec:
-        """The frozen :class:`RunSpec` (built lazily, no engine objects)."""
+    def _freeze(self) -> tuple[RunSpec, SyncConfig]:
+        """Freeze and return the session spec plus its runner sync config."""
         if self._spec is None:
             inputs = self._inputs
             if inputs is None:
                 raise RuntimeError("Run construction inputs are no longer available")
-            self._spec = freeze_spec(inputs)
+            frozen = freeze_inputs(inputs)
+            self._spec = frozen.spec
+            self._sync_config = frozen.sync
             self._inputs = None
-        return self._spec
+        sync = self._sync_config
+        if sync is None:
+            raise RuntimeError("Run sync configuration is no longer available")
+        return self._spec, sync
+
+    @property
+    def spec(self) -> RunSpec:
+        """The frozen :class:`RunSpec` (built lazily, no engine objects)."""
+        if self._spec is None:
+            self._freeze()
+        spec = self._spec
+        if spec is None:  # pragma: no cover - _freeze always sets it
+            raise RuntimeError("Run spec is unresolved")
+        return spec
 
     @property
     def env(self) -> EnvBackend:

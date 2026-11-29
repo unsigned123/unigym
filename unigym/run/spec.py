@@ -33,12 +33,6 @@ from unigym.capabilities.specs import backend_spec, validate_backend_options
 from unigym.capabilities.traits import CANONICAL_BACKENDS, known_backends
 from unigym.core.paths import expand_placeholders
 from unigym.env.obs import ObservationConfig, ObsConfigError
-from unigym.runner.sinks.declarations import SinkDeclaration, SinkSpec
-from unigym.runner.sync_config import (
-    SyncOutputSpec,
-    SyncReplaySpec,
-    parse_sync_config,
-)
 from unigym.runtime.actions import (
     OrderedActionSpec,
     PolicyBinding,
@@ -128,17 +122,11 @@ class RunSpec:
     #: The required runner kind chosen at Run construction and frozen here.
     #: ``build_live`` constructs exactly this kind; it never selects one later.
     runner_kind: RunnerKind
-    output: SyncOutputSpec
-    #: the explicit ``sinks:`` selection (ordered).  ``None`` means the key was
-    #: absent: the builder falls back to a single built-in collect sink unless
-    #: a custom ``sink:`` shorthand supplied ``custom_sink``.
-    sinks: tuple[SinkDeclaration, ...] | None
     overrides: tuple[dict[str, JsonValue], ...]
     label: str | None
     direct: bool
     watch: str | None
     enable_cameras: bool
-    replay: SyncReplaySpec
     num_envs: int
     total_steps: int
     device: str
@@ -156,9 +144,6 @@ class RunSpec:
     #: path, keyed by articulation name.  Non-serialized: these bypass the
     #: registry factory lookup only.
     robot_profiles: Mapping[str, RobotProfile] | None = None
-    #: an optional custom sink declaration from ``sink:`` or ``Run(sink=...)``.
-    #: Construction-side data only: no factory is resolved or invoked here.
-    custom_sink: SinkSpec | None = None
 
 
 def _route_content(
@@ -712,9 +697,10 @@ def build_spec(
     ``content_router`` is the injected backend content-fill face (composition);
     a spec with ``objects:`` content needs it.
     The removed ``mode`` / ``benchmark`` config keys are rejected with teaching
-    errors: sink selection is ``sinks:`` (or the one-custom-sink ``sink:``
-    shorthand), and the built-in benchmark/evaluation path no longer lives in
-    core.
+    errors.  This function is session-only: the runner-owned ``sink:`` /
+    ``sinks:`` / output / replay grammar is parsed by
+    :func:`unigym.runner.sync_config.parse_sync_config`, which first-party run
+    builders call after this one.
     """
     from unigym.errors import ConfigError
     from unigym.registration import RegistrationPhase, at_least_phase
@@ -893,16 +879,6 @@ def build_spec(
         "serve_pause": bool(getattr(args, "serve_pause", False)),
     }
     direct = bool(getattr(args, "direct", False))
-    sync = parse_sync_config(
-        cfg,
-        args,
-        run_name=run_name,
-        runner_kind=runner_kind,
-        direct=direct,
-        bridges=bridges,
-        recorder=recorder_cfg,
-        config_path=args.config,
-    )
     adapter_name_value = adapter_cfg.get("name")
     adapter_name = None if adapter_name_value is None else str(adapter_name_value)
     return RunSpec(
@@ -932,18 +908,14 @@ def build_spec(
         termination_mode=termination_mode,
         runner=runner_cfg,
         runner_kind=runner_kind,
-        output=sync.output,
-        sinks=sync.sinks,
         overrides=tuple(override_diffs),
         label=getattr(args, "label", None),
         direct=direct,
         watch=getattr(args, "watch", None),
         enable_cameras=bool(getattr(args, "enable_cameras", False)),
-        replay=sync.replay,
         num_envs=num_envs,
         total_steps=total_steps,
         device=device,
         pack_runtime=runtime,
         robot_profiles=robot_profiles,
-        custom_sink=sync.custom_sink,
     )

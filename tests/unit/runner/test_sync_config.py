@@ -204,6 +204,56 @@ def test_multi_entry_requires_unique_names() -> None:
     assert "run.yaml" in str(info.value)
 
 
+@pytest.mark.parametrize(
+    ("sink", "match"),
+    [
+        ("not-a-mapping", "sink must be a mapping with factory/options"),
+        ({"factory": "acme.sinks:make_sink", "extra": 1}, r"sink\.extra is not supported"),
+        ({}, r"sink\.factory must be a non-empty"),
+        ({"factory": ""}, r"sink\.factory must be a non-empty"),
+        ({"factory": 5}, r"sink\.factory=5 must be a non-empty"),
+        ({"factory": "bad-path"}, r"must be 'module:callable'"),
+        ({"factory": "a:b:c"}, r"must be 'module:callable'"),
+        (
+            {"factory": "acme.sinks:make_sink", "options": [1]},
+            r"sink\.options must be a string-keyed mapping",
+        ),
+        (
+            {"factory": "acme.sinks:make_sink", "options": {1: "x"}},
+            r"sink\.options must be a string-keyed mapping",
+        ),
+    ],
+    ids=[
+        "not-a-mapping",
+        "unknown-key",
+        "factory-missing",
+        "factory-empty",
+        "factory-non-string",
+        "factory-no-colon",
+        "factory-two-colons",
+        "options-not-a-mapping",
+        "options-non-string-key",
+    ],
+)
+def test_invalid_sink_shorthand_fails_fast(sink: JsonValue, match: str) -> None:
+    """Every config-shape error names the sink field and the accepted form."""
+    with pytest.raises(ConfigError, match=match) as info:
+        _parse(_cfg(sink=sink))
+
+    assert "run.yaml" in str(info.value)
+
+
+def test_config_sink_keys_must_be_strings() -> None:
+    """Mixed key types fail with a path-bearing ConfigError, not a raw TypeError."""
+    cfg = _cfg()
+    cfg["sink"] = {"factory": "acme.sinks:make_sink", 1: "x"}
+
+    with pytest.raises(ConfigError, match="sink keys must be strings") as info:
+        _parse(cfg)
+
+    assert "run.yaml" in str(info.value)
+
+
 def test_output_root_and_run_name_resolve_the_default_out_dir() -> None:
     sync = _parse(_cfg(output_root="runs"), run_name="alpha")
 

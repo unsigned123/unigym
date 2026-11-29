@@ -7,12 +7,12 @@ from pathlib import Path
 import torch
 
 from tests._support.fakes.command_sampler import RecordingSampler
-from tests._support.fakes.external_sink import ValuePublishingSink, make_value_publishing_sink
+from tests._support.fakes.external_sink import ValuePublishingSink
+from unigym._typing import JsonValue
 from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.runner.sinks import SinkSpec
 from unigym.runner import make_runner
 from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
 from unigym.runtime.rewind_providers import RunnerLifecycleProvider
@@ -70,6 +70,11 @@ def _floor_world(tmp_path: Path) -> Path:
 
 
 def _run(tmp_path: Path, *, custom_sink: bool = False) -> Run:
+    overrides: dict[str, JsonValue] = {}
+    if custom_sink:
+        overrides["sink"] = {
+            "factory": "tests._support.fakes.external_sink:make_value_publishing_sink"
+        }
     return Run(
         world=World.base(mjcf=_floor_world(tmp_path)),
         robot=_profile(),
@@ -80,7 +85,7 @@ def _run(tmp_path: Path, *, custom_sink: bool = False) -> Run:
         steps=1,
         inspect=True,
         command={"module": SAMPLER_FACTORY, "dim": 1, "params": {"seats": 2}},
-        sink=SinkSpec(factory=make_value_publishing_sink) if custom_sink else None,
+        **overrides,
         runner="sync",
     )
 

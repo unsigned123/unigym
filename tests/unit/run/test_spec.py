@@ -42,12 +42,10 @@ def _args(**overrides):
 
 
 def test_build_spec_normalizes_minimal_run_config():
-    """A minimal config freezes into typed articulations, action spec and output."""
+    """A minimal config freezes into typed articulations and action spec."""
     spec = build_spec(_cfg(), _args())
 
     assert spec.backend == "isaaclab2"
-    assert spec.sinks is None
-    assert spec.custom_sink is None
     assert (spec.num_envs, spec.total_steps, spec.seed) == (2, 100, 7)
     assert [articulation.name for articulation in spec.articulations] == ["arm"]
     assert [group.name for group in spec.action_spec.groups] == ["arm"]
@@ -55,7 +53,6 @@ def test_build_spec_normalizes_minimal_run_config():
     assert spec.action_spec.groups[0].role == "body"
     assert [binding.adapter for binding in spec.policies] == ["manual"]
     assert spec.policies[0].groups == (("arm", "arm"),)
-    assert spec.output.out_dir == "data_out/r"
 
 
 def test_build_spec_rejects_a_content_fill_without_a_scene():
@@ -67,6 +64,28 @@ def test_build_spec_rejects_a_content_fill_without_a_scene():
 
     with pytest.raises(ConfigError, match="needs a composed scene"):
         build_spec(cfg, _args())
+
+
+def test_build_spec_is_session_only():
+    """Sink/output/replay grammar belongs to parse_sync_config, not build_spec."""
+    from unigym.runner.sync_config import parse_sync_config
+
+    cfg = _cfg(sinks="not-a-list")
+
+    spec = build_spec(cfg, _args())
+
+    assert spec.run_name == "r"
+    with pytest.raises(ConfigError, match="sinks must be a list"):
+        parse_sync_config(
+            cfg,
+            _args(),
+            run_name=spec.run_name,
+            runner_kind=spec.runner_kind,
+            direct=spec.direct,
+            bridges=spec.bridges,
+            recorder=spec.recorder,
+            config_path=spec.config_path,
+        )
 
 
 def test_build_spec_applies_cli_overrides_without_mutating_input():
@@ -99,6 +118,12 @@ def test_build_spec_rejects_the_removed_mode_key(mode):
         build_spec(_cfg(mode=mode), _args())
 
     assert "sinks:" in str(info.value)
+
+
+def test_build_spec_rejects_the_removed_mode_key_with_sinks():
+    """The mode rejection still fires before the runner-owned sink parser."""
+    with pytest.raises(ConfigError, match="top-level `mode:` was removed"):
+        build_spec(_cfg(mode="collect", sinks=[{"kind": "collect"}]), _args())
 
 
 def test_run_api_rejects_the_removed_mode_key():

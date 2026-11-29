@@ -178,16 +178,28 @@ def cmd_describe(a: argparse.Namespace, extra: list[str]) -> int:
         from unigym.backends.compose import backend_runtime
         from unigym.run._build import build_run
         from unigym.run.spec import build_spec, require_backend
+        from unigym.runner.sync_config import parse_sync_config
 
         backend = require_backend(cfg["env"], a.config)
+        spec_args = _spec_args(a.config, tmp_dir)
         with contextlib.redirect_stdout(sys.stderr):
             spec = build_spec(
                 cfg,
-                _spec_args(a.config, tmp_dir),
+                spec_args,
                 runtime=runtime,
                 content_router=backend_runtime(backend).bindings.content_router,
             )
-            run = build_run(spec)
+            sync = parse_sync_config(
+                spec.cfg,
+                spec_args,
+                run_name=spec.run_name,
+                runner_kind=spec.runner_kind,
+                direct=spec.direct,
+                bridges=spec.bridges,
+                recorder=spec.recorder,
+                config_path=spec.config_path,
+            )
+            run = build_run(spec, sync)
         if a.compiled:
             model = _compiled_model(run)
         else:

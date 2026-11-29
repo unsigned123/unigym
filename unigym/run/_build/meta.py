@@ -51,6 +51,7 @@ from .sensing import _build_sensing
 if TYPE_CHECKING:
     from unigym.run.spec import RunSpec
     from unigym.runner.base import Runner
+    from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.bridge import Bridge
 
     from ..api import Run
@@ -120,12 +121,12 @@ def _core_termination_group(spec: RunSpec, cfg: dict[str, JsonValue]) -> Termina
     return build_termination_group(_config_list(cfg.get("terminations")))
 
 
-def build_live(spec: RunSpec) -> _LiveRun:
-    """Construct every live resource of one run from ``spec`` (no driving)."""
+def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
+    """Construct every live resource of one run from ``spec`` + ``sync``."""
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
 
     at_least_phase(RegistrationPhase.ASSEMBLE)
-    from unigym.runner.sync_config import SyncConfig, reject_external_outputs
+    from unigym.runner.sync_config import reject_external_outputs
 
     from ..spec import require_runner_kind
 
@@ -152,12 +153,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
     if not output_enabled:
         reject_external_outputs(
             runner_kind=spec.runner_kind,
-            sync=SyncConfig(
-                output=spec.output,
-                replay=spec.replay,
-                sinks=spec.sinks,
-                custom_sink=spec.custom_sink,
-            ),
+            sync=sync,
             direct=spec.direct,
             bridges=spec.bridges,
             recorder=spec.recorder,
@@ -169,10 +165,10 @@ def build_live(spec: RunSpec) -> _LiveRun:
     selections: tuple[CollectSinkSpec | SinkSpec, ...]
     if not output_enabled:
         selections = ()
-    elif spec.sinks is not None:
-        selections = spec.sinks
-    elif spec.custom_sink is not None:
-        selections = (spec.custom_sink,)
+    elif sync.sinks is not None:
+        selections = sync.sinks
+    elif sync.custom_sink is not None:
+        selections = (sync.custom_sink,)
     else:
         selections = (CollectSinkSpec(),)
     # Resolve configured sink factories before env construction: a bad import
@@ -258,6 +254,12 @@ def build_live(spec: RunSpec) -> _LiveRun:
         spec.observations,
         with_recorder=output_enabled,
     )
+    out_dir = sync.output.out_dir
+    if out_dir is None:
+        raise RuntimeError("run output directory is unresolved")
+    artifacts_dir = (
+        Path(sync.output.artifacts_dir) if sync.output.artifacts_dir is not None else None
+    )
     built = _build_env_and_sampler(
         spec,
         cfg,
@@ -275,6 +277,8 @@ def build_live(spec: RunSpec) -> _LiveRun:
         sensing["director_cfg"],
         sensing["events_cfg"],
         sensing["recorder"],
+        out_dir=out_dir,
+        artifacts_dir=artifacts_dir,
         policy_dt=policy_dt,
         controls=control_runtimes,
         profiles=profiles,
@@ -322,8 +326,8 @@ def build_live(spec: RunSpec) -> _LiveRun:
             env=env,
             runner=ExternalRunner(env),
             bridge=None,
-            artifacts_dir=built["artifacts_dir"],
-            out_dir=built["out_dir"],
+            artifacts_dir=artifacts_dir,
+            out_dir=out_dir,
         )
 
     recorder = sensing["recorder"]
@@ -345,7 +349,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
     if spec.label:
         from unigym.daemon import runrec as _runrec
 
-        _runrec.set_label(built["out_dir"], os.getpid(), spec.label)
+        _runrec.set_label(out_dir, os.getpid(), spec.label)
     from unigym.adapters.base import Adapter
 
     meta: _RunMeta = {
@@ -412,11 +416,11 @@ def build_live(spec: RunSpec) -> _LiveRun:
     from unigym.io.writer import ShardWriter
 
     writer = ShardWriter(
-        built["out_dir"], shard_steps=_config_int(col_cfg.get("shard_steps", 1000)), meta=dict(meta)
+        out_dir, shard_steps=_config_int(col_cfg.get("shard_steps", 1000)), meta=dict(meta)
     )
     logger = DataCollectLogger(
         cfg,
-        built["out_dir"],
+        out_dir,
         num_envs,
         total_steps=total_steps,
         policy_dt=policy_dt,
@@ -444,7 +448,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         total_steps,
         device,
         policy_dt,
-        built["out_dir"],
+        out_dir,
         seed,
         built["command_dim"],
         sensing["contact_manager"],
@@ -460,7 +464,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         env,
         adapter,
         sensing["camera_manager"],
-        built["out_dir"],
+        out_dir,
         sinks["metrics_source"],
         sinks["sink"],
         sinks["timeline"],
@@ -469,6 +473,7 @@ def build_live(spec: RunSpec) -> _LiveRun:
         sinks["watch_specs"],
         sinks["stop_when"],
         num_envs,
+        replay_spec=sync.replay,
         scene_ops_factory=runtime.bindings.scene_ops,
     )
 
@@ -506,8 +511,8 @@ def build_live(spec: RunSpec) -> _LiveRun:
         values=values,
         rewind_providers=wiring["rewind_providers"],
         stop_when=wiring["stop_when"],
-        artifacts_dir=built["artifacts_dir"],
-        out_dir=built["out_dir"],
+        artifacts_dir=artifacts_dir,
+        out_dir=out_dir,
         reset_on_termination=reset_on_termination,
         reset_mask_fn=runner_cfg.get("reset_mask_fn"),
         auto_reset=bool(runner_cfg.get("auto_reset", True)),
@@ -523,17 +528,17 @@ def build_live(spec: RunSpec) -> _LiveRun:
         env=env,
         runner=runner,
         bridge=wiring["bridge"],
-        artifacts_dir=built["artifacts_dir"],
-        out_dir=built["out_dir"],
+        artifacts_dir=artifacts_dir,
+        out_dir=out_dir,
     )
 
 
-def build_run(spec: RunSpec) -> Run:
-    """Build one ``Run`` session around an already frozen *spec*.
+def build_run(spec: RunSpec, sync: SyncConfig) -> Run:
+    """Build one ``Run`` session around an already frozen *spec* + *sync*.
 
     This is the CLI/test entry point that skips config parsing and returns the
     public :class:`~unigym.run.api.Run` with live resources attached.
     """
     from ..api import Run
 
-    return Run._from_spec(spec).build()
+    return Run._from_spec(spec, sync).build()
