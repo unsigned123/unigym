@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 from argparse import Namespace
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -34,11 +33,11 @@ from unigym.capabilities.specs import backend_spec, validate_backend_options
 from unigym.capabilities.traits import CANONICAL_BACKENDS, known_backends
 from unigym.core.paths import expand_placeholders
 from unigym.env.obs import ObservationConfig, ObsConfigError
-from unigym.runner.sinks.declarations import (
-    CollectSinkSpec,
-    SinkDeclaration,
-    SinkSpec,
-    validate_sink_declarations,
+from unigym.runner.sinks.declarations import SinkDeclaration, SinkSpec
+from unigym.runner.sync_config import (
+    SyncOutputSpec,
+    SyncReplaySpec,
+    parse_sync_config,
 )
 from unigym.runtime.actions import (
     OrderedActionSpec,
@@ -81,27 +80,6 @@ RUNNER_KIND_NAMES: tuple[RunnerKind, ...] = ("sync", "external")
 if TYPE_CHECKING:
     from unigym.packs.loader import PackLoader
     from unigym.scenes.terrain import Terrain
-
-
-@dataclass(frozen=True)
-class ReplaySpec:
-    """Trace replay options (toolkit B; docs/contracts/trace_contract.md §7)."""
-
-    path: str | None = None
-    mode: str = "action"
-    key: str | None = None
-    strict: bool = False
-    freeze_rng: bool = False
-
-
-@dataclass(frozen=True)
-class OutputSpec:
-    """Resolved output/artifacts wiring (lifecycle owns the final paths)."""
-
-    out_dir: str | None = None
-    artifacts_dir: str | None = None
-    output_root: str = "data_out"
-    artifacts: bool = True
 
 
 @dataclass(frozen=True)
@@ -150,7 +128,7 @@ class RunSpec:
     #: The required runner kind chosen at Run construction and frozen here.
     #: ``build_live`` constructs exactly this kind; it never selects one later.
     runner_kind: RunnerKind
-    output: OutputSpec
+    output: SyncOutputSpec
     #: the explicit ``sinks:`` selection (ordered).  ``None`` means the key was
     #: absent: the builder falls back to a single built-in collect sink unless
     #: a custom ``sink:`` shorthand supplied ``custom_sink``.
@@ -160,7 +138,7 @@ class RunSpec:
     direct: bool
     watch: str | None
     enable_cameras: bool
-    replay: ReplaySpec
+    replay: SyncReplaySpec
     num_envs: int
     total_steps: int
     device: str
@@ -697,134 +675,6 @@ def _reject_removed_episode_clock(
         )
 
 
-def _parse_sink_section(sink_value: object, config_path: str) -> SinkSpec | None:
-    """Normalize the optional top-level ``sink:`` declaration.
-
-    The shape is closed: exactly ``factory`` (required) and ``options``
-    (optional).  A custom sink is construction data at this boundary; the
-    builder uses it as the sole sink when no explicit ``sinks:`` list is
-    declared.
-    """
-    from unigym.errors import ConfigError
-
-    if sink_value is None:
-        return None
-    if not is_json_object(sink_value):
-        raise ConfigError(f"{config_path}: sink must be a mapping with factory/options")
-    for key in sink_value:
-        if not isinstance(key, str):
-            raise ConfigError(f"{config_path}: sink keys must be strings, got {key!r}")
-    unknown = sorted(key for key in sink_value if key not in ("factory", "options"))
-    if unknown:
-        raise ConfigError(
-            f"{config_path}: sink.{unknown[0]} is not supported (allowed: factory, options)"
-        )
-    if "factory" not in sink_value:
-        raise ConfigError(
-            f"{config_path}: sink.factory must be a non-empty 'module:callable' string"
-        )
-    factory = sink_value["factory"]
-    if not isinstance(factory, str):
-        raise ConfigError(
-            f"{config_path}: sink.factory={factory!r} must be a non-empty "
-            "'module:callable' string"
-        )
-    if not factory:
-        raise ConfigError(
-            f"{config_path}: sink.factory must be a non-empty 'module:callable' string"
-        )
-    options = sink_value.get("options", {})
-    if not is_json_object(options):
-        raise ConfigError(f"{config_path}: sink.options must be a string-keyed mapping")
-    try:
-        return SinkSpec(factory=factory, options=options)
-    except ConfigError as exc:
-        raise ConfigError(f"{config_path}: {exc}") from exc
-
-
-def _parse_sink_entry(entry: object, index: int, config_path: str) -> SinkDeclaration:
-    """Normalize one ``sinks[i]`` entry into inert declaration data.
-
-    The shape is closed: exactly one of ``kind: collect`` (core built-in, no
-    options) or ``factory: module:callable`` (custom).  ``name`` is optional
-    per entry; :func:`validate_sink_declarations` enforces it for multi-sink
-    runs.
-    """
-    from unigym.errors import ConfigError
-
-    where = f"{config_path}: sinks[{index}]"
-    if not is_json_object(entry):
-        raise ConfigError(f"{where} must be a mapping")
-    for key in entry:
-        if not isinstance(key, str):
-            raise ConfigError(f"{where} keys must be strings, got {key!r}")
-
-    has_kind = "kind" in entry
-    has_factory = "factory" in entry
-    if has_kind and has_factory:
-        raise ConfigError(
-            f"{where} declares both 'kind' and 'factory'; use exactly one "
-            "(kind: collect or factory: module:callable)"
-        )
-    if not has_kind and not has_factory:
-        raise ConfigError(f"{where} needs one of 'kind: collect' or 'factory: module:callable'")
-
-    name_value = entry.get("name")
-    if name_value is not None and (not isinstance(name_value, str) or not name_value):
-        raise ConfigError(f"{where}.name must be a non-empty string")
-
-    if has_kind:
-        unknown = sorted(key for key in entry if key not in ("kind", "name"))
-        if unknown:
-            raise ConfigError(
-                f"{where}.{unknown[0]} is not supported (allowed keys with kind: kind, name)"
-            )
-        kind = entry["kind"]
-        if kind != "collect":
-            raise ConfigError(
-                f"{where}.kind={kind!r} is not supported (the only core built-in "
-                "kind is 'collect')"
-            )
-        return CollectSinkSpec(kind="collect", name="collect" if name_value is None else name_value)
-
-    unknown = sorted(key for key in entry if key not in ("factory", "options", "name"))
-    if unknown:
-        raise ConfigError(
-            f"{where}.{unknown[0]} is not supported "
-            "(allowed for a custom sink: factory, options, name)"
-        )
-    factory = entry["factory"]
-    if not isinstance(factory, str):
-        raise ConfigError(
-            f"{where}.factory={factory!r} must be a non-empty 'module:callable' string"
-        )
-    options = entry.get("options", {})
-    if not is_json_object(options):
-        raise ConfigError(f"{where}.options must be a string-keyed mapping")
-    try:
-        return SinkSpec(factory=factory, options=options, name=name_value)
-    except ConfigError as exc:
-        raise ConfigError(f"{where}: {exc}") from exc
-
-
-def _parse_sinks_section(value: object, config_path: str) -> tuple[SinkDeclaration, ...]:
-    """Normalize the top-level ``sinks:`` list into ordered declarations."""
-    from unigym.errors import ConfigError
-
-    if not is_json_list(value):
-        raise ConfigError(
-            f"{config_path}: sinks must be a list of entries "
-            "(e.g. [{kind: collect}, {name: bench, factory: pkg.mod:make_sink}])"
-        )
-    if not value:
-        raise ConfigError(f"{config_path}: sinks must declare at least one entry")
-    declarations = tuple(
-        _parse_sink_entry(entry, index, config_path) for index, entry in enumerate(value)
-    )
-    validate_sink_declarations(declarations, config_path)
-    return declarations
-
-
 def require_runner_kind(kind: str | None, where: str) -> RunnerKind:
     """Validate one required runner kind at a construction boundary."""
     from unigym.errors import ConfigError
@@ -843,52 +693,6 @@ def require_runner_kind(kind: str | None, where: str) -> RunnerKind:
 def _parse_runner_kind(args: Namespace | SimpleNamespace, config_path: str) -> RunnerKind:
     """Read the required runner kind from the construction arguments."""
     return require_runner_kind(getattr(args, "runner_kind", None), config_path)
-
-
-def reject_external_outputs(
-    *,
-    runner_kind: RunnerKind,
-    custom_sink: SinkSpec | None,
-    sinks: tuple[SinkDeclaration, ...] | None,
-    direct: bool,
-    bridges: dict[str, JsonValue],
-    recorder: dict[str, JsonValue],
-    config_path: str,
-) -> None:
-    """Fail fast when an external-only run is configured to create output.
-
-    The external runner owns no sink, writer, logger, recorder or bridge: its
-    caller owns every output.  A config that asks for those faces would be a
-    silent half-build, so the construction boundary rejects it instead.
-    """
-    if runner_kind != "external":
-        return
-    from unigym.errors import ConfigError
-
-    if sinks is not None or custom_sink is not None:
-        raise ConfigError(
-            f"{config_path}: runner='external' owns no output stack; remove the "
-            "`sink:` / `sinks:` declaration | hint: the caller owns output for "
-            "an external run, or construct the run with runner='sync'"
-        )
-    bridge_faces = [
-        name
-        for name in ("serve_camera", "serve_state_dir", "run_log", "serve_pause")
-        if bridges.get(name)
-    ]
-    if direct or bridge_faces:
-        requested = ", ".join((["direct"] if direct else []) + bridge_faces)
-        raise ConfigError(
-            f"{config_path}: runner='external' owns no bridge/director "
-            f"(requested: {requested}); remove the bridge/director wiring | "
-            "hint: use runner='sync' for the collect bridge"
-        )
-    if recorder.get("enabled"):
-        raise ConfigError(
-            f"{config_path}: runner='external' owns no recorder; remove "
-            "`recorder.enabled` | hint: the caller records output for an "
-            "external run, or construct the run with runner='sync'"
-        )
 
 
 def build_spec(
@@ -1019,13 +823,6 @@ def build_spec(
             "'depth' (declare the camera geometry explicitly -- the classic "
             "depth-encoder recipe lives in docs/pack_api.md)"
         )
-    if "sink" in cfg and "sinks" in cfg:
-        raise ConfigError(
-            f"{args.config}: declare either 'sink:' (one custom sink shorthand) or "
-            "'sinks:' (an explicit list), not both"
-        )
-    custom_sink = _parse_sink_section(cfg.get("sink"), args.config)
-    sinks = _parse_sinks_section(cfg.get("sinks"), args.config) if "sinks" in cfg else None
     if "filters" in cfg:
         raise ConfigError(
             f"{args.config}: top-level `filters:` is no longer supported; "
@@ -1084,12 +881,7 @@ def build_spec(
     runner_cfg = _require_config(cfg.get("runner") or {}, "runner")
     termination_mode = _parse_termination_mode(cfg, runner_cfg, args.config)
     _reject_removed_episode_clock(env_cfg, args.config)
-    output_root_value = cfg.get("output_root", "data_out")
-    output_root = output_root_value if isinstance(output_root_value, str) else "data_out"
     run_name = _require_str(cfg.get("run_name"), "run_name")
-    requested_out = getattr(args, "output_dir", None)
-    if requested_out is None:
-        requested_out = os.path.join(output_root, run_name)
     director_value = cfg.get("director")
     director = None if director_value is None else _require_config(director_value, "director")
     recorder_cfg = _require_config(cfg.get("recorder") or {}, "recorder")
@@ -1101,10 +893,11 @@ def build_spec(
         "serve_pause": bool(getattr(args, "serve_pause", False)),
     }
     direct = bool(getattr(args, "direct", False))
-    reject_external_outputs(
+    sync = parse_sync_config(
+        cfg,
+        args,
+        run_name=run_name,
         runner_kind=runner_kind,
-        custom_sink=custom_sink,
-        sinks=sinks,
         direct=direct,
         bridges=bridges,
         recorder=recorder_cfg,
@@ -1139,29 +932,18 @@ def build_spec(
         termination_mode=termination_mode,
         runner=runner_cfg,
         runner_kind=runner_kind,
-        output=OutputSpec(
-            out_dir=requested_out,
-            artifacts_dir=None,
-            output_root=output_root,
-            artifacts=not bool(getattr(args, "no_artifacts", False)),
-        ),
-        sinks=sinks,
+        output=sync.output,
+        sinks=sync.sinks,
         overrides=tuple(override_diffs),
         label=getattr(args, "label", None),
         direct=direct,
         watch=getattr(args, "watch", None),
         enable_cameras=bool(getattr(args, "enable_cameras", False)),
-        replay=ReplaySpec(
-            path=getattr(args, "replay", None),
-            mode=getattr(args, "replay_mode", "action"),
-            key=getattr(args, "replay_key", None),
-            strict=bool(getattr(args, "replay_strict", False)),
-            freeze_rng=bool(getattr(args, "replay_freeze_rng", False)),
-        ),
+        replay=sync.replay,
         num_envs=num_envs,
         total_steps=total_steps,
         device=device,
         pack_runtime=runtime,
         robot_profiles=robot_profiles,
-        custom_sink=custom_sink,
+        custom_sink=sync.custom_sink,
     )

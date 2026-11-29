@@ -23,10 +23,10 @@ from unigym.run.spec import (
     RunSpec,
     RunnerKind,
     build_spec,
-    reject_external_outputs,
     require_backend,
     requires_pack_runtime,
 )
+from unigym.runner.sync_config import SyncConfig, reject_external_outputs
 
 from ._shared import _existing_section, _section
 
@@ -310,8 +310,12 @@ def freeze_spec(inputs: _RunInputs) -> RunSpec:
         spec = replace(spec, custom_sink=inputs.sink_spec, sinks=None)
     reject_external_outputs(
         runner_kind=spec.runner_kind,
-        custom_sink=spec.custom_sink,
-        sinks=spec.sinks,
+        sync=SyncConfig(
+            output=spec.output,
+            replay=spec.replay,
+            sinks=spec.sinks,
+            custom_sink=spec.custom_sink,
+        ),
         direct=spec.direct,
         bridges=spec.bridges,
         recorder=spec.recorder,

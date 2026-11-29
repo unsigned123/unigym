@@ -125,7 +125,9 @@ def build_live(spec: RunSpec) -> _LiveRun:
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
 
     at_least_phase(RegistrationPhase.ASSEMBLE)
-    from ..spec import reject_external_outputs, require_runner_kind
+    from unigym.runner.sync_config import SyncConfig, reject_external_outputs
+
+    from ..spec import require_runner_kind
 
     require_runner_kind(spec.runner_kind, spec.config_path)
     cfg = spec.cfg
@@ -150,8 +152,12 @@ def build_live(spec: RunSpec) -> _LiveRun:
     if not output_enabled:
         reject_external_outputs(
             runner_kind=spec.runner_kind,
-            custom_sink=spec.custom_sink,
-            sinks=spec.sinks,
+            sync=SyncConfig(
+                output=spec.output,
+                replay=spec.replay,
+                sinks=spec.sinks,
+                custom_sink=spec.custom_sink,
+            ),
             direct=spec.direct,
             bridges=spec.bridges,
             recorder=spec.recorder,
