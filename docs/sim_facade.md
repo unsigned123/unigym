@@ -414,8 +414,9 @@ In scope for `SIM_API_VERSION = 4`:
 
 Non-goals:
 
-- No Gym/VectorEnv integration; the `GymRunner` family stays the RL path.
-- No semantic change to `Run`, `make`, `NamedAction`, control-law, contact or
+- No Gym/VectorEnv integration in core; core exposes only the `sync` and
+  `external` runners, and a Gymnasium facade is built outside core.
+- No semantic change to `Run`, `NamedAction`, control-law, contact or
   backend behavior; the multi-env spike only forwards the existing reset
   policy and fixes the empty-group termination mask shape.
 - No removal or deprecation of the low-level API.

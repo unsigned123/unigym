@@ -218,7 +218,7 @@ def _list_section(cfg: dict[str, JsonValue], key: str) -> list[JsonValue]:
     return value
 
 
-__all__ = ["Run", "load", "make"]
+__all__ = ["Run", "load"]
 
 _LOG = logging.getLogger(__name__)
 
@@ -1264,7 +1264,7 @@ class Run:
         finally:
             try:
                 # The build-owned sync runner always exists behind the shell;
-                # close it even when an external/gym runner is active so its
+                # close it even when an external runner is active so its
                 # recorder (never closed by RunInstance) is released.
                 if instance is not None and instance.runner is not active:
                     if instance.runner is not None:
@@ -1501,9 +1501,8 @@ class Run:
         """Build or return this run's active :class:`Runner`.
 
         Args:
-            kind: Runner kind (``sync`` / ``external`` / ``gym`` /
-                ``gym_vector``).  ``None`` returns the active runner
-                (default ``sync`` when none exists yet).
+            kind: Runner kind (``sync`` / ``external``).  ``None`` returns
+                the active runner (default ``sync`` when none exists yet).
             action_fn: Optional ``t -> Sequence[NamedAction]`` for the
                 external driver's ``run`` loop.
             options: Kind-specific options forwarded to ``make_runner``.
@@ -1511,7 +1510,7 @@ class Run:
 
         Returns:
             The runner.  The active default used by ``step`` is the most
-            recent ``sync``/``external``/``gym`` runner.
+            recent ``sync``/``external`` runner.
 
         Raises:
             RuntimeError: A DIFFERENT kind was requested after the first
@@ -1543,7 +1542,7 @@ class Run:
             if not self._stepped and instance.runner is not None:
                 instance.runner.close()
             runner = make_runner(instance.env, kind=kind, action_fn=action_fn, options=extra)
-        elif kind == "sync":
+        else:
             runner = make_runner(
                 instance.env,
                 kind=kind,
@@ -1551,21 +1550,9 @@ class Run:
                 action_fn=action_fn,
                 options=extra,
             )
-        else:
-            runner = make_runner(
-                instance.env,
-                kind=kind,
-                action_fn=action_fn,
-                instance=instance,
-                options=extra,
-            )
         self._runner = runner
         self._runner_kind = kind
         return runner
-
-    def gym(self, **kwargs: JsonValue) -> Runner:
-        """Convenience alias for ``runner("gym", **kwargs)``."""
-        return self.runner("gym", options=kwargs)
 
     def external(
         self,
@@ -1734,51 +1721,3 @@ def load(
         A lazily built ``Run``.
     """
     return Run.from_config(path, **kwargs)
-
-
-def make(
-    target: Run | str | os.PathLike[str],
-    kind: str = "gym",
-    *,
-    action_fn: ActionFn | None = None,
-    **kwargs: JsonValue,
-) -> Runner:
-    """Build a runner facade for a ``Run`` (or a config path).
-
-    Args:
-        target: A :class:`Run` or a run config path.
-        kind: Runner kind (default ``gym``: the single-env ``gym.Env``
-            facade; use ``gym_vector`` for batched runs).
-        action_fn: Optional ``t -> Sequence[NamedAction]`` for the external
-            driver's ``run`` loop.
-        **kwargs: Kind-specific options forwarded to ``make_runner``.
-
-    Returns:
-        The runner produced by :func:`unigym.runner.make_runner`.
-    """
-    if isinstance(target, Run):
-        instance = target.build()
-    elif isinstance(target, (str, os.PathLike)):
-        instance = load(target).build()
-    else:
-        raise TypeError("make() expects a Run or a config path, got " f"{type(target).__name__}")
-    _runner_kwargs(kind, kwargs)
-    from unigym.runner import make_runner
-
-    if kind == "sync":
-        return make_runner(
-            instance.env,
-            kind=kind,
-            sync_runner=instance.runner,
-            action_fn=action_fn,
-            options=kwargs,
-        )
-    if kind in ("gym", "gym_vector"):
-        return make_runner(
-            instance.env,
-            kind=kind,
-            action_fn=action_fn,
-            instance=instance,
-            options=kwargs,
-        )
-    return make_runner(instance.env, kind=kind, action_fn=action_fn, options=kwargs)

@@ -32,8 +32,8 @@ class CommandSampler(ABC):
 - `bind_env(env)` is called exactly once by `build_instance` (the one
   live-instance construction seam) after the env and sampler exist and before
   any runner exists.  `SyncRunner` never binds, so `Run.runner("sync")` /
-  `run.gym()` reusing the cached `RunInstance` cannot rebind.  It is never
-  serialized.  The env is a read-only view (`env.obs`, `env.num_envs`,
+  `Run.runner("external")` reusing the cached `RunInstance` cannot rebind.  It
+  is never serialized.  The env is a read-only view (`env.obs`, `env.num_envs`,
   `env.device`).
 - `bind_values(values)` is called exactly once immediately after `bind_env`, at
   the same build seam and before any runner exists.  The argument is the run's

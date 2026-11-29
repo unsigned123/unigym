@@ -19,6 +19,20 @@ Breaking: `ExternalRunner` is now a standalone env driver.
   runner and forwards `command`; the sync runner rejects `command`.
   `Run.steps()` stays sync-only.
 
+Breaking: the Gymnasium runners and `unigym.make` are removed from core.
+
+- Removed `unigym.runner.gym` (`GymEnvRunner`, `GymVectorRunner` and the
+  `GymRunner` alias), `Run.gym()`, and `unigym.make`.  `unigym.runner` now owns
+  exactly two kinds, `sync` and `external`; `make_runner` no longer takes an
+  `instance` or gym-only `reward_fn`/`max_steps` options.
+- `unigym.make` no longer exists: `import unigym; unigym.make` raises
+  `AttributeError`.  `Run.runner("gym")` and `Run.runner("gym_vector")` raise
+  `ValueError` naming only `external, sync`.
+- Migration: build a Gymnasium facade outside core (for example in the external
+  `unigym-rl` package) on top of the public `Run`/`EnvBackend`/`NamedAction`
+  contracts.  Core no longer imports or exposes Gymnasium vocabulary at the
+  runner boundary.
+
 ## 0.110.0
 
 Breaking release: the pack model v2 cutover removes the transitional pack

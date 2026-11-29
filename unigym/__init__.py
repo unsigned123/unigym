@@ -14,8 +14,6 @@ Quickstart (no doctest markers on purpose)::
         result = run.step()                  # builds the live env on demand
         print(result.t, result.obs.keys())
 
-    env = unigym.make(run, kind="gym")       # Gymnasium single-env facade
-
 Use ``run.model`` for the frozen model IR; typed runtime reads are available
 from ``run.build().query``, and ``run.step`` / ``run.steps`` drive the default
 synchronous runner.
@@ -30,7 +28,6 @@ from typing import TYPE_CHECKING
 __all__ = [
     "Run",
     "load",
-    "make",
     "Sink",
     "World",
     "Camera",
@@ -56,7 +53,6 @@ __all__ = [
 _LAZY = {
     "Run": ("unigym.run.api", "Run"),
     "load": ("unigym.run.api", "load"),
-    "make": ("unigym.run.api", "make"),
     "Sink": ("unigym.sink", "Sink"),
     "World": ("unigym.world", "World"),
     "Camera": ("unigym.camera", "Camera"),
@@ -95,7 +91,7 @@ if TYPE_CHECKING:
         StaleModelError,
         UnknownExtensionError,
     )
-    from unigym.run.api import Run, load, make
+    from unigym.run.api import Run, load
     from unigym.scenes.terrain import Terrain
     from unigym.sim import Control, Observation, Simulation, SimulationBuilder
     from unigym.sink import Sink
