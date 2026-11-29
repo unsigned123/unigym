@@ -69,7 +69,7 @@ __all__ = ["Simulation"]
 class _StepRunner(Protocol):
     """The runner face the facade drives: an explicit ``step(actions)`` tick.
 
-    ``ExternalRunner`` implements this on top of ``SyncRunner.tick``; the
+    ``ExternalRunner`` implements this as a direct ``env.step`` forward; the
     unit seam double implements the same method so the state machine can be
     proved without an engine.
     """

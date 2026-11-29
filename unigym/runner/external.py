@@ -1,80 +1,106 @@
-"""ExternalRunner: user-driven single-step loop.
+"""ExternalRunner: a standalone, caller-driven env driver.
 
-The runner borrows the same :class:`~unigym.runner.sync.SyncRunner` engine
-(reset chain, termination, sink callbacks, RNG order) and adds exactly one
-face: :meth:`step`, which feeds a caller-supplied
-``Sequence[NamedAction]`` through ``SyncRunner.tick(actions_override=...)``.
-The adapter-driven path is untouched (``tick()`` with no override).
+The runner borrows one :class:`~unigym.env.backends.base.EnvBackend` and owns
+only the tick clock.  It has no adapter, sampler, termination, sink, writer,
+logger, recorder, value store, replay or rewind stack: the caller owns the
+command, the termination decision and every output.
 
-Use :class:`~unigym.adapters.manual.ManualAdapter` (or any adapter whose
-``act`` is never needed) as the instance adapter.
+:meth:`step` forwards a caller-supplied ``Sequence[NamedAction]`` (and an
+optional command tensor) straight to ``env.step``.  It never auto-resets and
+never evaluates termination; the returned :class:`StepResult` always carries
+``terminated=None``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
+
+import torch
 
 from unigym.runner.base import StepResult
-from unigym.runner.sync import (
-    SyncRunner,
-    _all_adapter_joint_targets,
-    _instance_action_groups,
-    _instance_control_dt,
-)
 
 if TYPE_CHECKING:
+    from unigym.env.backends.base import EnvBackend
     from unigym.runtime.actions import NamedAction
 
+ActionFn: TypeAlias = Callable[[int], Sequence["NamedAction"]]
 
-class ExternalRunner(SyncRunner):
-    """A Runner whose clock is advanced explicitly via :meth:`step`.
 
-    ``run()`` is intentionally not a rollout: without an ``action_fn`` it
-    refuses and tells the caller to drive :meth:`step` themselves.  When an
-    ``action_fn`` is supplied it is called as ``action_fn(t)`` for each tick
-    and must return the ``Sequence[NamedAction]`` for that tick.
+class ExternalRunner:
+    """A Runner whose clock is advanced explicitly by the caller.
+
+    ``action_fn`` is optional and only powers :meth:`run`; a manual loop can
+    drive :meth:`step` directly.  Both the env and the output are borrowed:
+    :meth:`close` is intentionally a no-op.
     """
 
-    @classmethod
-    def from_instance(cls, instance, action_fn: Callable | None = None) -> ExternalRunner:
-        """Build from a live RunInstance."""
-        spec = instance.spec
-        runner_cfg = spec.runner or {}
-        auto_reset = getattr(instance, "auto_reset", None)
-        if auto_reset is None:
-            auto_reset = runner_cfg.get("auto_reset", True)
-        return cls(
-            spec.cfg,
-            instance.adapter,
-            instance.sampler,
-            instance.term_group,
-            instance.env,
-            instance.sink,
-            reset_on_termination=instance.reset_on_termination,
-            reset_mask_fn=runner_cfg.get("reset_mask_fn"),
-            replay=instance.replay,
-            auto_reset=auto_reset,
-            action_fn=action_fn,
-            adapter_joint_targets=_all_adapter_joint_targets(instance),
-            action_groups=_instance_action_groups(instance),
-            control_dt=_instance_control_dt(instance),
+    def __init__(
+        self,
+        env: EnvBackend,
+        *,
+        action_fn: ActionFn | None = None,
+    ) -> None:
+        self.env = env
+        self.action_fn = action_fn
+        self._tick = 0
+
+    @property
+    def ticks_done(self) -> int:
+        """Number of completed :meth:`step` calls (resets do not advance it)."""
+        return int(self._tick)
+
+    def step(
+        self,
+        actions: Sequence[NamedAction],
+        command: torch.Tensor | None = None,
+    ) -> StepResult:
+        """Advance one env step with caller-supplied named actions.
+
+        The command is forwarded verbatim to ``env.step(actions, cmd=command)``.
+        No reset and no termination evaluation happens here; ``due`` rows are
+        reported through ``reset_env_ids`` for the caller to act on.
+        """
+        step = self.env.step(actions, cmd=command)
+        t = int(self._tick)
+        self._tick = t + 1
+        return StepResult(
+            t=t,
+            obs=step.obs,
+            record=step.record,
+            reset_env_ids=step.reset_env_ids,
+            terminated=None,
         )
 
-    def __init__(self, *args, action_fn: Callable | None = None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.action_fn = action_fn
+    def tick(self, actions_override: Sequence[NamedAction] | None = None) -> StepResult:
+        """Advance one tick from explicit actions (there is no adapter path)."""
+        if actions_override is None:
+            raise RuntimeError(
+                "ExternalRunner has no adapter clock: pass the tick's "
+                "Sequence[NamedAction] to tick(actions_override=...) or step(actions)"
+            )
+        return self.step(actions_override)
 
-    def step(self, actions: Sequence[NamedAction]) -> StepResult:
-        """Advance one policy tick with caller-supplied named actions."""
-        return self.tick(actions_override=actions)
+    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> StepResult:
+        """Reset every env (``None``) or the named rows; never advances the clock."""
+        if env_ids is None:
+            reset_ids = self.env.reset_all()
+        else:
+            ids = torch.as_tensor(env_ids, dtype=torch.int64, device=self.env.device).reshape(-1)
+            reset_ids = self.env.reset_envs(ids)
+        return StepResult(
+            t=int(self._tick),
+            obs=self.env.obs.snapshot(),
+            record=self.env.record(),
+            reset_env_ids=reset_ids,
+            terminated=None,
+        )
 
     def run(self, stop_when: Callable[[], bool] | None = None) -> dict:
-        """Drive ``action_fn(t)`` ticks, or refuse and point at :meth:`step`.
+        """Drive ``action_fn(t)`` steps until an explicit ``stop_when`` is true.
 
-        A manual runner has no policy loop to run.  Supplying ``action_fn``
-        keeps ``run()`` usable for scripts; without it the honest answer is
-        an error telling the caller to step explicitly.
+        There is no sink summary: the caller owns output, so this returns an
+        empty mapping.  Both ``action_fn`` and ``stop_when`` are required.
         """
         if self.action_fn is None:
             raise RuntimeError(
@@ -82,9 +108,14 @@ class ExternalRunner(SyncRunner):
                 "Sequence[NamedAction]); drive ExternalRunner.step(actions) "
                 "yourself for a manual loop"
             )
-        self._start()
-        while int(self._tick) < self.total_steps:
-            if stop_when is not None and stop_when():
-                break
+        if stop_when is None:
+            raise RuntimeError(
+                "ExternalRunner.run() needs an explicit stop_when predicate; "
+                "there is no built-in step budget or sink terminal"
+            )
+        while not stop_when():
             self.step(self.action_fn(int(self._tick)))
-        return self.sink.on_run_end()
+        return {}
+
+    def close(self) -> None:
+        """No-op: the env is owned by ``Run`` and the caller owns output."""

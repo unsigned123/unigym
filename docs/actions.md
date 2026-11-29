@@ -279,15 +279,17 @@ The identical joint names are unambiguous because routing is keyed by
 
 ### Option 1: `ExternalRunner` with two self-describing values
 
-`ExternalRunner` is caller-driven. Its validation surface is the union of every
-adapter's `(articulation, joint) -> kind` partition; each addressed joint must
-be owned exactly once per tick and the tuple order is irrelevant.
+`ExternalRunner` is a standalone, caller-driven env driver. It forwards the
+caller's `Sequence[NamedAction]` (and an optional command tensor) straight to
+`env.step`; it has no adapter, termination or output stack. The backend still
+requires every required control joint to be covered, and the tuple order is
+irrelevant.
 
 ```python
 from unigym.runner import ExternalRunner
 from unigym.runtime.actions import NamedAction
 
-runner = ExternalRunner.from_instance(instance)
+runner = ExternalRunner(env)
 runner.step(
     (
         NamedAction(
@@ -526,10 +528,11 @@ consumer:
 - `OrderedActionSpec.flatten` requires every template group to be matched
   exactly once by `(articulation, joint-name set, kind)`, any tuple order and a
   per-entry permutation.
-- `SyncRunner` / `ExternalRunner` require exactly the adapter-owned
-  `(articulation, joint)` columns (or their union for the external caller),
-  each addressed once, with `kind` matching the owning control's target.
-- A backend requires every required control joint to be covered.
+- `SyncRunner` requires exactly the adapter-owned `(articulation, joint)`
+  columns, each addressed once, with `kind` matching the owning control's
+  target.
+- A backend requires every required control joint to be covered; an
+  `ExternalRunner` relies on that backend check and does not re-validate.
 - The simulation facade requires every declared authoring group to be staged
   before `step()`.
 

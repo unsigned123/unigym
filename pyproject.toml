@@ -100,6 +100,26 @@ type = "independence"
 modules = ["unigym.adapters.manual"]
 
 [[tool.importlinter.contracts]]
+name = "ExternalRunner stays a standalone env driver"
+type = "forbidden"
+# import-linter's flag is inverted: true checks only direct importer edges.
+allow_indirect_imports = true
+source_modules = ["unigym.runner.external"]
+forbidden_modules = [
+  "unigym.runner.sync",
+  "unigym.runner.sinks",
+  "unigym.run",
+  "unigym.adapters",
+  "unigym.terminations",
+  "unigym.values",
+  "unigym.trace",
+  "unigym.runtime.rewind_providers",
+  "unigym.recorder",
+  "unigym.logger",
+  "unigym.io",
+]
+
+[[tool.importlinter.contracts]]
 name = "robot data never imports scene vocabulary"
 type = "forbidden"
 allow_indirect_imports = true

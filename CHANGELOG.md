@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+Breaking: `ExternalRunner` is now a standalone env driver.
+
+- `ExternalRunner(env, *, action_fn=None)` replaces
+  `ExternalRunner.from_instance(instance)` and no longer subclasses
+  `SyncRunner`.  It owns only the tick clock and the borrowed env: no
+  adapter, sampler, termination, sink, writer, logger, recorder, values,
+  replay or rewind stack.
+- `step(actions, command=None)` forwards the command to
+  `env.step(actions, cmd=command)`.  It never auto-resets and never evaluates
+  termination (`StepResult.terminated` is always `None`); the caller owns the
+  command, termination decisions and output.
+- `tick(None)` raises a teaching error; `run(stop_when=...)` requires both an
+  `action_fn` and an explicit `stop_when` and returns `{}`.
+- `Run.step(actions=None, command=None)` requires actions for the external
+  runner and forwards `command`; the sync runner rejects `command`.
+  `Run.steps()` stays sync-only.
+
 ## 0.110.0
 
 Breaking release: the pack model v2 cutover removes the transitional pack

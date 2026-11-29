@@ -314,8 +314,13 @@ def _run_zero_actions(run: Run) -> dict:
 
     try:
         instance = run.build(inspect=True)
-        runner = run.runner("external", action_fn=zero_actions)
-        return runner.run(stop_when=instance.stop_when)
+        runner = run.runner("sync")
+        total = int(instance.spec.total_steps)
+        t = 0
+        while t < total and not instance.stop_when():
+            runner.tick(actions_override=zero_actions(t))
+            t += 1
+        return runner.sink.on_run_end()
     finally:
         run.close()
 
@@ -377,5 +382,21 @@ def test_build_explicit_multi_selection_fans_out_in_declaration_order(
         assert isinstance(primary.sinks[0], CollectSink)
         assert primary.sinks[1] is custom_sink
         assert primary.on_run_end().keys() == {"collect", "bench"}
+    finally:
+        run.close()
+
+
+def test_run_step_external_requires_actions_and_has_no_steps_loop(tmp_path: Path) -> None:
+    """``Run.step`` drives the external env clock; ``Run.steps`` stays sync-only."""
+    run = _run(tmp_path)
+    try:
+        run.runner("external")
+        with pytest.raises(RuntimeError, match="actions"):
+            run.step()
+        result = run.step((NamedAction.zeros(1, "tiny", JOINTS, "position"),))
+        assert result.t == 0
+        assert result.terminated is None
+        with pytest.raises(RuntimeError, match="Run.step"):
+            next(run.steps())
     finally:
         run.close()

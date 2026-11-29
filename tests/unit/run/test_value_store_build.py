@@ -145,8 +145,8 @@ def test_two_runners_over_one_instance_do_not_rebind_values(tmp_path):
         sampler = instance.sampler
         assert isinstance(sampler, RecordingSampler)
 
-        first = make_runner(instance, "sync")
-        second = make_runner(instance, "sync")
+        first = make_runner(instance.env, "sync", sync_runner=instance.runner)
+        second = make_runner(instance.env, "sync", sync_runner=instance.runner)
 
         assert first is instance.runner
         assert second is first

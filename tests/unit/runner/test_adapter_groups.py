@@ -15,7 +15,6 @@ from unigym.run.build import (
     _build_adapter_joint_targets,
     _build_effective_action_groups,
 )
-from unigym.runner.external import ExternalRunner
 from unigym.runner.sync import SyncRunner, _adapter_joint_targets
 from unigym.runtime.actions import (
     ActionGroupValue,
@@ -256,30 +255,20 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
         )
 
 
-def test_external_runner_unions_every_adapter_joint_partition():
-    """A caller-driven run validates the union of every policy-owned joint."""
+def test_sync_runner_uses_only_its_own_adapter_joint_partition():
+    """The sync runner owns one adapter; another policy's joints are not merged."""
     env = FakeBackend()
     env.adapter_joint_targets = {
         "a": {("arm", "shoulder"): "position"},
         "b": {("arm", "finger"): "position"},
     }
     instance = SimpleNamespace(
-        spec=SimpleNamespace(runner={}, cfg={"collect": {"steps": 1}}),
+        spec=SimpleNamespace(runner={}, cfg={"collect": {"steps": 1}}, adapter_name="a"),
         env=env,
-        adapter=SimpleNamespace(_unigym_name="manual"),
-        sampler=None,
-        term_group=TerminationGroup(),
-        sink=SimpleNamespace(),
-        reset_on_termination=False,
-        replay=None,
+        adapter=SimpleNamespace(_unigym_name="a"),
     )
 
-    runner = ExternalRunner.from_instance(instance)
-
-    assert runner.adapter_joint_targets == {
-        ("arm", "shoulder"): "position",
-        ("arm", "finger"): "position",
-    }
+    assert _adapter_joint_targets(instance) == {("arm", "shoulder"): "position"}
 
 
 def test_validate_targets_accepts_the_declared_joint():

@@ -200,32 +200,6 @@ def _adapter_joint_targets(instance) -> dict[tuple[str, str], str] | None:
     return _adapter_joint_targets_for(getattr(instance, "env", None), name)
 
 
-def _all_adapter_joint_targets(instance) -> dict[tuple[str, str], str] | None:
-    """The union of every adapter's joint -> kind partition.
-
-    :class:`~unigym.runner.external.ExternalRunner` is driven by the caller,
-    not by one adapter: its action surface is the whole action spec, so its
-    validation partition is the union of every policy-owned joint.
-    """
-    env = getattr(instance, "env", None)
-    partitions = getattr(env, "adapter_joint_targets", None)
-    if partitions:
-        merged: dict[tuple[str, str], str] = {}
-        for adapter_name, entries in partitions.items():
-            for key, kind in _normalize_joint_targets(entries, str(adapter_name)).items():
-                if key in merged:
-                    raise ValueError(
-                        f"action joint {key!r} is declared by more than one "
-                        f"policy; the external action surface must be unique"
-                    )
-                merged[key] = kind
-        return merged
-    controls = getattr(env, "controls", None)
-    if not controls:
-        return None
-    return _controls_joint_targets(controls.values()) or None
-
-
 def _instance_action_groups(instance) -> tuple[OrderedActionGroup, ...] | None:
     """The run's consumer-side action table (authored groups + props).
 

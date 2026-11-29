@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 import torch
 
@@ -17,7 +15,6 @@ from unigym.runner import ExternalRunner
 from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionSpec, PolicyBinding
 from unigym.runtime.controllers import build_control_runtimes
 from unigym.scenes.articulation import ArticulationSpec
-from unigym.terminations import TerminationGroup
 
 TINY_MJCF = """<?xml version="1.0"?>
 <!-- Self-authored MIT-clean one-joint model; no external assets. -->
@@ -40,25 +37,6 @@ TINY_MJCF = """<?xml version="1.0"?>
   </actuator>
 </mujoco>
 """
-
-
-class _Sink:
-    """Collects the per-tick action bundles."""
-
-    def __init__(self):
-        self.bundles = []
-
-    def on_step(self, t, bundle):
-        self.bundles.append((t, bundle))
-
-    def on_episode_end(self, env_ids, bundle):
-        """No episode bookkeeping in this smoke."""
-
-    def on_step_end(self, t, bundle):
-        """No per-step bookkeeping in this smoke."""
-
-    def on_run_end(self):
-        return {"steps": len(self.bundles)}
 
 
 def _spy_adapter():
@@ -142,25 +120,8 @@ def _make_env(tmp_path):
     return env, adapter
 
 
-def _runner(env, adapter, sink):
-    adapter._unigym_name = "manual"
-    spec = SimpleNamespace(
-        cfg={"collect": {"steps": 4}},
-        runner={},
-        adapter_name="manual",
-    )
-    instance = SimpleNamespace(
-        spec=spec,
-        profile=None,
-        adapter=adapter,
-        sampler=None,
-        term_group=TerminationGroup(),
-        env=env,
-        sink=sink,
-        replay=None,
-        reset_on_termination=False,
-    )
-    return ExternalRunner.from_instance(instance)
+def _runner(env):
+    return ExternalRunner(env)
 
 
 def _action(value):
@@ -183,15 +144,14 @@ def test_manual_adapter_act_is_a_loud_error():
 def test_manual_driver_external_actions_advance_the_model(tmp_path):
     """Caller-supplied named actions step the tiny model without act()."""
     env, adapter = _make_env(tmp_path)
-    sink = _Sink()
-    runner = _runner(env, adapter, sink)
+    runner = _runner(env)
     try:
         for step in range(4):
             result = runner.step(_action(0.1 * (step + 1)))
             assert result.t == step
+            assert result.terminated is None
+            assert result.record["time_in_episode"].tolist()[0] > 0.0
         assert adapter.act_calls == 0
-        assert len(sink.bundles) == 4
-        assert sink.bundles[0][1]["raw"] is None
         assert float(env.mj_data.qpos[-1]) != 0.0
     finally:
         env.close()
@@ -199,10 +159,10 @@ def test_manual_driver_external_actions_advance_the_model(tmp_path):
 
 def test_external_run_without_action_fn_refuses(tmp_path):
     """run() has no action source unless action_fn is supplied."""
-    env, adapter = _make_env(tmp_path)
+    env, _adapter = _make_env(tmp_path)
     try:
-        runner = _runner(env, adapter, _Sink())
-        with pytest.raises(RuntimeError, match="step"):
+        runner = _runner(env)
+        with pytest.raises(RuntimeError, match="action_fn"):
             runner.run()
     finally:
         env.close()

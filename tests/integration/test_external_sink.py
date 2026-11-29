@@ -2,8 +2,8 @@
 
 The sink is built by a factory outside core code, injected by API and by config,
 and sees the full runner lifecycle.  The manual adapter has no policy forward,
-so the full loop runs as ``ExternalRunner.run`` (the same ``SyncRunner`` tick
-engine with a caller action function), never a hand-rolled simulation.
+so the loop drives the output-owning ``SyncRunner`` through its explicit
+``tick(actions_override=...)`` hook, never a hand-rolled simulation.
 """
 
 from __future__ import annotations
@@ -86,6 +86,15 @@ def _floor_world(tmp_path: Path) -> Path:
 
 def _zero_actions(_t: int) -> tuple[NamedAction, ...]:
     return (NamedAction.zeros(1, "tiny", JOINTS, "position"),)
+
+
+def _drive(runner: Runner, *, total_steps: int, stop_when) -> None:
+    """Run the bounded rollout and finalize the caller-owned output stack."""
+    t = 0
+    while t < total_steps and not stop_when():
+        runner.tick(actions_override=_zero_actions(t))
+        t += 1
+    runner.sink.on_run_end()
 
 
 def _write_tiny_pack(root: Path) -> None:
@@ -202,8 +211,8 @@ def test_collect_custom_sink_api_runs_the_full_lifecycle(tmp_path: Path) -> None
         assert declaration.factory is make_external_sink
         sink = _external_sink(instance)
 
-        runner = run.runner("external", action_fn=_zero_actions)
-        runner.run(stop_when=instance.stop_when)
+        runner = run.runner("sync")
+        _drive(runner, total_steps=STEPS, stop_when=instance.stop_when)
 
         _assert_lifecycle(sink, runner)
     finally:
@@ -263,8 +272,8 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
         assert declaration.factory == "tests._support.fakes.external_sink:make_external_sink"
         sink = _external_sink(instance)
 
-        runner = run.runner("external", action_fn=_zero_actions)
-        runner.run(stop_when=instance.stop_when)
+        runner = run.runner("sync")
+        _drive(runner, total_steps=STEPS, stop_when=instance.stop_when)
 
         _assert_lifecycle(sink, runner)
     finally:
@@ -292,8 +301,8 @@ def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
         instance = run.build(inspect=True)
         sink = _terminal_request_sink(instance)
 
-        runner = run.runner("external", action_fn=_zero_actions)
-        first = runner.step(_zero_actions(0))
+        runner = run.runner("sync")
+        first = runner.tick(actions_override=_zero_actions(0))
 
         assert sink.drain_calls == 1
         assert sink.episode_end_calls == 1
@@ -304,7 +313,7 @@ def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
 
         # The reset chain ran: the row's next tick is a fresh episode, while the
         # sink has no second terminal pending.
-        runner.step(_zero_actions(1))
+        runner.tick(actions_override=_zero_actions(1))
         assert sink.drain_calls == 2
         assert sink.episode_end_calls == 1
         assert sink.step_episode_ids[1] == first_episode_id + 1
@@ -313,7 +322,7 @@ def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
         run.close()
 
 
-def test_external_runner_manual_terminate_and_reset(tmp_path: Path) -> None:
+def test_manual_terminate_and_reset_on_the_output_runner(tmp_path: Path) -> None:
     """A manual terminate closes the row until an explicit reset reopens it."""
     run = Run(
         world=World.base(mjcf=_floor_world(tmp_path)),
@@ -329,9 +338,9 @@ def test_external_runner_manual_terminate_and_reset(tmp_path: Path) -> None:
     try:
         instance = run.build(inspect=True)
         sink = _external_sink(instance)
-        runner = run.runner("external", action_fn=_zero_actions)
+        runner = run.runner("sync")
 
-        first = runner.step(_zero_actions(0))
+        first = runner.tick(actions_override=_zero_actions(0))
         assert first.reset_env_ids.numel() == 0
         terminated = Termination(
             EpisodeOutcome.MANUAL, "custom.manual_stop", TerminationSource.CUSTOM
@@ -343,12 +352,12 @@ def test_external_runner_manual_terminate_and_reset(tmp_path: Path) -> None:
         assert sink.reset_calls == []
         assert runner.ticks_done == 1
         with pytest.raises(RuntimeError, match="closed"):
-            runner.step(_zero_actions(1))
+            runner.tick(actions_override=_zero_actions(1))
 
         reopened = runner.reset([0])
         assert reopened.reset_env_ids.tolist() == [0]
         assert sink.reset_calls == [[0]]
-        runner.step(_zero_actions(1))
+        runner.tick(actions_override=_zero_actions(1))
         assert runner.ticks_done == 2
     finally:
         run.close()
@@ -378,8 +387,8 @@ def test_custom_sink_builds_without_a_pack_runtime(tmp_path: Path) -> None:
         assert instance.env.run_identity is not None
         sink = _external_sink(instance)
 
-        runner = run.runner("external", action_fn=_zero_actions)
-        runner.run(stop_when=instance.stop_when)
+        runner = run.runner("sync")
+        _drive(runner, total_steps=STEPS, stop_when=instance.stop_when)
 
         _assert_lifecycle(sink, runner)
     finally:

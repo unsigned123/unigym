@@ -509,7 +509,7 @@ def main():
 
     from unigym.runner import make_runner
 
-    engine = make_runner(instance)
+    engine = make_runner(instance.env, "sync", sync_runner=instance.runner)
     # rewind face (Round B B1): snapshot/rewind/snapshots handlers on the
     # bridge dispatch table; the two-level gate (backend SNAPSHOT trait +
     # adapter rewindable) fails fast at command time with {error, hint}.

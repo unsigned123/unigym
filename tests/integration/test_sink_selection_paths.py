@@ -99,8 +99,11 @@ def _run_selected_sink(run: Run) -> None:
 
     try:
         instance = run.build(inspect=True)
-        runner = run.runner("external", action_fn=zero_actions)
-        runner.run(stop_when=instance.stop_when)
+        runner = run.runner("sync")
+        t = 0
+        while t < int(instance.spec.total_steps) and not instance.stop_when():
+            runner.tick(actions_override=zero_actions(t))
+            t += 1
     finally:
         run.close()
 

@@ -12,7 +12,6 @@ supplies ``Sequence[NamedAction]`` through ``ExternalRunner.step``.
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import torch
 
@@ -26,28 +25,8 @@ from unigym.runner import ExternalRunner
 from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionSpec, PolicyBinding
 from unigym.runtime.controllers import build_control_runtimes
 from unigym.scenes.articulation import ArticulationSpec
-from unigym.terminations import TerminationGroup
 
 MJCF = Path(__file__).resolve().parent / "tiny_arm.xml"
-
-
-class PrintSink:
-    """Minimal runner sink: print the action target of every tick."""
-
-    def on_step(self, t, bundle):
-        """Print the target carried by this tick's named action."""
-        values = bundle["targets"][0].values.tolist()
-        print(f"t={t} target={values[0]}")
-
-    def on_episode_end(self, env_ids, bundle):
-        """No episode bookkeeping in this example."""
-
-    def on_step_end(self, t, bundle):
-        """No per-step bookkeeping in this example."""
-
-    def on_run_end(self):
-        """Report the fixed rollout length of this example."""
-        return {"steps": 5}
 
 
 def make_env():
@@ -119,21 +98,7 @@ def make_env():
 def main() -> None:
     """Drive five ticks with caller-supplied position targets."""
     env = make_env()
-    adapter = ManualAdapter()
-    adapter._unigym_name = "manual"
-    spec = SimpleNamespace(cfg={"collect": {"steps": 5}}, runner={}, adapter_name="manual")
-    instance = SimpleNamespace(
-        spec=spec,
-        profile=None,
-        adapter=adapter,
-        sampler=None,
-        term_group=TerminationGroup(),
-        env=env,
-        sink=PrintSink(),
-        replay=None,
-        reset_on_termination=False,
-    )
-    runner = ExternalRunner.from_instance(instance)
+    runner = ExternalRunner(env)
     try:
         for step in range(5):
             target = 0.1 * (step + 1)
@@ -143,7 +108,8 @@ def main() -> None:
                 joint_names=("hinge",),
                 kind="position",
             )
-            runner.step((action,))
+            result = runner.step((action,))
+            print(f"t={result.t} target={target}")
         print("final hinge qpos:", float(env.mj_data.qpos[-1]))
     finally:
         env.close()

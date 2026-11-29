@@ -8,7 +8,6 @@ import pytest
 import torch
 
 from tests._support.fakes.backend import FakeBackend
-from unigym.adapters.manual import ManualAdapter
 from unigym.errors import ConfigError
 from unigym.run.build import _core_termination_group
 from unigym.run.spec import build_spec
@@ -55,23 +54,6 @@ def _args():
     return Namespace(config="run.yaml")
 
 
-class _NullSink:
-    """The sink boundary the runner steps through; it records nothing."""
-
-    def on_step(self, t, bundle) -> None:
-        """Accept one pre-reset engine step."""
-
-    def on_episode_end(self, env_ids, bundle) -> None:
-        """Accept the episode-end data side."""
-
-    def on_step_end(self, t, bundle) -> None:
-        """Accept one post-reset engine step."""
-
-    def on_run_end(self) -> dict:
-        """Return the empty run summary."""
-        return {}
-
-
 def test_core_mode_is_the_default_and_keeps_the_config_terminations():
     """An absent mode is ``core`` and the ``terminations:`` section is unchanged."""
     terminations = [{"name": "fall", "articulation": "arm"}]
@@ -99,37 +81,29 @@ def test_external_mode_builds_an_empty_termination_group(terminations):
     assert len(_core_termination_group(spec, spec.cfg)) == 0
 
 
-def test_external_mode_core_step_reports_no_terminations():
-    """A driven external-mode lane returns an all-False core terminated mask."""
+def test_external_mode_core_step_has_no_termination_evaluation():
+    """The external driver owns termination: the mode has no core group and None."""
     spec = build_spec(_external_cfg(), _args())
     term_group = _core_termination_group(spec, spec.cfg)
-    runner = ExternalRunner(
-        {"collect": {"steps": 1}},
-        ManualAdapter(),
-        None,
-        term_group,
-        FakeBackend(),
-        _NullSink(),
-        reset_on_termination=False,
-        auto_reset=False,
-    )
-
-    result = runner.step(
-        (
-            NamedAction(
-                articulation="arm",
-                values=torch.zeros(1, 1),
-                joint_names=("shoulder",),
-                kind="position",
-            ),
+    env = FakeBackend()
+    try:
+        runner = ExternalRunner(env)
+        result = runner.step(
+            (
+                NamedAction(
+                    articulation="arm",
+                    values=torch.zeros(1, 1),
+                    joint_names=("shoulder",),
+                    kind="position",
+                ),
+            )
         )
-    )
 
-    assert result.terminated is not None
-    assert tuple(result.terminated.shape) == (1,)
-    assert not bool(result.terminated.any())
-    assert runner.auto_reset is False
-    assert runner.reset_on_termination is False
+        assert len(term_group) == 0
+        assert result.terminated is None
+        assert runner.ticks_done == 1
+    finally:
+        env.close()
 
 
 @pytest.mark.parametrize(

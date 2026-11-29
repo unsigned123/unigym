@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
     from unigym.run.instance import RunInstance
     from unigym.runner.base import Runner, StepResult
+    from unigym.runner.external import ActionFn
     from unigym.sink import Sink
     from unigym.world import World
 
@@ -1489,14 +1490,24 @@ class Run:
     # ------------------------------------------------------------------ #
     # live faces
     # ------------------------------------------------------------------ #
-    def runner(self, kind: str | None = None, **kwargs: JsonValue) -> Runner:
+    def runner(
+        self,
+        kind: str | None = None,
+        *,
+        action_fn: ActionFn | None = None,
+        options: Mapping[str, JsonValue] | None = None,
+        **kwargs: JsonValue,
+    ) -> Runner:
         """Build or return this run's active :class:`Runner`.
 
         Args:
             kind: Runner kind (``sync`` / ``external`` / ``gym`` /
                 ``gym_vector``).  ``None`` returns the active runner
                 (default ``sync`` when none exists yet).
-            **kwargs: Kind-specific options forwarded to ``make_runner``.
+            action_fn: Optional ``t -> Sequence[NamedAction]`` for the
+                external driver's ``run`` loop.
+            options: Kind-specific options forwarded to ``make_runner``.
+            **kwargs: The same options passed as keywords.
 
         Returns:
             The runner.  The active default used by ``step`` is the most
@@ -1510,7 +1521,11 @@ class Run:
             if self._runner is not None:
                 return self._runner
             kind = "sync"
-        _runner_kwargs(kind, kwargs)
+        if options is not None and kwargs:
+            raise TypeError("pass runner options as either options= or keywords, not both")
+        extra = dict(options) if options is not None else {}
+        extra.update(kwargs)
+        _runner_kwargs(kind, extra)
         if self._runner is not None:
             if self._stepped and kind != self._runner_kind:
                 raise RuntimeError(
@@ -1519,22 +1534,47 @@ class Run:
                     f"runner owns the tick clock per run; create a new Run "
                     f"to use a different kind"
                 )
-            if kind == self._runner_kind and not kwargs:
+            if kind == self._runner_kind and not extra and action_fn is None:
                 return self._runner
+        instance = self.build()
         from unigym.runner import make_runner
 
-        runner = make_runner(self.build(), kind=kind, **kwargs)
+        if kind == "external":
+            if not self._stepped and instance.runner is not None:
+                instance.runner.close()
+            runner = make_runner(instance.env, kind=kind, action_fn=action_fn, options=extra)
+        elif kind == "sync":
+            runner = make_runner(
+                instance.env,
+                kind=kind,
+                sync_runner=instance.runner,
+                action_fn=action_fn,
+                options=extra,
+            )
+        else:
+            runner = make_runner(
+                instance.env,
+                kind=kind,
+                action_fn=action_fn,
+                instance=instance,
+                options=extra,
+            )
         self._runner = runner
         self._runner_kind = kind
         return runner
 
     def gym(self, **kwargs: JsonValue) -> Runner:
         """Convenience alias for ``runner("gym", **kwargs)``."""
-        return self.runner("gym", **kwargs)
+        return self.runner("gym", options=kwargs)
 
-    def external(self, **kwargs: JsonValue) -> Runner:
+    def external(
+        self,
+        *,
+        action_fn: ActionFn | None = None,
+        **kwargs: JsonValue,
+    ) -> Runner:
         """Convenience alias for ``runner("external", **kwargs)``."""
-        return self.runner("external", **kwargs)
+        return self.runner("external", action_fn=action_fn, options=kwargs)
 
     def _default_runner(self) -> Runner:
         """Return the cached active runner, creating sync on first use."""
@@ -1554,15 +1594,36 @@ class Run:
     def step(
         self,
         actions: Sequence[NamedAction] | None = None,
+        command: torch.Tensor | None = None,
     ) -> StepResult:
-        """Advance one policy tick and return its ``StepResult``.
+        """Advance one tick and return its ``StepResult``.
+
+        The external driver requires ``actions`` and forwards ``command`` to
+        ``env.step``; the sync runner reads its command from the adapter and
+        rejects a caller-supplied ``command``.
 
         Args:
-            actions: Optional ``Sequence[NamedAction]``.  When supplied the
-                adapter forward/postprocess is skipped (external-driver
-                path); ``None`` reproduces the active runner's normal tick.
+            actions: ``Sequence[NamedAction]`` for this tick.  Required for
+                the external driver; optional (adapter hook) for sync.
+            command: Optional command tensor for the external driver only.
         """
         runner = self._default_runner()
+        from unigym.runner.external import ExternalRunner
+
+        if isinstance(runner, ExternalRunner):
+            if actions is None:
+                raise RuntimeError(
+                    "the external runner has no policy clock: pass "
+                    "actions=... to Run.step(); use Run.runner('sync') for "
+                    "an adapter-driven tick"
+                )
+            self._stepped = True
+            return runner.step(actions, command=command)
+        if command is not None:
+            raise ValueError(
+                "command= is only accepted by the external runner; the sync "
+                "runner forwards its adapter/sampler command internally"
+            )
         self._stepped = True
         if actions is None:
             return runner.tick()
@@ -1576,6 +1637,13 @@ class Run:
                 ``total_steps`` budget is exhausted.
         """
         runner = self._default_runner()
+        from unigym.runner.external import ExternalRunner
+
+        if isinstance(runner, ExternalRunner):
+            raise RuntimeError(
+                "the external runner has no fixed rollout length; call "
+                "Run.step(actions) with each tick's Sequence[NamedAction]"
+            )
         if n is None:
             n = max(int(self.spec.total_steps) - int(runner.ticks_done), 0)
         for _ in range(int(n)):
@@ -1671,6 +1739,8 @@ def load(
 def make(
     target: Run | str | os.PathLike[str],
     kind: str = "gym",
+    *,
+    action_fn: ActionFn | None = None,
     **kwargs: JsonValue,
 ) -> Runner:
     """Build a runner facade for a ``Run`` (or a config path).
@@ -1679,6 +1749,8 @@ def make(
         target: A :class:`Run` or a run config path.
         kind: Runner kind (default ``gym``: the single-env ``gym.Env``
             facade; use ``gym_vector`` for batched runs).
+        action_fn: Optional ``t -> Sequence[NamedAction]`` for the external
+            driver's ``run`` loop.
         **kwargs: Kind-specific options forwarded to ``make_runner``.
 
     Returns:
@@ -1693,4 +1765,20 @@ def make(
     _runner_kwargs(kind, kwargs)
     from unigym.runner import make_runner
 
-    return make_runner(instance, kind=kind, **kwargs)
+    if kind == "sync":
+        return make_runner(
+            instance.env,
+            kind=kind,
+            sync_runner=instance.runner,
+            action_fn=action_fn,
+            options=kwargs,
+        )
+    if kind in ("gym", "gym_vector"):
+        return make_runner(
+            instance.env,
+            kind=kind,
+            action_fn=action_fn,
+            instance=instance,
+            options=kwargs,
+        )
+    return make_runner(instance.env, kind=kind, action_fn=action_fn, options=kwargs)
