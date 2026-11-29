@@ -1077,7 +1077,6 @@ def test_run_query_reuses_the_isaaclab_handle() -> None:
     query, _ = _query("isaaclab2")
     instance = RunInstance(
         spec=SimpleNamespace(backend="isaaclab2"),
-        profile=None,
         adapter=None,
         sampler=None,
         term_group=None,

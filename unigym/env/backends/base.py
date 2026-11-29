@@ -89,9 +89,20 @@ from ..obs import ObservationRegistry, ObsSnapshot
 from ...runtime.actions import NamedAction
 
 if TYPE_CHECKING:
+    from ...cameras.manager import CameraManager
     from ...capabilities.specs import BackendSpec
     from ...capabilities.traits import Trait
-    from ...runtime.controllers import ArticulationRuntime, ControlRuntime
+    from ...contacts.manager import ContactManager
+    from ...model import ModelSet
+    from ...props.base import PropManager
+    from ...query.facade import Query
+    from ...robots.base import RobotProfile
+    from ...runtime.actions import OrderedActionGroup
+    from ...runtime.controllers import (
+        ArticulationRuntime,
+        ControlRuntime,
+        ResolvedControlPlan,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -233,6 +244,32 @@ class EnvBackend(Protocol):
     perm_il2pol: torch.Tensor
     perm_pol2il: torch.Tensor
     policy_joint_pos_limits: tuple[torch.Tensor, torch.Tensor] | None
+
+    # run-env ownership surface (declared here, validated at the Run build
+    # boundary -- not by ``assert_backend_contract``, so offline fakes that
+    # only satisfy the minimal collection contract stay valid).
+    profile: RobotProfile
+    model_set: ModelSet
+    action_groups: tuple[OrderedActionGroup, ...]
+    control_plan: ResolvedControlPlan | None
+    camera_manager: CameraManager | None
+    prop_manager: PropManager | None
+    contact_manager: ContactManager | None
+
+    @property
+    def model(self) -> ModelSet: ...
+
+    @property
+    def cameras(self) -> CameraManager | None: ...
+
+    @property
+    def props(self) -> PropManager | None: ...
+
+    @property
+    def contacts(self) -> ContactManager | None: ...
+
+    @property
+    def query(self) -> Query: ...
 
     def step(
         self,

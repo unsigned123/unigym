@@ -119,7 +119,6 @@ def _instance(backend: str, env: object) -> RunInstance:
     """Build a RunInstance with only the fields the native path reads."""
     return RunInstance(
         spec=SimpleNamespace(backend=backend),
-        profile=None,
         adapter=None,
         sampler=None,
         term_group=None,

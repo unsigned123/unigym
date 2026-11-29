@@ -17,6 +17,7 @@ from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
 from unigym.capabilities.specs import backend_spec
 from unigym.capabilities.traits import Trait
+from unigym.query.errors import QueryStaleError
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
 from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
@@ -137,3 +138,56 @@ def test_run_build_env_is_stable_across_calls(run: Run) -> None:
     second = run.build(inspect=True).env
 
     assert second is first
+
+
+def test_env_owns_the_profile_built_from_the_spec(run: Run) -> None:
+    """The env stores one stable effective profile derived from the spec."""
+    env = run.build(inspect=True).env
+    profiles = run.spec.robot_profiles
+
+    assert profiles is not None
+    assert env.profile.name == "tiny"
+    assert env.profile == profiles["tiny"]
+    assert env.profile is env.profile
+
+
+def test_env_model_set_is_the_run_model(run: Run) -> None:
+    """``run.model`` and ``env.model``/``env.model_set`` are one object."""
+    instance = run.build(inspect=True)
+    env = instance.env
+
+    assert env.model is env.model_set
+    assert env.model_set is run.model
+
+
+def test_env_owns_the_control_plan(run: Run) -> None:
+    """``run.plan`` forwards to the env-owned control plan."""
+    instance = run.build(inspect=True)
+
+    assert instance.env.control_plan is run.plan
+
+
+def test_env_action_groups_are_the_effective_table(run: Run) -> None:
+    """The stamped action groups are the stable effective-group alias."""
+    env = run.build(inspect=True).env
+
+    assert env.action_groups == env.effective_action_groups
+
+
+def test_env_manager_aliases_share_the_backend_storage(run: Run) -> None:
+    """``cameras``/``props``/``contacts`` alias the manager attributes."""
+    env = run.build(inspect=True).env
+
+    assert env.cameras is env.camera_manager
+    assert env.props is env.prop_manager
+    assert env.contacts is env.contact_manager
+
+
+def test_env_query_is_stale_after_close(run: Run) -> None:
+    """A closed env rejects the runtime query with ``QueryStaleError``."""
+    env = run.build(inspect=True).env
+
+    run.close()
+
+    with pytest.raises(QueryStaleError, match="stale"):
+        env.query

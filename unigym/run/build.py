@@ -35,10 +35,12 @@ from unigym.actuators.ir import (
 )
 from unigym.backends.bindings import BackendBindings
 from unigym.backends.compose import BackendRuntime, backend_runtime
+from unigym.camera import CameraSet
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import BackendSpec, backend_spec
 from unigym.core.identity import RobotIdentity, RunIdentity
 from unigym.env.backends import build_env_backend
+from unigym.env.backends.base import BackendContractError
 from unigym.logger import DataCollectLogger
 from unigym.recorder import build_recorder
 from unigym.robots import build_robot_profile
@@ -1795,6 +1797,35 @@ def _materialize_pack_actuators(spec: RunSpec, backend: str) -> None:
     materialize_actuator_implementations(spec.pack_runtime, backend)
 
 
+def _assert_env_ownership(env: RunEnv) -> None:
+    """Fail fast when a Run-built env lacks the ownership surface.
+
+    ``assert_backend_contract`` stays minimal so offline fakes that only
+    satisfy the collection contract remain valid; this check runs only at the
+    ``Run`` build boundary after the run layer stamped the plan/action-group/
+    declaration fields.
+    """
+    data_attrs = (
+        "profile",
+        "model_set",
+        "action_groups",
+        "control_plan",
+        "camera_manager",
+        "prop_manager",
+        "contact_manager",
+        "declared_cameras",
+    )
+    missing = [name for name in data_attrs if not hasattr(env, name)]
+    # Property-backed faces are checked on the class so a lazy property
+    # (``query``) is not executed at build time.
+    missing += [name for name in ("model", "query") if not hasattr(type(env), name)]
+    if missing:
+        raise BackendContractError(
+            f"backend env {type(env).__name__} does not implement the Run "
+            f"ownership surface; missing: {missing}"
+        )
+
+
 def build_instance(spec: RunSpec) -> RunInstance:
     """Construct every live resource of one run from ``spec`` (no driving)."""
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
@@ -1950,7 +1981,12 @@ def build_instance(spec: RunSpec) -> RunInstance:
     # consumer-side action table (authored groups + backend-declared prop
     # groups); collect/watchers/trace project onto it.  Never backend input.
     effective_groups = _build_effective_action_groups(spec, env.controls)
+    env.control_plan = control_plan
+    env.action_groups = effective_groups
+    env.declared_cameras = CameraSet(spec.cameras or [])
+    # one-release compatibility alias: consumers move to ``env.action_groups``
     env.effective_action_groups = effective_groups
+    _assert_env_ownership(env)
     sampler = built["sampler"]
     policy_dt = built["policy_dt"]
 
@@ -2110,17 +2146,11 @@ def build_instance(spec: RunSpec) -> RunInstance:
     wiring["rewind_providers"].append(values)
     return RunInstance(
         spec=spec,
-        profile=profile,
         adapter=adapter,
         sampler=sampler,
         values=values,
         term_group=term_group,
         env=env,
-        plan=control_plan,
-        action_groups=effective_groups,
-        camera_manager=sensing["camera_manager"],
-        prop_manager=prop_manager,
-        contact_manager=sensing["contact_manager"],
         recorder=sensing["recorder"],
         director=sinks["director"],
         bridge=wiring["bridge"],

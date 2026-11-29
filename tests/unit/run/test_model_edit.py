@@ -56,6 +56,10 @@ class _EditEnv:
         self.steps = 0
         self.model_set = _model_set()
 
+    @property
+    def model(self) -> ModelSet:
+        return self.model_set
+
     def model_edit(self):
         self.calls.append("model_edit")
         if self.status == "missing":
@@ -73,7 +77,6 @@ class _EditEnv:
 def _instance(backend: str, env: object) -> RunInstance:
     return RunInstance(
         spec=SimpleNamespace(backend=backend),
-        profile=None,
         adapter=None,
         sampler=None,
         term_group=None,

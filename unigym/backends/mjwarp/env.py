@@ -80,6 +80,10 @@ if TYPE_CHECKING:  # pragma: no cover - one canonical mixin for the analyzer
         MjArticulationBinding,
         MjControlBinding,
     )
+    from unigym.cameras.manager import CameraManager
+    from unigym.contacts.manager import ContactManager
+    from unigym.model import ModelSet
+    from unigym.props.base import PropManager
     from unigym.runtime.controllers import (
         ArticulationRuntime,
         ControlKey,
@@ -669,6 +673,7 @@ class MjwarpEnv(WarpBatchMixin):
         # compiled model.
         self._backend_label = "mjwarp backend"
         self._articulation_specs = tuple(articulations or ())
+        self.profile = robot_profile
         self._profiles = dict(profiles or {})
         self._planned_controls = tuple(controls or ())
         self._jid0 = 1 if int(m.jnt_type[0]) == int(mujoco.mjtJoint.mjJNT_FREE) else 0
@@ -802,6 +807,26 @@ class MjwarpEnv(WarpBatchMixin):
     def perm_pol2il(self) -> torch.Tensor:
         """Gather index: ``data_pol[:, perm_pol2il]`` -> MJ hinge order."""
         return self._perm_pol2il
+
+    @property
+    def model(self) -> ModelSet:
+        """The env-owned :class:`~unigym.model.ModelSet` (one storage)."""
+        return self.model_set
+
+    @property
+    def cameras(self) -> CameraManager | None:
+        """Read-only alias for :attr:`camera_manager` (one storage)."""
+        return self.camera_manager
+
+    @property
+    def props(self) -> PropManager | None:
+        """Read-only alias for :attr:`prop_manager` (one storage)."""
+        return self.prop_manager
+
+    @property
+    def contacts(self) -> ContactManager | None:
+        """Read-only alias for :attr:`contact_manager` (one storage)."""
+        return self.contact_manager
 
     # ------------------------------------------------------------------ #
     # optional runtime-query face (trait-gated by run.query)

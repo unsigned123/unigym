@@ -30,7 +30,6 @@ def test_env_query_is_cached_and_matches_run_query(cartpole_env) -> None:
 
     instance = RunInstance(
         spec=SimpleNamespace(backend="isaaclab3_physx"),
-        profile=None,
         adapter=None,
         sampler=None,
         term_group=None,

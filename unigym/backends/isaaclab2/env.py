@@ -62,6 +62,8 @@ if TYPE_CHECKING:  # pragma: no cover
     from unigym.backends.isaaclab2.props import IsaacLabPropBackend
     from unigym.cameras import CameraManager
     from unigym.contacts import ContactManager
+    from unigym.model import ModelSet
+    from unigym.props.base import PropManager
     from unigym.query.facade import Query
     from unigym.runtime.actions import NamedAction
 
@@ -606,6 +608,7 @@ class IsaaclabEnv(ManagerBasedEnv):
         self._init_pose = build_init_pose_cfg(init_pose)
         self.observations = observations
         self._articulation_specs = tuple(articulations or ())
+        self.profile = robot_profile
         self._profiles = dict(profiles or {})
         if backend_options:
             raise ValueError(
@@ -891,6 +894,26 @@ class IsaaclabEnv(ManagerBasedEnv):
             merged = next(iter(irs.values()))
         self.model_irs = irs
         self.model_set = ModelSet(irs, merged=merged)
+
+    @property
+    def model(self) -> ModelSet:
+        """The env-owned :class:`~unigym.model.ModelSet` (one storage)."""
+        return self.model_set
+
+    @property
+    def cameras(self) -> CameraManager | None:
+        """Read-only alias for :attr:`camera_manager` (one storage)."""
+        return self.camera_manager
+
+    @property
+    def props(self) -> PropManager | None:
+        """Read-only alias for :attr:`prop_manager` (one storage)."""
+        return self.prop_manager
+
+    @property
+    def contacts(self) -> ContactManager | None:
+        """Read-only alias for :attr:`contact_manager` (one storage)."""
+        return self.contact_manager
 
     def model_edit(self):
         """Open one global body model-edit transaction between steps.

@@ -22,6 +22,7 @@ from .spec import RunSpec
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
+    from unigym.camera import CameraSet
     from unigym.cameras.manager import CameraManager
     from unigym.commands.base import CommandSampler
     from unigym.contacts.manager import ContactManager
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from unigym.env.native import NativeHandle
     from unigym.io.writer import ShardWriter
     from unigym.logger import DataCollectLogger
+    from unigym.model import ModelSet
     from unigym.props.base import PropManager
     from unigym.query.facade import Query
     from unigym.recorder import Recorder
@@ -63,6 +65,7 @@ if TYPE_CHECKING:
         adapter_groups: dict[str, tuple[tuple[str, str], ...]]
         adapter_joint_targets: dict[str, dict[tuple[str, str], str]]
         effective_action_groups: tuple[OrderedActionGroup, ...]
+        declared_cameras: CameraSet
 
         def snapshot(self) -> object:
             """Capture the engine state for a rewind checkpoint."""
@@ -87,18 +90,12 @@ class RunInstance:
     """Live resources of one run (env / managers / sinks / bridge)."""
 
     spec: RunSpec
-    profile: RobotProfile
     adapter: Adapter
     sampler: CommandSampler | None
     term_group: TerminationGroup
     env: RunEnv
     bridge: Bridge
-    plan: ResolvedControlPlan | None = None
     values: ValueStore | None = None
-    action_groups: tuple[OrderedActionGroup, ...] = ()
-    camera_manager: CameraManager | None = None
-    prop_manager: PropManager | None = None
-    contact_manager: ContactManager | None = None
     recorder: Recorder | None = None
     director: Director | None = None
     sink: Sink | None = None
@@ -154,6 +151,36 @@ class RunInstance:
         return self._query
 
     @property
+    def profile(self) -> RobotProfile:
+        """The env-owned robot profile (compatibility forwarding property)."""
+        return self.env.profile
+
+    @property
+    def plan(self) -> ResolvedControlPlan | None:
+        """The env-owned frozen control plan (compatibility property)."""
+        return self.env.control_plan
+
+    @property
+    def action_groups(self) -> tuple[OrderedActionGroup, ...]:
+        """The env-owned effective action table (compatibility property)."""
+        return self.env.action_groups
+
+    @property
+    def camera_manager(self) -> CameraManager | None:
+        """The env-owned camera manager (compatibility property)."""
+        return self.env.camera_manager
+
+    @property
+    def prop_manager(self) -> PropManager | None:
+        """The env-owned prop manager (compatibility property)."""
+        return self.env.prop_manager
+
+    @property
+    def contact_manager(self) -> ContactManager | None:
+        """The env-owned contact manager (compatibility property)."""
+        return self.env.contact_manager
+
+    @property
     def resolved_controls(self) -> tuple[ResolvedControl, ...]:
         """The frozen :class:`ResolvedControl` rows of :attr:`plan`."""
         return () if self.plan is None else tuple(self.plan.controls)
@@ -171,27 +198,15 @@ class RunInstance:
         return bool(bridges.get("serve_pause", False))
 
     @property
-    def model(self):
-        """The env's per-articulation :class:`~unigym.model.set.ModelSet`.
+    def model(self) -> ModelSet:
+        """The env-owned :class:`~unigym.model.set.ModelSet`.
 
         The set holds one ``ModelIR`` per policy articulation plus the
         whole-scene ``merged`` IR (``None`` when the backend has no honest
-        merge).  It is read from ``env.model_set`` (one source; no copy is
+        merge).  It is forwarded from ``env.model`` (one source; no copy is
         stored here).
-
-        Raises:
-            RuntimeError: The wired env exposes no ``model_set`` (a backend
-                without the assembly face).
         """
-        model_set = getattr(self.env, "model_set", None)
-        if model_set is None:
-            name = type(self.env).__name__ if self.env is not None else "None"
-            raise RuntimeError(
-                f"RunInstance.model: env {name} has no model_set "
-                f"(backend {self.spec.backend!r} does not build the v103.4 "
-                f"ModelSet)"
-            )
-        return model_set
+        return self.env.model
 
     def native(self, backend: str) -> NativeHandle:
         """Return the live backend's unstable native escape hatch.
