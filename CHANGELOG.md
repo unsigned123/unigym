@@ -11,6 +11,13 @@ Breaking: state writes are env-owned.
   remains the capability metadata, and `assert_backend_contract` still does
   not require the optional state-write face.
 
+Breaking: native handles and model edits are env-owned.
+
+- Removed `Run.native` and `Run.model_edit`.  Build the run first and call
+  `run.env.native(backend)` / `run.env.model_edit()`.  The env validates its
+  own backend name and closed state; the `Trait.NATIVE_HANDLE` /
+  `Trait.MODEL_EDIT` metadata is unchanged.
+
 Breaking: the runner kind is required at `Run` construction.
 
 - `Run(cfg, runner="sync" | "external", ...)`,

@@ -13,7 +13,7 @@ Process documents:
 - [Scene asset contract](contracts/scene_asset_contract.md) - file-backed
   `AssetInstance` fields, backend matrix, resolution, digest and refusals.
 - [Model-edit contract](contracts/model_edit_contract.md) - global
-  `run.model_edit()` body/geom transaction, field matrix and backend limits.
+  `env.model_edit()` body/geom transaction, field matrix and backend limits.
 - [Evaluation context contract](contracts/evaluation_contract.md) - the
   read-only, boundary-scoped `EvalContext`/`EnvView`, scoped `EvalQuery`, and
   the live termination/watcher boundaries.
@@ -40,6 +40,6 @@ Usage documents:
 - [State-write contract](state_write_contract.md) - optional world-frame,
   wxyz, name-addressed root/joint writes and settle ordering.
 - [NativeHandle escape hatch](native_handle.md) - external-pack-only,
-  unstable `run.native`/`env.native` identity handles; core must not use it.
+  unstable `env.native` identity handles; core must not use it.
 - [Simulation facade](sim_facade.md) - experimental `unigym.sim` usage, scope,
   error taxonomy and residual limits.

@@ -6,7 +6,7 @@ Status: public, global-only.  Requires `Trait.MODEL_EDIT`.
 one global transaction:
 
 ```python
-with run.model_edit() as edit:
+with env.model_edit() as edit:
     edit.body("go2", "FL_thigh").set(
         mass=1.2,
         com=(0.01, 0.0, -0.02),
@@ -19,7 +19,7 @@ with run.model_edit() as edit:
     )
 ```
 
-`run.model_edit()` / `env.model_edit()` return a `ModelEditor`.  `NativeHandle` remains the external-only long-tail escape
+`env.model_edit()` returns a `ModelEditor`.  `NativeHandle` remains the external-only long-tail escape
 hatch; common model fields belong here.
 
 ## 0. Scope

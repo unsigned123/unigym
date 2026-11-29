@@ -271,3 +271,17 @@ def test_env_owns_state_writes(run: Run) -> None:
     assert env.settle(None).tolist() == [0]
     for name in ("set_root_state", "set_joint_state", "settle"):
         assert not hasattr(run, name), name
+
+
+def test_run_has_no_env_face_proxies(run: Run) -> None:
+    """Every env-owned face is reached through env, never a Run proxy."""
+    for name in (
+        "query",
+        "model",
+        "native",
+        "model_edit",
+        "set_root_state",
+        "set_joint_state",
+        "settle",
+    ):
+        assert not hasattr(run, name), name

@@ -56,7 +56,7 @@ from unigym._typing import (
     is_json_object,
 )
 from unigym.capabilities.specs import backend_spec
-from unigym.capabilities.traits import CANONICAL_BACKENDS, Trait
+from unigym.capabilities.traits import Trait
 from unigym.run.passive import declare_passive_joints as _declare_passive_joints
 from unigym.camera import CameraSet
 from unigym.run.sink import (
@@ -81,7 +81,6 @@ if TYPE_CHECKING:
     import torch
 
     from unigym.env.backends.base import EnvBackend
-    from unigym.env.native import NativeHandle
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
     from unigym.run.sink import SinkContext
@@ -1443,98 +1442,6 @@ class Run:
                 )
             raise RuntimeError("Run has no live bridge; build the run first")
         return bridge
-
-    def native(self, backend: str) -> NativeHandle:
-        """Return the live backend's unstable native escape hatch.
-
-        External packs only: the handle is not a neutral API and carries no
-        compatibility promise.  The requested backend must match the live
-        backend and must declare ``Trait.NATIVE_HANDLE``.
-
-        Args:
-            backend: The canonical backend name of this run.
-
-        Returns:
-            A :class:`~unigym.env.native.NativeHandle` of identity
-            references.
-
-        Raises:
-            RuntimeError: The run is closed.
-            ValueError: *backend* does not match the live backend.
-            NotImplementedError: The live backend does not declare
-                ``NATIVE_HANDLE``.
-        """
-        if self._closed:
-            raise RuntimeError(
-                "Run is closed: native handles are unavailable; the live "
-                "engine objects were released"
-            )
-        live = self.spec.backend
-        if not isinstance(backend, str) or backend not in CANONICAL_BACKENDS:
-            raise ValueError(
-                f"native(backend={backend!r}) is not a canonical backend | "
-                f"hint: pass exactly one of: {', '.join(CANONICAL_BACKENDS)} "
-                "(the 'isaaclab' / 'isaaclab3' aliases were removed)"
-            )
-        requested = backend
-        if requested != live:
-            raise ValueError(
-                f"native(backend={backend!r}) does not match this run's live "
-                f"backend {live!r} (canonical requested {requested!r})"
-            )
-        if Trait.NATIVE_HANDLE not in backend_spec(live).traits:
-            raise NotImplementedError(
-                f"backend {live!r} does not declare the NATIVE_HANDLE trait "
-                f"(env.native is an external-pack-only escape hatch)"
-            )
-        method = getattr(self.env, "native", None)
-        if not callable(method):
-            raise NotImplementedError(
-                f"backend {live!r} declares NATIVE_HANDLE but its env exposes "
-                f"no native() method"
-            )
-        from unigym.env.native import NativeHandle
-
-        handle = method(live)
-        if not isinstance(handle, NativeHandle):
-            raise TypeError(
-                f"backend {live!r} native() returned {type(handle).__name__}, "
-                "expected NativeHandle"
-            )
-        return handle
-
-    def model_edit(self):
-        """Open one global model-edit transaction (``Trait.MODEL_EDIT``).
-
-        ``run.env.model`` remains the read-only ``ModelSet``; the editor is the
-        write face.  Edits apply to every env (no ``env_ids``) and require
-        the live backend.
-
-        Returns:
-            A :class:`~unigym.model.edit.ModelEditor`.
-
-        Raises:
-            RuntimeError: The run is closed.
-            NotImplementedError: The live backend does not declare
-                ``MODEL_EDIT``.
-        """
-        if self._closed:
-            raise RuntimeError(
-                "Run is closed: model edits are unavailable; static .model " "reads remain valid"
-            )
-        live = self.spec.backend
-        if Trait.MODEL_EDIT not in backend_spec(live).traits:
-            raise NotImplementedError(
-                f"backend {live!r} does not declare the MODEL_EDIT trait "
-                f"(run.model_edit is optional and this backend declares it absent)"
-            )
-        method = getattr(self.env, "model_edit", None)
-        if not callable(method):
-            raise NotImplementedError(
-                f"backend {live!r} declares MODEL_EDIT but its env exposes "
-                f"no model_edit() method"
-            )
-        return method()
 
     # ------------------------------------------------------------------ #
     # live faces

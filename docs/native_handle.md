@@ -8,7 +8,7 @@ promise.  If an operation is not on the neutral `Run`/`EnvBackend` surface,
 core does not support it merely because a handle can reach the native object.
 
 Common model-parameter edits are **not** a reason to use this handle: they
-live behind `Trait.MODEL_EDIT` as `run.model_edit()` (see
+live behind `Trait.MODEL_EDIT` as `env.model_edit()` (see
 `contracts/model_edit_contract.md`).
 
 ## 0. Who may use it
@@ -20,23 +20,21 @@ effects and cleanup of anything they mutate.
 
 The existing public backend properties (`env.mj_model`, `env.mj_data`,
 `env.mj_datas`, `env.sim`, `env.scene`, ...) are backend-internal aliases.
-External code must use `env.native(backend)` (or `run.native(backend)`), never
-those aliases.
+External code must use `env.native(backend)`, never those aliases.
 
 ## 1. Surface
 
 ```python
-run.native("mujoco")    -> NativeHandle
-run.native("mjwarp")    -> NativeHandle
-run.native("isaaclab2") -> NativeHandle
+env.native("mujoco")    -> NativeHandle
+env.native("mjwarp")    -> NativeHandle
+env.native("isaaclab2") -> NativeHandle
 ```
 
-The direct form is `env.native(backend)`.  The requested backend name must
-match the live backend exactly; a mismatch is a `ValueError`.  The run facade
-also gates on `Trait.NATIVE_HANDLE`, raising `NotImplementedError` with the
-backend name and trait when the backend declares it absent. Both IsaacLab 3
-identities declare `NATIVE_HANDLE` through the shared core; the handle is still
-the external-pack escape hatch, never a stability promise.
+The requested backend name must match the live backend exactly; a mismatch is
+a `ValueError`, and a closed env rejects the call.  There is no `Run.native`
+proxy.  Both IsaacLab 3 identities expose `NATIVE_HANDLE` through the shared
+core; the handle is still the external-pack escape hatch, never a stability
+promise.
 
 `NativeHandle` is a frozen dataclass with:
 
@@ -92,7 +90,7 @@ are backend-version owned and may change without notice.
 ```python
 # External pack only; never copy this pattern into core, tasks, examples,
 # or in-repo packs.
-handle = run.native("mujoco")
+handle = env.native("mujoco")
 model = handle.require("model")
 data = handle["data"]
 ```

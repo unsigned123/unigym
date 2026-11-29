@@ -136,7 +136,7 @@ class BackendCapabilities:
     # docs/state_write_contract.md)
     native_handle: bool = False  # env.native(backend) -> NativeHandle
     # (external packs only; docs/native_handle.md)
-    model_edit: bool = False  # run.model_edit() global parameter transaction
+    model_edit: bool = False  # env.model_edit() global parameter transaction
     # (docs/contracts/model_edit_contract.md)
 
     @classmethod

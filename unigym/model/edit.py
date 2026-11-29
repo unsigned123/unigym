@@ -631,7 +631,7 @@ class ModelEditor:
         if self._closed:
             raise ModelEditError(
                 "model edit: this transaction is already closed; open a new "
-                "run.model_edit() editor"
+                "env.model_edit() editor"
             )
         if self._is_open is not None and not self._is_open():
             raise ModelEditError(
