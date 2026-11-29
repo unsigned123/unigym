@@ -34,8 +34,6 @@ class MujocoSceneOps:
         self.env = env
         self.robot_name = require_robot_name(robot_name)
         self.camera_names = list(camera_names or [])
-        # static per-run joint addressing (model-level, never changes)
-        self._jadr: dict[str, tuple[int, int]] | None = None
 
     # ------------------------------------------------------------------ #
     # curated tree (lazy-cached by the face; this method itself is pure)
@@ -57,10 +55,6 @@ class MujocoSceneOps:
         base = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, base_bid)
         joints = self._robot_joints()
         backend_joints = self._backend_joints()
-        self._jadr = {
-            j: (int(m.jnt_qposadr[m.joint(b).id]), int(m.jnt_dofadr[m.joint(b).id]))
-            for j, b in zip(joints, backend_joints)
-        }
         # Limit rows over ALL actuated robot
         # joints -- the model is the source (``jnt_range`` by name; the
         # 29-joint policy table stays an action-group concern), computed
@@ -168,67 +162,18 @@ class MujocoSceneOps:
         return out
 
     # ------------------------------------------------------------------ #
-    # live state (fresh per query; reads mj_data only)
+    # live state (fresh per query; delegated to the engine-free serializer)
     # ------------------------------------------------------------------ #
     def state(self) -> dict:
-        """Live scene state -- fresh per query, reads mj_data only.
+        """Live scene state -- fresh per query, engine-free serializer.
 
         Robot base pose (world) + per-joint qpos/qvel (rad, rad/s),
         prop poses/joint state, contact-group state (daemon_api_contract
-        §1.23 live-state schema).
+        §1.23 live-state schema) via :func:`unigym.runtime.scene.scene_state`.
         """
-        import numpy as np
+        from unigym.runtime.scene import scene_state
 
-        env, d = self.env, self.env.mj_data
-        base_bid = int(env._base_body_id)
-        if self._jadr is None:  # tree not queried yet: state-only
-            m = env.mj_model
-            self._jadr = {
-                j: (int(m.jnt_qposadr[m.joint(b).id]), int(m.jnt_dofadr[m.joint(b).id]))
-                for j, b in zip(self._robot_joints(), self._backend_joints())
-            }
-        joints = {
-            name: {"pos": float(d.qpos[qadr]), "vel": float(d.qvel[dadr])}
-            for name, (qadr, dadr) in self._jadr.items()
-        }
-        return {
-            "robot": {
-                "base_pos_w": [float(v) for v in d.xpos[base_bid]],
-                "base_quat_w": [float(v) for v in d.xquat[base_bid]],
-                "joints": joints,
-            },
-            "props": self._props_state(np),
-            "contacts": self._contacts_state(),
-        }
-
-    def _props_state(self, np) -> dict:
-        pb = getattr(self.env, "prop_backend", None)
-        if pb is None:
-            return {}
-        d = self.env.mj_data
-        out: dict = {}
-        arts = pb.articulations()
-        for name in pb.free_prop_names():
-            _, qadr, _ = pb.free_addresses(name)
-            out[name] = {
-                "pos": [float(v) for v in d.qpos[qadr : qadr + 3]],
-                "quat": [float(v) for v in d.qpos[qadr + 3 : qadr + 7]],
-            }
-        for name, art in arts.items():
-            out[name] = {
-                "pos": [float(v) for v in d.xpos[art.root_bid]],
-                "quat": [float(v) for v in d.xquat[art.root_bid]],
-                "joints": {
-                    jname: {"pos": float(d.qpos[j["qadr"]]), "vel": float(d.qvel[j["dadr"]])}
-                    for jname, j in art.joints.items()
-                },
-            }
-        return out
-
-    def _contacts_state(self) -> dict:
-        from unigym.runtime.scene import contact_groups_state
-
-        return contact_groups_state(getattr(self.env, "contact_manager", None))
+        return scene_state(self.env, self.tree())
 
     # ------------------------------------------------------------------ #
     # ?full=1 raw face: the MJ body recursion (UI never consumes this)

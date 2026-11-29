@@ -354,6 +354,24 @@ class MujocoPropArticulation:
             for n, j in self.joints.items()
         }
 
+    def get_world_pose_f64(self, e: int = 0) -> tuple[np.ndarray, np.ndarray]:
+        """``(pos (3,) f64, quat (4,) wxyz f64)`` detached anchor pose."""
+        env = self._require_env()
+        d = env.mj_datas[e]
+        return (
+            np.array(d.xpos[self.root_bid], dtype=np.float64, copy=True),
+            np.array(d.xquat[self.root_bid], dtype=np.float64, copy=True),
+        )
+
+    def get_joint_states_f64(self, e: int = 0) -> dict[str, dict[str, float]]:
+        """``{jname: {"pos": f64, "vel": f64}}`` detached joint state."""
+        env = self._require_env()
+        d = env.mj_datas[e]
+        return {
+            n: {"pos": float(d.qpos[j["qadr"]]), "vel": float(d.qvel[j["dadr"]])}
+            for n, j in self.joints.items()
+        }
+
     def close(self) -> None:
         """Release the joint table (PropArticulation lifecycle)."""
         self.joints.clear()

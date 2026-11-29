@@ -451,6 +451,48 @@ class MujocoPropBackend:
             out[name] = {j: torch.cat([p[j] for p in per], dim=0) for j in per[0]}
         return out
 
+    def _require_env(self):
+        """The bound env (fail-fast when the backend is unbound/closed)."""
+        if self._env is None:
+            raise RuntimeError("mujoco props backend is not bound to an env")
+        return self._env
+
+    def get_world_poses_f64(self, env=None) -> dict[str, tuple]:
+        """``{name: (pos (N,3) f64, quat (N,4) wxyz f64)}`` detached numpy."""
+        bound = self._require_env()
+        env = bound if env is None else env
+        datas = getattr(env, "mj_datas", None) or [env.mj_data]
+        out: dict[str, tuple] = {}
+        for name, bid in self._ids.items():
+            out[name] = (
+                np.stack([np.array(d.xpos[bid], dtype=np.float64, copy=True) for d in datas]),
+                np.stack([np.array(d.xquat[bid], dtype=np.float64, copy=True) for d in datas]),
+            )
+        for name, art in self._articulations.items():
+            poses = [art.get_world_pose_f64(e) for e in range(len(datas))]
+            out[name] = (
+                np.stack([p[0] for p in poses], axis=0),
+                np.stack([p[1] for p in poses], axis=0),
+            )
+        return out
+
+    def get_joint_states_f64(self, env=None) -> dict:
+        """``{name: {jname: {"pos": (N,) f64, "vel": (N,) f64}}}``."""
+        bound = self._require_env()
+        env = bound if env is None else env
+        datas = getattr(env, "mj_datas", None) or [env.mj_data]
+        out: dict = {}
+        for name, art in self._articulations.items():
+            per = [art.get_joint_states_f64(e) for e in range(len(datas))]
+            out[name] = {
+                j: {
+                    "pos": np.array([row[j]["pos"] for row in per], dtype=np.float64),
+                    "vel": np.array([row[j]["vel"] for row in per], dtype=np.float64),
+                }
+                for j in per[0]
+            }
+        return out
+
     def actuated_addresses(self) -> dict:
         """``{name: {jname: ctrl_adr}}`` for the resolver's prop tables."""
         return {name: art.actuated_addresses() for name, art in self._articulations.items()}

@@ -45,9 +45,11 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 from unigym._typing import JsonValue
 
 if TYPE_CHECKING:  # pragma: no cover - typing-only
+    import numpy as np
     from numpy.typing import NDArray
 
     from unigym.contacts.manager import ContactManager
+    from unigym.query.facade import Query
     from unigym.runtime.bridge import Bridge
 
 __all__ = [
@@ -58,6 +60,7 @@ __all__ = [
     "robot_joint_groups",
     "joint_limit_rows",
     "contact_groups_state",
+    "scene_state",
 ]
 
 
@@ -263,6 +266,121 @@ def contact_groups_state(cm: ContactManager | None) -> dict[str, JsonValue]:
             fz = None  # honest null (contract §1.23)
         out[spec_name] = {"on": on, "force_z": fz}
     return out
+
+
+# --------------------------------------------------------------------------- #
+# live state serializer (engine-free; query + prop-manager accessors)
+# --------------------------------------------------------------------------- #
+@runtime_checkable
+class _PropStateAccessors(Protocol):
+    """The prop-manager f64 state face the scene serializer reads."""
+
+    def get_world_poses_f64(
+        self, env: _SceneStateEnv | None = None
+    ) -> Mapping[str, tuple[NDArray[np.float64], NDArray[np.float64]]]:
+        """Detached f64 prop poses in env order (free and articulated)."""
+        ...
+
+    def get_joint_states_f64(
+        self, env: _SceneStateEnv | None = None
+    ) -> Mapping[str, Mapping[str, Mapping[str, NDArray[np.float64]]]]:
+        """Detached f64 joint pos/vel in env order (articulated props)."""
+        ...
+
+
+class _SceneStateEnv(Protocol):
+    """The env surface the live-state serializer reads."""
+
+    @property
+    def query(self) -> Query:
+        """The runtime query facade (robot base/joints, free props)."""
+        ...
+
+    @property
+    def prop_backend(self) -> _PropStateAccessors | None:
+        """The prop manager's f64 state accessors (articulated props)."""
+        ...
+
+    @property
+    def contact_manager(self) -> ContactManager | None:
+        """The bound contact manager (contact-group state)."""
+        ...
+
+
+def scene_state(env: _SceneStateEnv, tree: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """Serialize the live scene state from the query and prop managers.
+
+    Engine-free: robot base/joints and rigid free props come from the runtime
+    query; articulated props from the prop manager's f64 accessors; contact
+    groups from :func:`contact_groups_state`.  Row 0 is env 0, matching the
+    historical ``MujocoSceneOps.state`` document.
+    """
+    from unigym._typing import is_json_list, is_json_object
+    from unigym.query.base import ObjectRef
+
+    robot = tree.get("robot")
+    if not is_json_object(robot):
+        raise TypeError("scene state: tree has no 'robot' object")
+    base = robot.get("base")
+    articulation = robot.get("name")
+    if not isinstance(base, str) or not isinstance(articulation, str):
+        raise TypeError("scene state: tree.robot must carry string 'base' and 'name'")
+    rows = robot.get("joints")
+    if not is_json_list(rows):
+        raise TypeError("scene state: tree.robot.joints must be a list")
+    joint_names: list[str] = []
+    for row in rows:
+        if not is_json_object(row):
+            raise TypeError("scene state: every tree.robot.joints row must be an object")
+        name = row.get("name")
+        if not isinstance(name, str):
+            raise TypeError("scene state: every tree.robot.joints row needs a string 'name'")
+        joint_names.append(name)
+
+    state = env.query.state
+    base_pose = state.body_pose(base, articulation=articulation)
+    pos = state.joint_position(articulation, joint_names=joint_names)
+    vel = state.joint_velocity(articulation, joint_names=joint_names)
+    robot_state: dict[str, JsonValue] = {
+        "base_pos_w": [float(v) for v in base_pose.pos_w[0]],
+        "base_quat_w": [float(v) for v in base_pose.quat_wxyz[0]],
+        "joints": {
+            name: {"pos": float(pos[0, i]), "vel": float(vel[0, i])}
+            for i, name in enumerate(joint_names)
+        },
+    }
+
+    props_state: dict[str, JsonValue] = {}
+    pb = env.prop_backend
+    if pb is not None:
+        poses = pb.get_world_poses_f64(env)
+        art_joints = pb.get_joint_states_f64(env)
+        for prop_name, (prop_pos, prop_quat) in poses.items():
+            if prop_name in art_joints:
+                joints = art_joints[prop_name]
+                props_state[prop_name] = {
+                    "pos": [float(v) for v in prop_pos[0]],
+                    "quat": [float(v) for v in prop_quat[0]],
+                    "joints": {
+                        jname: {
+                            "pos": float(joint["pos"][0]),
+                            "vel": float(joint["vel"][0]),
+                        }
+                        for jname, joint in joints.items()
+                    },
+                }
+            else:
+                obj = state.object_state(ObjectRef(prop_name))
+                props_state[prop_name] = {
+                    "pos": [float(v) for v in obj.pos_w[0]],
+                    "quat": [float(v) for v in obj.quat_wxyz[0]],
+                }
+
+    return {
+        "robot": robot_state,
+        "props": props_state,
+        "contacts": contact_groups_state(env.contact_manager),
+    }
 
 
 # --------------------------------------------------------------------------- #
