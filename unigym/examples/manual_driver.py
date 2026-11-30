@@ -96,7 +96,6 @@ def make_env():
         actuation_plans=actuation_plans,
         observations=ObservationConfig(robot=("tiny",)),
     )
-    setattr(env, "adapter_joint_targets", {"manual": {("tiny", "hinge"): "position"}})
     return env
 
 

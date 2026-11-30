@@ -15,17 +15,14 @@ if TYPE_CHECKING:
     class RunEnv(EnvBackend, Protocol):
         """Env backend plus the run-layer wiring and snapshot faces.
 
-        ``adapter_groups`` (policy ownership) and ``adapter_joint_targets``
-        (the joint -> kind validation partition) are stamped by
-        :func:`build_live`; the snapshot/restore pair is the rewind face (all
-        registered backends implement it, and rewind gates on the SNAPSHOT
-        trait before use).  ``effective_action_groups`` is the consumer-side
-        action table (authored groups + backend-declared prop groups); it is
-        metadata for sinks/runners, never backend routing input.
+        The snapshot/restore pair is the rewind face (all registered backends
+        implement it, and rewind gates on the SNAPSHOT trait before use).
+        ``effective_action_groups`` is the consumer-side action table (authored
+        groups + backend-declared prop groups); it is metadata for
+        sinks/runners, never backend routing input.  Policy ownership
+        partitions are runner-owned build metadata and are not env surface.
         """
 
-        adapter_groups: dict[str, tuple[tuple[str, str], ...]]
-        adapter_joint_targets: dict[str, dict[tuple[str, str], str]]
         effective_action_groups: tuple[OrderedActionGroup, ...]
         declared_cameras: CameraSet
 

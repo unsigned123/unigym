@@ -174,6 +174,8 @@ class _PrimaryBuild:
     built: _EnvBundle
     effective_groups: tuple[OrderedActionGroup, ...]
     identity: RunIdentity
+    adapter_groups: dict[str, tuple[tuple[str, str], ...]]
+    adapter_joint_targets: dict[str, dict[tuple[str, str], str]]
 
 
 @dataclass(frozen=True)
@@ -407,8 +409,8 @@ def _build_primary(
         observations=spec.observations,
     )
     env = built["env"]
-    env.adapter_groups = build_adapter_groups(spec.policies)
-    env.adapter_joint_targets = build_adapter_joint_targets(
+    adapter_groups = build_adapter_groups(spec.policies)
+    adapter_joint_targets = build_adapter_joint_targets(
         spec.action_spec,
         spec.policies,
         adapter_name=spec.adapter_name,
@@ -424,8 +426,8 @@ def _build_primary(
             control_key(control) for control in (env.controls or {}).values() if control.prop
         )
         if prop_groups:
-            owned = tuple(env.adapter_groups.get(spec.adapter_name, ()))
-            env.adapter_groups[spec.adapter_name] = owned + prop_groups
+            owned = tuple(adapter_groups.get(spec.adapter_name, ()))
+            adapter_groups[spec.adapter_name] = owned + prop_groups
     # consumer-side action table (authored groups + backend-declared prop
     # groups); collect/watchers/trace project onto it.  Never backend input.
     effective_groups = build_effective_action_groups(spec.action_spec, env.controls)
@@ -464,6 +466,8 @@ def _build_primary(
         built=built,
         effective_groups=effective_groups,
         identity=identity,
+        adapter_groups=adapter_groups,
+        adapter_joint_targets=adapter_joint_targets,
     )
 
 
@@ -680,12 +684,14 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         rewind_providers=stack.wiring["rewind_providers"],
         stop_when=stack.wiring["stop_when"],
         run_identity=primary.identity,
+        adapter_groups=primary.adapter_groups,
         reset_on_termination=bool(spec.runner.get("reset_on_termination", False)),
         reset_mask_fn=runner_cfg.get("reset_mask_fn"),
         auto_reset=bool(runner_cfg.get("auto_reset", True)),
         adapter_joint_targets=_adapter_joint_targets_for(
             env,
             spec.adapter_name or getattr(primary.adapter, "_unigym_name", None),
+            primary.adapter_joint_targets,
         ),
         control_dt=primary.policy_dt,
     )

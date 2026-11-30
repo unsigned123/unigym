@@ -121,7 +121,6 @@ def _make_env(tmp_path):
         actuation_plans=actuation_plans,
         observations=ObservationConfig(robot=("tiny",)),
     )
-    env.adapter_joint_targets = {"manual": {("tiny", "hinge"): "position"}}
     return env, adapter
 
 

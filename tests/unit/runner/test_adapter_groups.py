@@ -37,11 +37,13 @@ def _runner(adapter_joint_targets):
 
 
 def test_adapter_joint_targets_for_reads_the_explicit_partition():
-    """An explicit env partition is normalized and returned for the named adapter."""
+    """An explicit build partition is normalized and returned for the adapter."""
     env = FakeBackend()
-    env.adapter_joint_targets = {"manual": {("arm", "shoulder"): "position"}}
+    partitions = {"manual": {("arm", "shoulder"): "position"}}
 
-    assert _adapter_joint_targets_for(env, "manual") == {("arm", "shoulder"): "position"}
+    assert _adapter_joint_targets_for(env, "manual", partitions) == {
+        ("arm", "shoulder"): "position"
+    }
 
 
 @pytest.mark.parametrize(
@@ -55,16 +57,16 @@ def test_adapter_joint_targets_for_reads_the_explicit_partition():
 def test_adapter_joint_targets_for_rejects_malformed_partitions(targets, match):
     """Malformed adapter partitions fail with a teaching error."""
     env = FakeBackend()
-    env.adapter_joint_targets = {"manual": targets}
+    partitions = {"manual": targets}
 
     with pytest.raises(ValueError, match=match):
-        _adapter_joint_targets_for(env, "manual")
+        _adapter_joint_targets_for(env, "manual", partitions)
 
 
 def test_sync_runner_from_build_rejects_multiple_policy_adapters():
     """SyncRunner v0 is single-adapter; a composite adapter is required."""
     env = FakeBackend()
-    env.adapter_groups = {
+    adapter_groups = {
         "a": (("arm", "arm"),),
         "b": (("arm", "hand"),),
     }
@@ -87,6 +89,7 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
             run_identity=RunIdentity(
                 backend="mujoco", device="cpu", num_envs=1, seed=0, policy_dt=0.02, sim_dt=0.005
             ),
+            adapter_groups=adapter_groups,
             reset_on_termination=False,
         )
 
@@ -94,12 +97,12 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
 def test_adapter_joint_targets_for_selects_only_the_named_partition():
     """One adapter's partition is not merged with another policy's joints."""
     env = FakeBackend()
-    env.adapter_joint_targets = {
+    partitions = {
         "a": {("arm", "shoulder"): "position"},
         "b": {("arm", "finger"): "position"},
     }
 
-    assert _adapter_joint_targets_for(env, "a") == {("arm", "shoulder"): "position"}
+    assert _adapter_joint_targets_for(env, "a", partitions) == {("arm", "shoulder"): "position"}
 
 
 def test_validate_targets_accepts_the_declared_joint():

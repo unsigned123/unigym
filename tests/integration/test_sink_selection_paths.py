@@ -222,6 +222,8 @@ def test_build_defaults_to_one_collect_sink_and_owns_run_identity(
         assert run.runner.stop_when() is False
         assert run.identity is run.runner.run_identity
         assert not hasattr(run.env, "run_identity")
+        assert not hasattr(run.env, "adapter_groups")
+        assert not hasattr(run.env, "adapter_joint_targets")
     finally:
         run.close()
 
@@ -243,6 +245,8 @@ def test_build_custom_sink_shorthand_is_the_sole_sink(tmp_path: Path) -> None:
         assert ctx.options == {"target_episodes": 2}
         assert ctx.run_identity is run.identity
         assert not hasattr(run.env, "run_identity")
+        assert not hasattr(run.env, "adapter_groups")
+        assert not hasattr(run.env, "adapter_joint_targets")
 
         assert _primary_sink(run) is _CUSTOM_SINK
         assert run.runner.stop_when() is True
@@ -280,6 +284,8 @@ def test_build_explicit_collect_selection_builds_the_builtin_collect_sink(
         assert run.runner.stop_when() is False
         assert run.identity is run.runner.run_identity
         assert not hasattr(run.env, "run_identity")
+        assert not hasattr(run.env, "adapter_groups")
+        assert not hasattr(run.env, "adapter_joint_targets")
     finally:
         run.close()
 
@@ -304,6 +310,8 @@ def test_build_explicit_custom_selection_uses_the_factory(tmp_path: Path) -> Non
         assert ctx.options == {"target_episodes": 2}
         assert ctx.run_identity is run.identity
         assert not hasattr(run.env, "run_identity")
+        assert not hasattr(run.env, "adapter_groups")
+        assert not hasattr(run.env, "adapter_joint_targets")
         assert _primary_sink(run) is _CUSTOM_SINK
         assert run.runner.stop_when() is True
     finally:

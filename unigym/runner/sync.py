@@ -148,27 +148,29 @@ def _controls_joint_targets(
 
 
 def _adapter_joint_targets_for(
-    env: EnvBackend | None, name: str | None
+    env: EnvBackend | None,
+    name: str | None,
+    partitions: Mapping[str, Mapping[tuple[str, str], str]] | None,
 ) -> dict[tuple[str, str], str] | None:
     """The named adapter's joint -> kind partition (build-time metadata).
 
-    The run's build step derives ``env.adapter_joint_targets`` from
+    The run's build step derives the per-adapter partitions from
     ``RunConfig.policies`` plus backend-declared prop controls; this helper
-    reads that partition for one adapter name.  A run with no controls (test
-    doubles) keeps the historical no-validation path returning ``None``.
+    selects one adapter's partition from that build-owned mapping.  A run with
+    no controls (test doubles) keeps the historical no-validation path
+    returning ``None``.
     """
     if env is None:
         return None
     controls = env.controls
     if not controls:
         return None
-    partitions = getattr(env, "adapter_joint_targets", None)
     if partitions is not None:
         if name in partitions:
             return _normalize_joint_targets(partitions[name], str(name))
         raise ValueError(
-            f"adapter {name!r} has no entry in env.adapter_joint_targets "
-            f"(declared adapters: {sorted(partitions)})"
+            f"adapter {name!r} has no entry in the adapter joint-target "
+            f"partitions (declared adapters: {sorted(partitions)})"
         )
     if not name:
         # test doubles / direct construction: the body control joints are a
@@ -178,7 +180,7 @@ def _adapter_joint_targets_for(
             return _controls_joint_targets(owned)
         raise ValueError(
             "cannot resolve the adapter's joint targets: no registry name on "
-            "the adapter and no env.adapter_joint_targets partition"
+            "the adapter and no build adapter partition"
         )
     owned = [c for c in controls.values() if c.adapter == name]
     if not owned:
@@ -264,6 +266,11 @@ class SyncRunner:
         run_identity: the ``Run``-owned immutable identity facts, computed once
             by the build.  The runner stores and forwards it; the env never
             carries it.
+        adapter_groups: build-computed policy ownership
+            (``group -> [(articulation, joint)]``); runner metadata, never the
+            env's surface.
+        adapter_joint_targets: the build-computed ``(articulation, joint) ->
+            kind`` partition this adapter owns.
 
     Rewind seam (Round B B1): ``_tick`` is the
     loop counter as INSTANCE state.  The rewind controller sets it back to
@@ -294,6 +301,7 @@ class SyncRunner:
         rewind_providers: list[RewindStateProvider],
         stop_when: Callable[[], bool] | None,
         run_identity: RunIdentity,
+        adapter_groups: Mapping[str, Sequence[tuple[str, str]]],
         reset_on_termination: bool,
         reset_mask_fn=None,
         auto_reset: bool = True,
@@ -307,7 +315,7 @@ class SyncRunner:
         module.  A run whose ``adapter_groups`` names more than one policy
         adapter fails fast: one SyncRunner is exactly one policy adapter.
         """
-        declared = getattr(env, "adapter_groups", None) or {}
+        declared = adapter_groups or {}
         if len(declared) > 1:
             raise ValueError(
                 "SyncRunner v0 supports exactly one policy adapter; the run "
@@ -334,6 +342,7 @@ class SyncRunner:
             rewind_providers=rewind_providers,
             stop_when=stop_when,
             run_identity=run_identity,
+            adapter_groups=adapter_groups,
         )
 
     def __init__(
@@ -350,6 +359,7 @@ class SyncRunner:
         replay: TraceReplay | None = None,
         auto_reset: bool = True,
         adapter_joint_targets: Mapping[tuple[str, str], str] | None = None,
+        adapter_groups: Mapping[str, Sequence[tuple[str, str]]] | None = None,
         control_dt: float | None = None,
         values: ValueStore | None = None,
         writer: ShardWriter | None = None,
@@ -389,6 +399,11 @@ class SyncRunner:
             None
             if adapter_joint_targets is None
             else _normalize_joint_targets(adapter_joint_targets, self.adapter_name)
+        )
+        # adapter policy ownership (build-time metadata): read-only on the
+        # runner; the env never exposes a policy partition.
+        self.adapter_groups: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType(
+            dict(adapter_groups or {})
         )
         # rewind seam: the resumable loop counter + the snapshot's
         # iteration state, both written only by the rewind controller
