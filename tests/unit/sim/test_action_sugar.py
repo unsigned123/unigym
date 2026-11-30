@@ -14,7 +14,7 @@ from unigym.sim import (
     ArticulationHandle,
     BindingError,
     Control,
-    ControlSpec,
+    ControlConfig,
     ForeignHandleError,
     PendingActionError,
     Simulation,
@@ -54,7 +54,7 @@ def _handle(
         ]
         for group_name, group_joints in declared.items()
     )
-    control = ControlSpec.from_groups(groups_spec)
+    control = ControlConfig.from_groups(groups_spec)
     action_groups = {
         group_name: OrderedActionGroup(
             name=group_name,

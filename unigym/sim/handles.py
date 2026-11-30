@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from unigym._typing import JsonValue
 from unigym.robots.base import CanonicalBodyId, RobotProfile, normalize_canonical_body_id
 
-from .control import ControlSpec
+from .control import ControlConfig
 from .errors import ForeignHandleError, SimulationConfigError
 
 if TYPE_CHECKING:
@@ -58,7 +58,7 @@ class ArticulationHandle:
 
     name: str
     profile: RobotProfile
-    control: ControlSpec | None
+    control: ControlConfig | None
     action_groups: Mapping[str, OrderedActionGroup]
     _owner: object = field(repr=False)
 

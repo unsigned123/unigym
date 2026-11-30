@@ -14,7 +14,7 @@ from unigym.scenes import Scene
 from unigym.scenes.terrain import Terrain
 from unigym.sim import (
     Control,
-    ControlSpec,
+    ControlConfig,
     DeferredFeatureError,
     NoWorldError,
     SimulationBuilder,
@@ -36,7 +36,7 @@ def _builder(pack_set: PackSet) -> SimulationBuilder:
     return builder
 
 
-def _body_control() -> ControlSpec:
+def _body_control() -> ControlConfig:
     """The canonical one-group body preset (shoulder, elbow)."""
     return Control.position_pd(joint_set="body", kp=10.0, kd=0.5)
 

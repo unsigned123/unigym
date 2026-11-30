@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, TypeGuard, cast
 
 from unigym._typing import JsonValue
 
-from .control import ControlSpec
+from .control import ControlConfig
 from .errors import (
     BuilderSealedError,
     ConfigModeError,
@@ -357,7 +357,7 @@ class SimulationBuilder:
         profile: RobotProfile,
         *,
         name: str | None = None,
-        control: ControlSpec | None = None,
+        control: ControlConfig | None = None,
     ) -> ArticulationHandle:
         """Declare one robot profile and resolve every control group against it.
 
@@ -531,7 +531,7 @@ class SimulationBuilder:
 
     def _joint_init_entries(
         self,
-        control: ControlSpec,
+        control: ControlConfig,
         handle: ArticulationHandle,
     ) -> dict[str, JsonValue]:
         """Per-joint standby positions (q0 is a joint fact, not an action one)."""
@@ -550,7 +550,7 @@ class SimulationBuilder:
 
     def _actuation_entries(
         self,
-        control: ControlSpec,
+        control: ControlConfig,
         handle: ArticulationHandle,
     ) -> list[JsonValue]:
         """One ``standard_pd`` actuation group per resolved control group."""
@@ -893,7 +893,7 @@ class SimulationBuilder:
         self,
         label: str,
         profile: RobotProfile,
-        control: ControlSpec,
+        control: ControlConfig,
     ) -> dict[str, OrderedActionGroup]:
         """Expand each control group against the profile and validate coverage."""
         from unigym.runtime.actions import OrderedActionGroup

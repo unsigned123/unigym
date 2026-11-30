@@ -7,7 +7,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from unigym.sim import Control, ControlSpec, SimulationConfigError
+from unigym.sim import Control, ControlConfig, SimulationConfigError
 
 
 def test_position_pd_derives_the_group_name_from_the_joint_set() -> None:
@@ -121,11 +121,11 @@ def test_control_specs_are_immutable_and_read_only() -> None:
 
 
 def test_duplicate_group_names_are_rejected() -> None:
-    """Two groups with the same name cannot share one ControlSpec."""
+    """Two groups with the same name cannot share one ControlConfig."""
     group = Control.position_pd(joint_set="body", kp=1.0, kd=0.1).groups["body"]
 
     with pytest.raises(SimulationConfigError, match="duplicate group name"):
-        ControlSpec.from_groups((group, group))
+        ControlConfig.from_groups((group, group))
 
 
 def test_control_spec_groups_must_match_their_keys() -> None:
@@ -133,4 +133,4 @@ def test_control_spec_groups_must_match_their_keys() -> None:
     group = Control.position_pd(joint_set="body", kp=1.0, kd=0.1).groups["body"]
 
     with pytest.raises(SimulationConfigError, match="does not match"):
-        ControlSpec({"other": group})
+        ControlConfig({"other": group})

@@ -1,6 +1,6 @@
 """Explicit control presets for the experimental simulation facade.
 
-A :class:`ControlSpec` is an immutable declaration of one or more control
+A :class:`ControlConfig` is an immutable declaration of one or more control
 groups.  Every group keeps both halves of the existing control contract next to
 each other: the authoring action group (``name`` / ``joints`` / ``q0``) and the
 actuation gains (``kp`` / ``kd`` plus optional limits).  The builder lowers the
@@ -26,7 +26,7 @@ from unigym.runtime.controls import DRIVE_TARGET
 
 from .errors import SimulationConfigError
 
-__all__ = ["Control", "ControlGroupSpec", "ControlSpec"]
+__all__ = ["Control", "ControlGroupConfig", "ControlConfig"]
 
 _GAIN_NAMES = frozenset({"kp", "kd"})
 
@@ -92,7 +92,7 @@ def _joint_names(value: object, what: str) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
-class ControlGroupSpec:
+class ControlGroupConfig:
     """One immutable control group: action joints plus explicit actuation gains.
 
     Attributes:
@@ -188,46 +188,46 @@ class ControlGroupSpec:
 
 
 @dataclass(frozen=True)
-class ControlSpec:
-    """A read-only mapping of group name -> :class:`ControlGroupSpec`."""
+class ControlConfig:
+    """A read-only mapping of group name -> :class:`ControlGroupConfig`."""
 
-    groups: Mapping[str, ControlGroupSpec]
+    groups: Mapping[str, ControlGroupConfig]
 
     def __post_init__(self) -> None:
         if not isinstance(self.groups, Mapping):
             raise SimulationConfigError(
-                f"ControlSpec.groups must be a mapping, got {type(self.groups).__name__}"
+                f"ControlConfig.groups must be a mapping, got {type(self.groups).__name__}"
             )
-        groups: dict[str, ControlGroupSpec] = {}
+        groups: dict[str, ControlGroupConfig] = {}
         for name, group in self.groups.items():
-            if not isinstance(group, ControlGroupSpec):
+            if not isinstance(group, ControlGroupConfig):
                 raise SimulationConfigError(
-                    f"ControlSpec group {name!r} must be a ControlGroupSpec, "
+                    f"ControlConfig group {name!r} must be a ControlGroupConfig, "
                     f"got {type(group).__name__}"
                 )
             if name != group.name:
                 raise SimulationConfigError(
-                    f"ControlSpec group key {name!r} does not match its spec name "
+                    f"ControlConfig group key {name!r} does not match its spec name "
                     f"{group.name!r}"
                 )
             groups[name] = group
         if not groups:
-            raise SimulationConfigError("ControlSpec must declare at least one group")
+            raise SimulationConfigError("ControlConfig must declare at least one group")
         object.__setattr__(self, "groups", MappingProxyType(groups))
 
     @classmethod
-    def from_groups(cls, groups: Sequence[ControlGroupSpec]) -> ControlSpec:
+    def from_groups(cls, groups: Sequence[ControlGroupConfig]) -> ControlConfig:
         """Build a spec from an ordered group sequence, rejecting duplicate names."""
-        mapping: dict[str, ControlGroupSpec] = {}
+        mapping: dict[str, ControlGroupConfig] = {}
         for group in groups:
-            if not isinstance(group, ControlGroupSpec):
+            if not isinstance(group, ControlGroupConfig):
                 raise SimulationConfigError(
-                    f"ControlSpec.from_groups expects ControlGroupSpec entries, "
+                    f"ControlConfig.from_groups expects ControlGroupConfig entries, "
                     f"got {type(group).__name__}"
                 )
             if group.name in mapping:
                 raise SimulationConfigError(
-                    f"ControlSpec declares duplicate group name {group.name!r}"
+                    f"ControlConfig declares duplicate group name {group.name!r}"
                 )
             mapping[group.name] = group
         return cls(mapping)
@@ -247,7 +247,7 @@ class Control:
         kd: float | Mapping[str, float],
         effort_limit: float | Mapping[str, float] | None = None,
         velocity_limit: float | Mapping[str, float] | None = None,
-    ) -> ControlSpec:
+    ) -> ControlConfig:
         """Declare one ``position_pd`` control group.
 
         Exactly one of ``joint_set`` / ``joints`` is required.  ``group``
@@ -282,9 +282,9 @@ class Control:
             "kp": _gain(kp, f"control group {group_name!r} gains['kp']"),
             "kd": _gain(kd, f"control group {group_name!r} gains['kd']"),
         }
-        return ControlSpec.from_groups(
+        return ControlConfig.from_groups(
             (
-                ControlGroupSpec(
+                ControlGroupConfig(
                     name=group_name,
                     drive="position_pd",
                     target="position",

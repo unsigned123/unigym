@@ -13,7 +13,7 @@ from unigym.packs.packset import PackSet
 from unigym.robots.base import RobotProfile
 from unigym.sim import (
     Control,
-    ControlSpec,
+    ControlConfig,
     DeferredFeatureError,
     NoControlError,
     NoWorldError,
@@ -45,7 +45,7 @@ def _builder(pack_set: PackSet, **overrides: object) -> SimulationBuilder:
     return SimulationBuilder(**values)
 
 
-def _control() -> ControlSpec:
+def _control() -> ControlConfig:
     """The canonical one-group body control used by most contract cases."""
     return Control.position_pd(joint_set="body", kp=10.0, kd=0.5)
 
@@ -263,7 +263,7 @@ def test_add_articulation_rejects_overlapping_groups(tmp_path: Path) -> None:
     pack_set, ref = write_sim_pack(tmp_path)
     left = Control.position_pd(joints=["shoulder"], group="left", kp=1.0, kd=0.1)
     right = Control.position_pd(joints=["shoulder"], group="right", kp=1.0, kd=0.1)
-    control = ControlSpec.from_groups((left.groups["left"], right.groups["right"]))
+    control = ControlConfig.from_groups((left.groups["left"], right.groups["right"]))
 
     with pytest.raises(SimulationConfigError, match="overlap on joints"):
         _builder(pack_set).add_articulation(ref, control=control)

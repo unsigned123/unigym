@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import Final
 
 from .builder import SimulationBuilder
-from .control import Control, ControlGroupSpec, ControlSpec
+from .control import Control, ControlGroupConfig, ControlConfig
 from .errors import (
     BindingError,
     BuilderSealedError,
@@ -59,8 +59,8 @@ __all__ = [
     "CameraFrame",
     "CameraHandle",
     "Control",
-    "ControlGroupSpec",
-    "ControlSpec",
+    "ControlGroupConfig",
+    "ControlConfig",
     "Observation",
     "Simulation",
     "SimulationBuilder",
