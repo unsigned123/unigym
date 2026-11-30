@@ -307,4 +307,4 @@ Breaking release: the run-scoped channel is now the managed value store.
   store; cameras and depth are never published.
 - Replaced `docs/contracts/signal_bus_contract.md` with
   `docs/contracts/value_store_contract.md` and updated the runner, command
-  sampler, evaluation, watchers and pac
+  sampler, evaluation, watchers and pack API contracts.
