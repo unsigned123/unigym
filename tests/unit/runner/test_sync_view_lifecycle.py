@@ -92,7 +92,7 @@ def _runner(
     reset_on_termination: bool = False,
 ) -> SyncRunner:
     return SyncRunner(
-        cfg={"collect": {"steps": 4}},
+        total_steps=4,
         adapter=_OneJointAdapter() if adapter is None else adapter,
         sampler=None,
         term_group=TerminationGroup() if term_group is None else term_group,

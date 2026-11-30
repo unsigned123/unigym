@@ -23,7 +23,7 @@ def _drive(ticks: int) -> tuple[ValueStore, ClosedLoopValueSampler, ValuePublish
     sink = ValuePublishingSink(store.publisher("sink"), num_envs=1, value=sampler.value)
     env = FakeBackend()
     runner = SyncRunner(
-        cfg={"collect": {"steps": ticks}},
+        total_steps=ticks,
         adapter=ManualAdapter(num_envs=1),
         sampler=sampler,
         term_group=TerminationGroup(),
@@ -125,7 +125,7 @@ def _drive_subscribing(
     sink = ValuePublishingSink(store.publisher("sink"), num_envs=1, value=sampler.value)
     env = FakeBackend()
     runner = SyncRunner(
-        cfg={"collect": {"steps": ticks}},
+        total_steps=ticks,
         adapter=ManualAdapter(num_envs=1),
         sampler=sampler,
         term_group=TerminationGroup(),

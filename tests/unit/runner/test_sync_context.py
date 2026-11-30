@@ -20,7 +20,7 @@ ACTIONS = (NamedAction.zeros(1, ARTICULATION_NAME, (JOINT_NAME,), "position"),)
 
 def _runner(env: FakeBackend, sink, *, values: ValueStore | None) -> SyncRunner:
     return SyncRunner(
-        cfg={"collect": {"steps": 4}},
+        total_steps=4,
         adapter=ManualAdapter(num_envs=1),
         sampler=None,
         term_group=TerminationGroup(),

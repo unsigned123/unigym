@@ -622,12 +622,11 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
 
     runner_cfg = spec.runner
     runner = SyncRunner.from_build(
-        primary.cfg,
-        runner_cfg,
         env,
         adapter=primary.adapter,
         sampler=sampler,
         termination=stack.term_group,
+        total_steps=primary.total_steps,
         sink=stack.wiring["sink"],
         writer=stack.writer,
         logger=stack.logger,
@@ -636,8 +635,6 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         values=stack.values,
         rewind_providers=stack.wiring["rewind_providers"],
         stop_when=stack.wiring["stop_when"],
-        artifacts_dir=primary.artifacts_dir,
-        out_dir=primary.out_dir,
         reset_on_termination=bool(spec.runner.get("reset_on_termination", False)),
         reset_mask_fn=runner_cfg.get("reset_mask_fn"),
         auto_reset=bool(runner_cfg.get("auto_reset", True)),

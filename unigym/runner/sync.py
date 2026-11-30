@@ -31,7 +31,6 @@ import math
 import operator
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
-from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
@@ -215,8 +214,8 @@ class SyncRunner:
     """Drives the act/step/record/reset loop against any EnvBackend.
 
     Args:
-        cfg: full run config dict (``collect.steps`` supplies the rollout
-            length).
+        total_steps: the rollout length (inclusive policy ticks), owned by the
+            build as a scalar.
         adapter: Adapter (act / postprocess_action / compute_obs /
             on_reset; ``generates_command``/``last_command`` honoured).
         sampler: command sampler or None (self-commanding adapters).
@@ -266,8 +265,6 @@ class SyncRunner:
         rewind_providers: the run's checkpoint providers (the build owns the
             list and appends the runner lifecycle provider once).
         stop_when: optional sink-owned early-stop predicate.
-        artifacts_dir/out_dir: output locations handed to the runner for its
-            sink/output wiring consumers.
 
     Rewind seam (Round B B1): ``_tick`` is the
     loop counter as INSTANCE state.  The rewind controller sets it back to
@@ -283,13 +280,12 @@ class SyncRunner:
     @classmethod
     def from_build(
         cls,
-        cfg,
-        runner_cfg: Mapping[str, object],
         env: EnvBackend,
         *,
         adapter: Adapter,
         sampler: CommandSampler | None,
         termination: TerminationGroup,
+        total_steps: int,
         sink: Sink,
         writer: ShardWriter,
         logger: DataCollectLogger,
@@ -298,8 +294,6 @@ class SyncRunner:
         values: ValueStore,
         rewind_providers: list[RewindStateProvider],
         stop_when: Callable[[], bool] | None,
-        artifacts_dir: Path | None,
-        out_dir: str | None,
         reset_on_termination: bool,
         reset_mask_fn=None,
         auto_reset: bool = True,
@@ -322,12 +316,12 @@ class SyncRunner:
                 "to one composite adapter, or drive the run with ExternalRunner"
             )
         return cls(
-            cfg,
+            env,
             adapter,
             sampler,
             termination,
-            env,
-            sink,
+            total_steps,
+            sink=sink,
             reset_on_termination=reset_on_termination,
             reset_mask_fn=reset_mask_fn,
             replay=replay,
@@ -341,18 +335,17 @@ class SyncRunner:
             recorder=recorder,
             rewind_providers=rewind_providers,
             stop_when=stop_when,
-            artifacts_dir=artifacts_dir,
-            out_dir=out_dir,
         )
 
     def __init__(
         self,
-        cfg,
+        env: EnvBackend,
         adapter: Adapter,
         sampler: CommandSampler | None,
         term_group: TerminationGroup,
-        env: EnvBackend,
-        sink: Sink | None,
+        total_steps: int,
+        *,
+        sink: Sink | None = None,
         reset_on_termination: bool = False,
         reset_mask_fn=None,
         replay: TraceReplay | None = None,
@@ -366,10 +359,10 @@ class SyncRunner:
         recorder: Recorder | None = None,
         rewind_providers: list[RewindStateProvider] | None = None,
         stop_when: Callable[[], bool] | None = None,
-        artifacts_dir: Path | None = None,
-        out_dir: str | None = None,
     ):
-        self.cfg = cfg
+        if isinstance(total_steps, bool) or not isinstance(total_steps, int) or total_steps < 0:
+            raise ValueError(f"total_steps must be a non-negative int, got {total_steps!r}")
+        self.total_steps = total_steps
         self.adapter = adapter
         self.sampler = sampler
         self.term_group = term_group
@@ -382,8 +375,6 @@ class SyncRunner:
         self.values = values
         self.rewind_providers = rewind_providers if rewind_providers is not None else []
         self.stop_when = stop_when
-        self.artifacts_dir = artifacts_dir
-        self.out_dir = out_dir
         self.reset_on_termination = bool(reset_on_termination)
         self.reset_mask_fn = reset_mask_fn
         self.auto_reset = bool(auto_reset)
@@ -407,7 +398,6 @@ class SyncRunner:
         self._action_spec = (
             None if self.action_groups is None else OrderedActionConfig(self.action_groups)
         )
-        self.total_steps = int(cfg["collect"]["steps"])
         # rewind seam: the resumable loop counter + the snapshot's
         # iteration state, both written only by the rewind controller
         self._tick = 0

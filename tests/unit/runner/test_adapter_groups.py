@@ -25,7 +25,7 @@ def _named(articulation="arm", joints=("shoulder",), kind="position", rows=1):
 
 def _runner(adapter_joint_targets):
     return SyncRunner(
-        cfg={"collect": {"steps": 1}},
+        total_steps=1,
         adapter=SimpleNamespace(_unigym_name="manual"),
         sampler=None,
         term_group=TerminationGroup(),
@@ -70,12 +70,11 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
 
     with pytest.raises(ValueError, match="exactly one policy adapter"):
         SyncRunner.from_build(
-            {"collect": {"steps": 1}},
-            {},
             env,
             adapter=SimpleNamespace(_unigym_name="manual"),
             sampler=None,
             termination=TerminationGroup(),
+            total_steps=1,
             sink=SimpleNamespace(),
             writer=None,
             logger=None,
@@ -84,8 +83,6 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
             values=None,
             rewind_providers=[],
             stop_when=None,
-            artifacts_dir=None,
-            out_dir=None,
             reset_on_termination=False,
         )
 
@@ -212,7 +209,7 @@ class _CaptureSink:
 def _tick_runner(action_groups):
     sink = _CaptureSink()
     runner = SyncRunner(
-        cfg={"collect": {"steps": 1}},
+        total_steps=1,
         adapter=ManualAdapter(),
         sampler=None,
         term_group=TerminationGroup(),

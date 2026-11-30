@@ -75,7 +75,7 @@ def _runner(
     reset_mask_fn=None,
 ) -> SyncRunner:
     return SyncRunner(
-        cfg={"collect": {"steps": 4}},
+        total_steps=4,
         adapter=ManualAdapter() if adapter is None else adapter,
         sampler=None,
         term_group=TerminationGroup(),

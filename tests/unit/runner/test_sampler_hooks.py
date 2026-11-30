@@ -144,7 +144,7 @@ class _HookSampler(CommandSampler):
 
 def _runner(sink, sampler, env, *, auto_reset: bool = True) -> SyncRunner:
     return SyncRunner(
-        cfg={"collect": {"steps": 4}},
+        total_steps=4,
         adapter=_NoopAdapter(),
         sampler=sampler,
         term_group=TerminationGroup(),

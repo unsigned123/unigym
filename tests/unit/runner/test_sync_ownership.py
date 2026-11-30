@@ -20,7 +20,7 @@ def _runner(
     stop_when=None,
 ) -> SyncRunner:
     return SyncRunner(
-        cfg={"collect": {"steps": 1}},
+        total_steps=1,
         adapter=ManualAdapter(),
         sampler=None,
         term_group=TerminationGroup(),

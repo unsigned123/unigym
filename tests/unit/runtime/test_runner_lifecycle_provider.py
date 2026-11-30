@@ -29,7 +29,7 @@ def _actions() -> tuple[NamedAction, ...]:
 
 def _runner(env: FakeBackend, sink) -> SyncRunner:
     return SyncRunner(
-        cfg={"collect": {"steps": 4}},
+        total_steps=4,
         adapter=ManualAdapter(),
         sampler=None,
         term_group=TerminationGroup(),

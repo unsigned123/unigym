@@ -113,7 +113,9 @@ def test_built_run_exposes_its_resolved_build_paths(run: Run) -> None:
 
     assert built.artifacts_dir is None
     assert built.out_dir is not None
-    assert Path(built.out_dir) == Path(run.runner.out_dir)
+    assert Path(built.out_dir) == Path(run.out_dir)
+    assert not hasattr(run.runner, "out_dir")
+    assert not hasattr(run.runner, "artifacts_dir")
     assert Path(built.out_dir).is_dir()
 
 

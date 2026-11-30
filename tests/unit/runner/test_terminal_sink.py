@@ -38,7 +38,7 @@ def _runner(
 ) -> SyncRunner:
     """Build a SyncRunner over a manual driver and the fake backend."""
     return SyncRunner(
-        cfg={"collect": {"steps": 4}},
+        total_steps=4,
         adapter=ManualAdapter(),
         sampler=sampler,
         term_group=TerminationGroup() if term_group is None else term_group,
