@@ -12,11 +12,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .declarations import (
-    CollectSinkSpec,
+    CollectSinkConfig,
     SinkContext,
     SinkDeclaration,
     SinkFactory,
-    SinkSpec,
+    SinkConfig,
     build_custom_sink,
     effective_sink_name,
     resolve_sink_factory,
@@ -29,12 +29,12 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CollectSink",
-    "CollectSinkSpec",
+    "CollectSinkConfig",
     "FanOutSink",
     "SinkContext",
     "SinkDeclaration",
     "SinkFactory",
-    "SinkSpec",
+    "SinkConfig",
     "build_custom_sink",
     "effective_sink_name",
     "resolve_sink_factory",

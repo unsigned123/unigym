@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING
 from unigym._typing import JsonValue, is_json_list, is_json_object
 from unigym.errors import ConfigError
 from unigym.runner.sinks.declarations import (
-    CollectSinkSpec,
+    CollectSinkConfig,
     SinkDeclaration,
-    SinkSpec,
+    SinkConfig,
     validate_sink_declarations,
 )
 
@@ -34,44 +34,32 @@ if TYPE_CHECKING:
 
 __all__ = [
     "SyncConfig",
-    "SyncOutputSpec",
-    "SyncReplaySpec",
     "parse_sync_config",
     "reject_external_outputs",
 ]
 
 
 @dataclass(frozen=True)
-class SyncOutputSpec:
-    """Resolved output/artifacts wiring (lifecycle owns the final paths)."""
+class SyncConfig:
+    """The runner-owned output/replay/sink declaration set for one build.
+
+    Output, replay and sink wiring are one flat blueprint: they share the
+    build lifecycle and are never consumed independently.
+    """
 
     out_dir: str | None = None
     artifacts_dir: str | None = None
     output_root: str = "data_out"
+    replay_path: str | None = None
+    replay_mode: str = "action"
+    replay_key: str | None = None
+    replay_strict: bool = False
+    replay_freeze_rng: bool = False
+    sinks: tuple[SinkDeclaration, ...] | None = None
+    custom_sink: SinkConfig | None = None
 
 
-@dataclass(frozen=True)
-class SyncReplaySpec:
-    """Trace replay options (toolkit B; docs/contracts/trace_contract.md §7)."""
-
-    path: str | None = None
-    mode: str = "action"
-    key: str | None = None
-    strict: bool = False
-    freeze_rng: bool = False
-
-
-@dataclass(frozen=True)
-class SyncConfig:
-    """The runner-owned output/replay/sink declaration set for one build."""
-
-    output: SyncOutputSpec
-    replay: SyncReplaySpec
-    sinks: tuple[SinkDeclaration, ...] | None
-    custom_sink: SinkSpec | None
-
-
-def _parse_sink_section(sink_value: object, config_path: str) -> SinkSpec | None:
+def _parse_sink_section(sink_value: object, config_path: str) -> SinkConfig | None:
     """Normalize the optional top-level ``sink:`` declaration.
 
     The shape is closed: exactly ``factory`` (required) and ``options``
@@ -109,7 +97,7 @@ def _parse_sink_section(sink_value: object, config_path: str) -> SinkSpec | None
     if not is_json_object(options):
         raise ConfigError(f"{config_path}: sink.options must be a string-keyed mapping")
     try:
-        return SinkSpec(factory=factory, options=options)
+        return SinkConfig(factory=factory, options=options)
     except ConfigError as exc:
         raise ConfigError(f"{config_path}: {exc}") from exc
 
@@ -155,7 +143,9 @@ def _parse_sink_entry(entry: object, index: int, config_path: str) -> SinkDeclar
                 f"{where}.kind={kind!r} is not supported (the only core built-in "
                 "kind is 'collect')"
             )
-        return CollectSinkSpec(kind="collect", name="collect" if name_value is None else name_value)
+        return CollectSinkConfig(
+            kind="collect", name="collect" if name_value is None else name_value
+        )
 
     unknown = sorted(key for key in entry if key not in ("factory", "options", "name"))
     if unknown:
@@ -172,7 +162,7 @@ def _parse_sink_entry(entry: object, index: int, config_path: str) -> SinkDeclar
     if not is_json_object(options):
         raise ConfigError(f"{where}.options must be a string-keyed mapping")
     try:
-        return SinkSpec(factory=factory, options=options, name=name_value)
+        return SinkConfig(factory=factory, options=options, name=name_value)
     except ConfigError as exc:
         raise ConfigError(f"{where}: {exc}") from exc
 
@@ -208,13 +198,13 @@ def reject_external_outputs(
     bridge: its caller owns every output.  A config that asks for those faces
     would be a silent half-build, so the construction boundary rejects it
     instead.  Output path knobs are not an output stack: every build needs a
-    resolved path for env scene-artifact resolution, so ``sync.output`` is
+    resolved path for env scene-artifact resolution, so the output knobs are
     accepted and unused by the external runner.
     """
     if runner_kind != "external":
         return
 
-    if sync.sinks is not None or sync.custom_sink is not None or sync.replay.path is not None:
+    if sync.sinks is not None or sync.custom_sink is not None or sync.replay_path is not None:
         raise ConfigError(
             f"{config_path}: runner='external' owns no output stack; remove the "
             "`sink:` / `sinks:` / `replay:` declaration | hint: the caller owns "
@@ -270,19 +260,18 @@ def parse_sync_config(
     requested_out = getattr(args, "output_dir", None)
     if requested_out is None:
         requested_out = os.path.join(output_root, run_name)
-    output = SyncOutputSpec(
+    sync = SyncConfig(
         out_dir=requested_out,
         artifacts_dir=None,
         output_root=output_root,
+        replay_path=getattr(args, "replay", None),
+        replay_mode=getattr(args, "replay_mode", "action"),
+        replay_key=getattr(args, "replay_key", None),
+        replay_strict=bool(getattr(args, "replay_strict", False)),
+        replay_freeze_rng=bool(getattr(args, "replay_freeze_rng", False)),
+        sinks=sinks,
+        custom_sink=custom_sink,
     )
-    replay = SyncReplaySpec(
-        path=getattr(args, "replay", None),
-        mode=getattr(args, "replay_mode", "action"),
-        key=getattr(args, "replay_key", None),
-        strict=bool(getattr(args, "replay_strict", False)),
-        freeze_rng=bool(getattr(args, "replay_freeze_rng", False)),
-    )
-    sync = SyncConfig(output=output, replay=replay, sinks=sinks, custom_sink=custom_sink)
     reject_external_outputs(
         runner_kind=runner_kind,
         sync=sync,

@@ -12,7 +12,7 @@ from unigym.core.identity import (
 )
 from unigym.runner.sinks.collect import build_collect_sink
 from unigym.runner.sinks.declarations import (
-    CollectSinkSpec,
+    CollectSinkConfig,
     SinkChain,
     effective_sink_name,
 )
@@ -143,7 +143,7 @@ def _build_sinks(
     setattr(env, "run_identity", run_identity)
     built_sinks: list[Sink] = []
     for declaration, factory in zip(sink_plan.selections, sink_plan.factories, strict=True):
-        if isinstance(declaration, CollectSinkSpec):
+        if isinstance(declaration, CollectSinkConfig):
             built_sinks.append(
                 build_collect_sink(
                     env=env,

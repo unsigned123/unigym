@@ -50,7 +50,7 @@ machine-global SHM/daemon state.
 
 `test_external_sink.py` builds a real tiny-arm run from the shared MJCF and
 injects the importable custom sink from `tests/_support/fakes/external_sink.py`
-by API (`SinkSpec(factory=...)`) and by a temporary YAML `sink.factory` path.  It
+by API (`SinkConfig(factory=...)`) and by a temporary YAML `sink.factory` path.  It
 drives the full `runner.run(stop_when=instance.stop_when)` loop, proves the sink
 saw all four lifecycle callbacks and stopped after two episodes, and checks the
 stateful sink's namespaced rewind provider is in `instance.rewind_providers`.

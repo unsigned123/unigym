@@ -11,7 +11,7 @@ import pytest
 from unigym._typing import JsonValue
 from unigym.errors import ConfigError
 from unigym.run.spec import build_spec
-from unigym.runner.sinks import SinkContext, SinkFactory, SinkSpec
+from unigym.runner.sinks import SinkContext, SinkFactory, SinkConfig
 from unigym.runner.sinks.declarations import build_custom_sink, resolve_sink_factory
 from unigym.sink import Sink
 from unigym.values import ValueStore
@@ -64,8 +64,8 @@ def _make_sink() -> object:
 
 def test_sink_spec_accepts_import_paths_and_callables() -> None:
     """Both declaration forms are validated data, with no import or call."""
-    by_path = SinkSpec(factory="acme.sinks:make_sink")
-    by_callable = SinkSpec(factory=_make_sink)
+    by_path = SinkConfig(factory="acme.sinks:make_sink")
+    by_callable = SinkConfig(factory=_make_sink)
 
     assert by_path.factory == "acme.sinks:make_sink"
     assert by_callable.factory is _make_sink
@@ -75,7 +75,7 @@ def test_sink_spec_accepts_import_paths_and_callables() -> None:
 def test_sink_spec_copies_options_into_an_immutable_mapping() -> None:
     """Later mutation of the caller's mapping cannot change the run intent."""
     options: dict[str, JsonValue] = {"target_episodes": 3}
-    spec = SinkSpec(factory=_make_sink, options=options)
+    spec = SinkConfig(factory=_make_sink, options=options)
 
     options["target_episodes"] = 99
 
@@ -126,20 +126,20 @@ def test_sink_context_carries_construction_metadata_and_the_publisher() -> None:
 
 def test_resolve_sink_factory_returns_the_callable_unchanged() -> None:
     """An API-supplied callable is never imported or wrapped."""
-    assert resolve_sink_factory(SinkSpec(factory=_make_sink), "run.yaml") is _make_sink
+    assert resolve_sink_factory(SinkConfig(factory=_make_sink), "run.yaml") is _make_sink
 
 
 def test_resolve_sink_factory_imports_a_dotted_attribute() -> None:
     """A config path imports the target but does not call it."""
     factory = resolve_sink_factory(
-        SinkSpec(factory="unigym.runner.sinks.declarations:SinkSpec"), "run.yaml"
+        SinkConfig(factory="unigym.runner.sinks.declarations:SinkConfig"), "run.yaml"
     )
     nested = resolve_sink_factory(
-        SinkSpec(factory="unigym.runner.sinks.declarations:SinkSpec.__init__"), "run.yaml"
+        SinkConfig(factory="unigym.runner.sinks.declarations:SinkConfig.__init__"), "run.yaml"
     )
 
-    assert factory is SinkSpec
-    assert nested is SinkSpec.__init__
+    assert factory is SinkConfig
+    assert nested is SinkConfig.__init__
 
 
 @pytest.mark.parametrize(
@@ -154,7 +154,7 @@ def test_resolve_sink_factory_imports_a_dotted_attribute() -> None:
 def test_resolve_sink_factory_reports_teaching_errors(factory: str, match: str) -> None:
     """Import/attribute/callable failures name the config path and value."""
     with pytest.raises(ConfigError, match=match) as info:
-        resolve_sink_factory(SinkSpec(factory=factory), "run.yaml")
+        resolve_sink_factory(SinkConfig(factory=factory), "run.yaml")
 
     assert "run.yaml" in str(info.value)
     assert factory in str(info.value)
@@ -163,7 +163,7 @@ def test_resolve_sink_factory_reports_teaching_errors(factory: str, match: str) 
 def test_sink_spec_rejects_a_non_callable_non_string_factory() -> None:
     """The direct data boundary shares the config error vocabulary."""
     with pytest.raises(ConfigError, match="must be a non-empty"):
-        SinkSpec(factory=5)  # type: ignore[arg-type]
+        SinkConfig(factory=5)  # type: ignore[arg-type]
 
 
 def _context() -> SinkContext:

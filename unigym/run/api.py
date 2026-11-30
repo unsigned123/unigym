@@ -472,10 +472,7 @@ class Run:
             sync = self._sync_config
             if sync is None:
                 raise RuntimeError("Run sync configuration is no longer available")
-            self._sync_config = replace(
-                sync,
-                output=replace(sync.output, out_dir=temp),
-            )
+            self._sync_config = replace(sync, out_dir=temp)
 
     def build(self, inspect: bool = False) -> Run:
         """Build (once) and return this live session.

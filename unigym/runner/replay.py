@@ -2,8 +2,8 @@
 
 The runner owns the replay source.  This module keeps the fail-fast
 ``ReplayError -> SystemExit`` teaching behavior; it takes the five explicit
-fields rather than the runner's ``SyncReplaySpec`` so the runner config type
-never reaches the trace layer.
+fields rather than the runner's ``SyncConfig`` replay fields so the runner
+config type never reaches the trace layer.
 """
 
 from __future__ import annotations

@@ -110,12 +110,12 @@ def test_collect_sink_spec_is_inert_immutable_data() -> None:
     """The built-in collect selection carries no options or live resources."""
     from dataclasses import fields
 
-    from unigym.runner.sinks import CollectSinkSpec
+    from unigym.runner.sinks import CollectSinkConfig
 
-    declaration = CollectSinkSpec()
+    declaration = CollectSinkConfig()
 
     assert (declaration.kind, declaration.name) == ("collect", "collect")
-    assert [field.name for field in fields(CollectSinkSpec)] == ["kind", "name"]
+    assert [field.name for field in fields(CollectSinkConfig)] == ["kind", "name"]
     with pytest.raises(FrozenInstanceError):
         declaration.name = "other"  # type: ignore[misc]
     for live_field in ("options", "factory", "env", "writer", "logger"):

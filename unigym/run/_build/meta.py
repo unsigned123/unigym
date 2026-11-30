@@ -585,7 +585,7 @@ def _build_sync_stack(
         sinks["watch_specs"],
         sinks["stop_when"],
         primary.num_envs,
-        replay_spec=sync.replay,
+        sync=sync,
         scene_ops_factory=primary.runtime.bindings.scene_ops,
     )
     return _SyncStack(
@@ -660,12 +660,10 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     from ..spec import require_runner_kind
 
     require_runner_kind(spec.runner_kind, spec.config_path)
-    out_dir = sync.output.out_dir
+    out_dir = sync.out_dir
     if out_dir is None:
         raise RuntimeError("run output directory is unresolved")
-    artifacts_dir = (
-        Path(sync.output.artifacts_dir) if sync.output.artifacts_dir is not None else None
-    )
+    artifacts_dir = Path(sync.artifacts_dir) if sync.artifacts_dir is not None else None
     sections = _parse_build_sections(spec, sync, spec.cfg)
     primary = _build_primary(
         spec,

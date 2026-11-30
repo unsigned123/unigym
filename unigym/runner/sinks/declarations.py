@@ -1,8 +1,8 @@
 """Construction-side sink declarations.
 
 A run selects sinks explicitly with the ``sinks:`` config key: an ordered list
-of :class:`CollectSinkSpec` (the core built-in ``collect`` kind) and/or
-:class:`SinkSpec` (a custom factory).  The singular ``sink:`` declaration is
+of :class:`CollectSinkConfig` (the core built-in ``collect`` kind) and/or
+:class:`SinkConfig` (a custom factory).  The singular ``sink:`` declaration is
 the one-custom-sink shorthand.  These are runner/build configuration, not
 session state: ``Run`` has no ``sink=`` / ``sinks=`` keyword, and the public
 types are re-exported from :mod:`unigym.runner.sinks`.
@@ -13,7 +13,7 @@ eager factory import), plus the resolved-factory helpers:
 and :func:`build_custom_sink` invokes the resolved factory with a
 :class:`SinkContext` and validates the returned sink's callback shape.
 
-``CollectSinkSpec`` carries no construction resources: the run build owns the
+``CollectSinkConfig`` carries no construction resources: the run build owns the
 built-in :class:`unigym.runner.sinks.CollectSink` and its writer/logger/
 recorder/control facts.  Those never enter :class:`SinkContext`.
 
@@ -49,12 +49,12 @@ if TYPE_CHECKING:
     from unigym.values import ValuePublisher
 
 __all__ = [
-    "CollectSinkSpec",
+    "CollectSinkConfig",
     "SinkContext",
     "SinkDeclaration",
     "SinkFactory",
     "SinkChain",
-    "SinkSpec",
+    "SinkConfig",
     "build_custom_sink",
     "effective_sink_name",
     "resolve_sink_factory",
@@ -76,12 +76,12 @@ _MISSING: object = object()
 
 
 def _empty_options() -> dict[str, JsonValue]:
-    """Typed empty default for :attr:`SinkSpec.options`."""
+    """Typed empty default for :attr:`SinkConfig.options`."""
     return {}
 
 
 @dataclass(frozen=True)
-class SinkSpec:
+class SinkConfig:
     """One custom sink declaration (config or API).
 
     ``factory`` is either an import path (``"pkg.mod:make_sink"``; config and
@@ -127,7 +127,7 @@ class SinkSpec:
 
 
 @dataclass(frozen=True)
-class CollectSinkSpec:
+class CollectSinkConfig:
     """The core built-in ``collect`` sink selection.
 
     Inert declaration data: it names the build-owned :class:`CollectSink`
@@ -151,7 +151,7 @@ class CollectSinkSpec:
 
 
 #: A parsed sink selection: a core built-in kind or a custom factory.
-SinkDeclaration: TypeAlias = CollectSinkSpec | SinkSpec
+SinkDeclaration: TypeAlias = CollectSinkConfig | SinkConfig
 
 
 def effective_sink_name(declaration: SinkDeclaration) -> str | None:
@@ -171,7 +171,7 @@ def validate_sink_declarations(declarations: Sequence[SinkDeclaration], source: 
     collect_indices = [
         index
         for index, declaration in enumerate(declarations)
-        if isinstance(declaration, CollectSinkSpec)
+        if isinstance(declaration, CollectSinkConfig)
     ]
     if len(collect_indices) > 1:
         first, second = collect_indices[0], collect_indices[1]
@@ -231,16 +231,16 @@ class SinkChain:
     """The normalized sink chain and its resolved custom factories.
 
     Every custom factory is resolved here, before any engine allocation, so a
-    bad import path fails before a half-built backend.  A ``CollectSinkSpec``
+    bad import path fails before a half-built backend.  A ``CollectSinkConfig``
     entry carries no factory (the run build owns the built-in collect sink).
     """
 
-    selections: tuple[CollectSinkSpec | SinkSpec, ...]
+    selections: tuple[CollectSinkConfig | SinkConfig, ...]
     factories: tuple[SinkFactory | None, ...]
 
 
-def resolve_sink_factory(spec: SinkSpec, config_path: str) -> SinkFactory:
-    """Resolve a validated :class:`SinkSpec` to its factory callable.
+def resolve_sink_factory(spec: SinkConfig, config_path: str) -> SinkFactory:
+    """Resolve a validated :class:`SinkConfig` to its factory callable.
 
     A callable factory is returned unchanged.  A string factory is imported
     once (``module:attribute``, dotted attribute allowed) and must resolve to
@@ -278,7 +278,7 @@ def resolve_sink_factory(spec: SinkSpec, config_path: str) -> SinkFactory:
 def resolve_sink_plan(
     *,
     sinks: tuple[SinkDeclaration, ...] | None,
-    custom_sink: SinkSpec | None,
+    custom_sink: SinkConfig | None,
     runner_kind: str,
     config_path: str,
 ) -> SinkChain:
@@ -291,17 +291,17 @@ def resolve_sink_plan(
     """
     if runner_kind != "sync":
         return SinkChain(selections=(), factories=())
-    selections: tuple[CollectSinkSpec | SinkSpec, ...]
+    selections: tuple[CollectSinkConfig | SinkConfig, ...]
     if sinks is not None:
         selections = sinks
     elif custom_sink is not None:
         selections = (custom_sink,)
     else:
-        selections = (CollectSinkSpec(),)
+        selections = (CollectSinkConfig(),)
     factories: tuple[SinkFactory | None, ...] = tuple(
         (
             resolve_sink_factory(declaration, config_path)
-            if isinstance(declaration, SinkSpec)
+            if isinstance(declaration, SinkConfig)
             else None
         )
         for declaration in selections

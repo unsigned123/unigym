@@ -280,7 +280,7 @@ Sink selection is explicit and mode-free:
 - the one-custom-sink `sink:` shorthand selects that custom sink as the sole
   sink.
 
-The declaration types (`SinkSpec`, `CollectSinkSpec`, `SinkContext`,
+The declaration types (`SinkConfig`, `CollectSinkConfig`, `SinkContext`,
 `SinkFactory`, `SinkDeclaration`) live in `unigym.runner.sinks`; the build
 consumes them as `SyncConfig` and never stores them on `RunSpec`.
 

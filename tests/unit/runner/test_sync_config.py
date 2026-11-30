@@ -8,13 +8,8 @@ import pytest
 
 from unigym._typing import JsonValue
 from unigym.errors import ConfigError
-from unigym.runner.sinks import CollectSinkSpec, SinkSpec
-from unigym.runner.sync_config import (
-    SyncConfig,
-    SyncOutputSpec,
-    SyncReplaySpec,
-    parse_sync_config,
-)
+from unigym.runner.sinks import CollectSinkConfig, SinkConfig
+from unigym.runner.sync_config import SyncConfig, parse_sync_config
 
 
 def _cfg(**overrides: JsonValue) -> dict[str, JsonValue]:
@@ -73,9 +68,9 @@ def test_config_sinks_parse_to_an_ordered_tuple_of_declarations() -> None:
     )
 
     assert isinstance(sync.sinks, tuple)
-    assert isinstance(sync.sinks[0], CollectSinkSpec)
+    assert isinstance(sync.sinks[0], CollectSinkConfig)
     assert (sync.sinks[0].kind, sync.sinks[0].name) == ("collect", "collect")
-    assert isinstance(sync.sinks[1], SinkSpec)
+    assert isinstance(sync.sinks[1], SinkConfig)
     assert sync.sinks[1].name == "bench"
     assert sync.sinks[1].options == {"target_episodes": 2}
     assert sync.custom_sink is None
@@ -86,7 +81,7 @@ def test_single_custom_entry_may_omit_its_name() -> None:
 
     assert sync.sinks is not None
     assert len(sync.sinks) == 1
-    assert isinstance(sync.sinks[0], SinkSpec)
+    assert isinstance(sync.sinks[0], SinkConfig)
     assert sync.sinks[0].name is None
 
 
@@ -94,7 +89,7 @@ def test_collect_entry_name_can_be_overridden() -> None:
     sync = _parse(_cfg(sinks=[{"kind": "collect", "name": "recorded"}]))
 
     assert sync.sinks is not None
-    assert sync.sinks[0] == CollectSinkSpec(name="recorded")
+    assert sync.sinks[0] == CollectSinkConfig(name="recorded")
 
 
 def test_sink_shorthand_populates_the_custom_sink_slot() -> None:
@@ -257,16 +252,18 @@ def test_config_sink_keys_must_be_strings() -> None:
 def test_output_root_and_run_name_resolve_the_default_out_dir() -> None:
     sync = _parse(_cfg(output_root="runs"), run_name="alpha")
 
-    assert sync.output == SyncOutputSpec(out_dir="runs/alpha", output_root="runs")
+    assert sync.out_dir == "runs/alpha"
+    assert sync.output_root == "runs"
+    assert sync.artifacts_dir is None
 
 
-def test_output_dir_and_no_artifacts_override_the_output_spec() -> None:
+def test_output_dir_and_no_artifacts_override_the_output_fields() -> None:
     sync = _parse(_cfg(), args=_args(output_dir="chosen", no_artifacts=True))
 
-    assert sync.output.out_dir == "chosen"
+    assert sync.out_dir == "chosen"
 
 
-def test_replay_flags_parse_into_the_replay_spec() -> None:
+def test_replay_flags_parse_into_the_replay_fields() -> None:
     sync = _parse(
         _cfg(),
         args=_args(
@@ -278,13 +275,11 @@ def test_replay_flags_parse_into_the_replay_spec() -> None:
         ),
     )
 
-    assert sync.replay == SyncReplaySpec(
-        path="trace.jsonl",
-        mode="state",
-        key="obs",
-        strict=True,
-        freeze_rng=True,
-    )
+    assert sync.replay_path == "trace.jsonl"
+    assert sync.replay_mode == "state"
+    assert sync.replay_key == "obs"
+    assert sync.replay_strict is True
+    assert sync.replay_freeze_rng is True
 
 
 def test_external_runner_rejects_sink_and_sinks() -> None:
@@ -306,7 +301,7 @@ def test_external_runner_accepts_an_output_path_without_creating_a_stack() -> No
         runner_kind="external",
     )
 
-    assert sync.output.out_dir == "chosen"
+    assert sync.out_dir == "chosen"
     assert sync.sinks is None
     assert sync.custom_sink is None
-    assert sync.replay.path is None
+    assert sync.replay_path is None

@@ -487,7 +487,7 @@ def main():
     # videos or a previous run's ledger) rotates to the timestamped sibling.
     # The pid tag means a shared-name spawn can never clobber the previous
     # run's ledger.
-    out_dir = sync.output.out_dir
+    out_dir = sync.out_dir
     if out_dir is None:
         raise SystemExit("[collect] error: run output dir is unresolved")
     spawn_dir = out_dir
@@ -511,11 +511,8 @@ def main():
 
     sync = replace(
         sync,
-        output=replace(
-            sync.output,
-            out_dir=out_dir,
-            artifacts_dir=(str(artifacts_dir) if artifacts_dir is not None else None),
-        ),
+        out_dir=out_dir,
+        artifacts_dir=(str(artifacts_dir) if artifacts_dir is not None else None),
     )
 
     # the only construction point: spec -> live session
