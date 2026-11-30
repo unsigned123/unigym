@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<!--
+  tiny_reference.xml - self-authored, MIT-clean MuJoCo fixture for B2a.
+
+  One free-rooted kinematic tree with a hinge joint, a slide joint and a second
+  orthogonal hinge so the reference backend's descriptor mapping can be checked
+  against a non-zero `qpos0`, asymmetric limits, a site and a camera, and so a
+  two-axis actuation can expose the free-joint body-frame angular velocity.
+  MuJoCo primitives only: no mesh, texture, heightfield, include or network
+  reference.
+
+  Compiled order: joints root, shoulder, prism, roll; actuators
+  shoulder_motor, prism_motor, roll_motor; bodies world, base, arm, slider,
+  wrist.
+-->
+<mujoco model="tiny_reference">
+  <compiler angle="radian"/>
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 0.1"/>
+    <body name="base" pos="0 0 0.5">
+      <freejoint name="root"/>
+      <camera name="side" pos="1 0 0.5" xyaxes="0 1 0 -1 0 0"/>
+      <geom name="base_geom" type="box" size="0.06 0.06 0.06" mass="1.0"/>
+      <body name="arm" pos="0 0 -0.1">
+        <joint name="shoulder" type="hinge" axis="0 1 0" range="-1.2 0.7" ref="0.25"/>
+        <geom name="arm_geom" type="capsule" fromto="0 0 0 0 0 -0.2" size="0.03" mass="0.5"/>
+        <site name="probe" pos="0 0 -0.2"/>
+        <body name="slider" pos="0 0 -0.2">
+          <joint name="prism" type="slide" axis="0 0 1" range="-0.1 0.2" ref="0.05"/>
+          <geom name="slider_geom" type="sphere" size="0.02" mass="0.2"/>
+        </body>
+        <body name="wrist" pos="0 0 -0.2">
+          <joint name="roll" type="hinge" axis="1 0 0" range="-1.0 1.0" ref="0.0"/>
+          <geom name="wrist_geom" type="capsule" fromto="0 0 0 0.1 0 0" size="0.02" mass="0.2"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="shoulder_motor" joint="shoulder" ctrlrange="-5 5"/>
+    <motor name="prism_motor" joint="prism" ctrlrange="-2 2"/>
+    <motor name="roll_motor" joint="roll" ctrlrange="-5 5"/>
+  </actuator>
+</mujoco>
