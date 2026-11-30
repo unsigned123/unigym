@@ -642,7 +642,6 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
             env,
             spec.adapter_name or getattr(primary.adapter, "_unigym_name", None),
         ),
-        action_groups=primary.effective_groups,
         control_dt=primary.policy_dt,
     )
     stack.wiring["rewind_providers"].append(RunnerLifecycleProvider(runner))

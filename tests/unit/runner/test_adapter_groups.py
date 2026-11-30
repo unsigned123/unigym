@@ -208,15 +208,16 @@ class _CaptureSink:
 
 def _tick_runner(action_groups):
     sink = _CaptureSink()
+    env = FakeBackend()
+    env.action_groups = () if action_groups is None else tuple(action_groups)
     runner = SyncRunner(
         total_steps=1,
         adapter=ManualAdapter(),
         sampler=None,
         term_group=TerminationGroup(),
-        env=FakeBackend(),
+        env=env,
         sink=sink,
         adapter_joint_targets={("arm", "shoulder"): "position"},
-        action_groups=action_groups,
     )
     return runner, sink
 

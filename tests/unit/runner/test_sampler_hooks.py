@@ -31,6 +31,7 @@ class _ScriptedEnv:
         self.num_envs = 1
         self.device = "cpu"
         self.controls = {}
+        self.action_groups = ()
         self.articulations = {}
         self.observations = SimpleNamespace(command=False, prev_action=False)
         self.obs = _EmptyObs()

@@ -410,6 +410,7 @@ def test_composite_adapter_sync_runner_routes_both_legs_groups(tmp_path, tiny_mj
 
     env = _two_articulation_env(tmp_path, tiny_mjcf, group_name="legs", names=("go1", "go2"))
     adapter = _TwoDogAdapter()
+    env.action_groups = ()
     env.adapter_groups = {"two_dog": (("go1", "legs"), ("go2", "legs"))}
     env.adapter_joint_targets = {
         "two_dog": {

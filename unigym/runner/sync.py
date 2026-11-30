@@ -48,7 +48,6 @@ from unigym.runner.base import StepResult
 from unigym.runtime.actions import (
     LEGAL_ACTION_KINDS,
     NamedAction,
-    OrderedActionGroup,
     OrderedActionConfig,
 )
 from unigym.runtime.bridge import RewindBoundary
@@ -251,10 +250,6 @@ class SyncRunner:
             value (and a run with a sampler and no period fails loud).  The
             run's ``policies`` bindings supply it through
             :func:`unigym.runtime.actions.resolve_control_dt`.
-        action_groups: optional effective action table (authored groups +
-            backend-declared prop groups).  When present, every tick exposes
-            ``bundle["action_group_values"]`` for sinks/watchers/trace; it is
-            consumer metadata, never an action identity or routing input.
         values: optional run-scoped :class:`~unigym.values.ValueStore`.  Each
             tick snapshots it into ``bundle["step"].values``; an episode-end
             tick snapshots it again into ``bundle["final_step"].values`` after
@@ -298,7 +293,6 @@ class SyncRunner:
         reset_mask_fn=None,
         auto_reset: bool = True,
         adapter_joint_targets: Mapping[tuple[str, str], str] | None = None,
-        action_groups: Sequence[OrderedActionGroup] | None = None,
         control_dt: float | None = None,
     ) -> SyncRunner:
         """Build the one default SyncRunner from the run's constructed resources.
@@ -327,7 +321,6 @@ class SyncRunner:
             replay=replay,
             auto_reset=auto_reset,
             adapter_joint_targets=adapter_joint_targets,
-            action_groups=action_groups,
             control_dt=control_dt,
             values=values,
             writer=writer,
@@ -351,7 +344,6 @@ class SyncRunner:
         replay: TraceReplay | None = None,
         auto_reset: bool = True,
         adapter_joint_targets: Mapping[tuple[str, str], str] | None = None,
-        action_groups: Sequence[OrderedActionGroup] | None = None,
         control_dt: float | None = None,
         values: ValueStore | None = None,
         writer: ShardWriter | None = None,
@@ -363,6 +355,7 @@ class SyncRunner:
         if isinstance(total_steps, bool) or not isinstance(total_steps, int) or total_steps < 0:
             raise ValueError(f"total_steps must be a non-negative int, got {total_steps!r}")
         self.total_steps = total_steps
+        num_envs = int(env.num_envs)
         self.adapter = adapter
         self.sampler = sampler
         self.term_group = term_group
@@ -381,7 +374,6 @@ class SyncRunner:
         self.adapter_name = getattr(adapter, "_unigym_name", None) or type(adapter).__name__
         resolved_dt = control_dt if control_dt is not None else getattr(adapter, "control_dt", None)
         self.control_dt = None if resolved_dt is None else float(resolved_dt)
-        self.controls = dict(getattr(env, "controls", None) or {})
         # v104.3: the build-time policies partition names exactly the
         # (articulation, joint) rows this adapter owns, with the target kind
         # each joint expects.  None = no control surface (test doubles /
@@ -390,13 +382,6 @@ class SyncRunner:
             None
             if adapter_joint_targets is None
             else _normalize_joint_targets(adapter_joint_targets, self.adapter_name)
-        )
-        # authoring projection for sinks/watchers/trace: the effective action
-        # table (authored groups + backend-declared prop groups).  Additive
-        # bundle data only -- never an action identity and never backend input.
-        self.action_groups = None if not action_groups else tuple(action_groups)
-        self._action_spec = (
-            None if self.action_groups is None else OrderedActionConfig(self.action_groups)
         )
         # rewind seam: the resumable loop counter + the snapshot's
         # iteration state, both written only by the rewind controller
@@ -408,19 +393,18 @@ class SyncRunner:
         self._cmd = None
         self._obs_frame = None
         # episode facts: per-env reset sample/legality and the run identity
-        # (stamped on the env by the run build).  Test doubles may carry no
-        # env surface at all; those facts then stay empty while the
-        # historical runner behavior is untouched.
-        self._num_envs = int(getattr(env, "num_envs", 0) or 0)
+        # (stamped on the env by the run build).  The env is the single owner
+        # of ``num_envs``; these per-env arrays are a construction-time
+        # snapshot, not a cached copy of the fact.
         # per-env EPISODE-LOCAL policy step counter: frame 0 is tick 1 and the
         # tick resets to 0 on that env's reset (never the global run step).
-        self._episode_step = [0] * self._num_envs
+        self._episode_step = [0] * num_envs
         # per-env open/closed lifecycle: an env is open until an explicit
         # terminate(reset=False); only reset(env_ids) reopens it.
-        self._closed = [False] * self._num_envs
-        self._reset_samples: list[dict[str, np.ndarray] | None] = [None] * self._num_envs
-        self._reset_valid: list[bool | None] = [None] * self._num_envs
-        self._reset_reason: list[str | None] = [None] * self._num_envs
+        self._closed = [False] * num_envs
+        self._reset_samples: list[dict[str, np.ndarray] | None] = [None] * num_envs
+        self._reset_valid: list[bool | None] = [None] * num_envs
+        self._reset_reason: list[str | None] = [None] * num_envs
         self.run_identity = getattr(env, "run_identity", None)
         self._outputs_closed = False
 
@@ -510,7 +494,7 @@ class SyncRunner:
     # ------------------------------------------------------------------ #
     def _record_reset_facts(self, env_ids) -> None:
         """Capture the post-reset/pre-policy-step sample + legality per env."""
-        if self._num_envs <= 0:
+        if int(self.env.num_envs) <= 0:
             return
         snapshot = self.env.obs.snapshot()
         arrays = _reset_sample_arrays(snapshot)
@@ -599,24 +583,24 @@ class SyncRunner:
                 f"sink.drain_terminations returned {type(drained).__name__}, "
                 f"expected a Mapping[int, Termination]"
             )
+        num_envs = int(self.env.num_envs)
         stamped: dict[int, Termination] = {}
         for raw_env_id, termination in drained.items():
             if isinstance(raw_env_id, bool):
                 raise TypeError(
                     f"sink.drain_terminations env id {raw_env_id!r} is a bool; "
-                    f"expected an integer in [0, {self._num_envs})"
+                    f"expected an integer in [0, {num_envs})"
                 )
             try:
                 env_id = operator.index(raw_env_id)
             except TypeError as err:
                 raise TypeError(
                     f"sink.drain_terminations env id {raw_env_id!r} is not an "
-                    f"integer; expected a key in [0, {self._num_envs})"
+                    f"integer; expected a key in [0, {num_envs})"
                 ) from err
-            if env_id < 0 or env_id >= self._num_envs:
+            if env_id < 0 or env_id >= num_envs:
                 raise ValueError(
-                    f"sink.drain_terminations env id {env_id!r} is outside "
-                    f"[0, {self._num_envs})"
+                    f"sink.drain_terminations env id {env_id!r} is outside " f"[0, {num_envs})"
                 )
             stamped[env_id] = self._stamp_custom_termination(
                 env_id, termination, what="sink.drain_terminations"
@@ -701,6 +685,7 @@ class SyncRunner:
             raise TypeError(
                 f"{what} must be an int or a 1-D sequence of ints, " f"got {type(env_ids).__name__}"
             )
+        num_envs = int(self.env.num_envs)
         ids: list[int] = []
         for raw_id in raw:
             if isinstance(raw_id, bool):
@@ -709,11 +694,10 @@ class SyncRunner:
                 env_id = operator.index(raw_id)
             except TypeError as err:
                 raise TypeError(
-                    f"{what} id {raw_id!r} is not an integer; expected a key in "
-                    f"[0, {self._num_envs})"
+                    f"{what} id {raw_id!r} is not an integer; expected a key in " f"[0, {num_envs})"
                 ) from err
-            if env_id < 0 or env_id >= self._num_envs:
-                raise ValueError(f"{what} id {env_id!r} is outside [0, {self._num_envs})")
+            if env_id < 0 or env_id >= num_envs:
+                raise ValueError(f"{what} id {env_id!r} is outside [0, {num_envs})")
             ids.append(env_id)
         if not allow_empty and not ids:
             raise ValueError(f"{what} must name at least one env")
@@ -733,23 +717,24 @@ class SyncRunner:
                 f"terminate terminations must be a Mapping[int, Termination], "
                 f"got {type(terminations).__name__}"
             )
+        num_envs = int(self.env.num_envs)
         facts: dict[int, Termination] = {}
         for raw_env_id, termination in terminations.items():
             if isinstance(raw_env_id, bool):
                 raise TypeError(
                     f"terminate terminations env id {raw_env_id!r} is a bool; "
-                    f"expected an integer in [0, {self._num_envs})"
+                    f"expected an integer in [0, {num_envs})"
                 )
             try:
                 env_id = operator.index(raw_env_id)
             except TypeError as err:
                 raise TypeError(
                     f"terminate terminations env id {raw_env_id!r} is not an "
-                    f"integer; expected a key in [0, {self._num_envs})"
+                    f"integer; expected a key in [0, {num_envs})"
                 ) from err
-            if env_id < 0 or env_id >= self._num_envs:
+            if env_id < 0 or env_id >= num_envs:
                 raise ValueError(
-                    f"terminate terminations env id {env_id!r} is outside " f"[0, {self._num_envs})"
+                    f"terminate terminations env id {env_id!r} is outside " f"[0, {num_envs})"
                 )
             facts[env_id] = self._stamp_custom_termination(
                 env_id, termination, what="terminate terminations"
@@ -793,12 +778,12 @@ class SyncRunner:
             record=record,
             obs=obs_snapshot,
             env_id=None,
-            num_envs=self._num_envs,
+            num_envs=int(env.num_envs),
             device=env.device,
             backend=str(getattr(env, "_backend_label", None) or type(env).__name__),
             query_factory=_query_factory,
             articulations=getattr(env, "articulations", None) or {},
-            controls=getattr(env, "controls", None) or {},
+            controls=env.controls,
         )
 
     def _reset_chain(self, due: torch.Tensor, *, reset_sampler: bool = True) -> None:
@@ -902,6 +887,7 @@ class SyncRunner:
                 f"reset({closed_ids}) to start a new episode before stepping"
             )
         adapter, sampler, env = self.adapter, self.sampler, self.env
+        num_envs = int(env.num_envs)
         device = env.device
         policy_dt = self.control_dt
         cmd = self._cmd
@@ -935,15 +921,15 @@ class SyncRunner:
         # the group's configured target.
         self._validate_targets(targets)
         # 3b) authoring projection for consumers: one value row per effective
-        # group, in group-joint order.  Absent table -> None (no projection).
-        group_values = (
-            None if self._action_spec is None else self._action_spec.project_groups(targets)
-        )
+        # group, in group-joint order.  The env owns the table; an empty table
+        # yields no projection.
+        groups = env.action_groups
+        group_values = None if not groups else OrderedActionConfig(groups).project_groups(targets)
         # 4) physics (interval DR events applied internally)
         step = env.step(targets, raw_action=raw, cmd=cmd)
         # episode-local clock: every env advances one policy tick in its OWN
         # episode; a reset below returns that env to tick 0.
-        for i in range(self._num_envs):
+        for i in range(num_envs):
             self._episode_step[i] += 1
         # 5) command resample (self-commanding adapter: cmd stays None)
         if sampler is not None:
@@ -1017,7 +1003,7 @@ class SyncRunner:
                     "reset_valid": self._reset_valid[ei],
                     "reset_reason": self._reset_reason[ei],
                 }
-                for ei in range(self._num_envs)
+                for ei in range(num_envs)
             }
             # the tick context is a boundary snapshot: sink publications during
             # on_step are deliberately absent from it and present in final_step.
@@ -1197,6 +1183,7 @@ class SyncRunner:
         if not self._started:
             self._start()
         env = self.env
+        num_envs = int(env.num_envs)
         device = env.device
         due = torch.tensor(ids, dtype=torch.int64, device=device)
         record = env.record()
@@ -1214,9 +1201,9 @@ class SyncRunner:
                 "reset_valid": self._reset_valid[env_id],
                 "reset_reason": self._reset_reason[env_id],
             }
-            for env_id in range(self._num_envs)
+            for env_id in range(num_envs)
         }
-        terminated = torch.zeros(self._num_envs, dtype=torch.bool, device=device)
+        terminated = torch.zeros(num_envs, dtype=torch.bool, device=device)
         terminated[due] = True
         terminations_bundle = {
             env_id: EpisodeTermination.from_terminations((facts[env_id],)) for env_id in ids

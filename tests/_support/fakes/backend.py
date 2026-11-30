@@ -15,7 +15,7 @@ import torch
 
 from unigym.env.backends.base import EnvBackend, EnvStep
 from unigym.env.obs import ObservationConfig, ObservationRegistry, build_observation_schema
-from unigym.runtime.actions import NamedAction
+from unigym.runtime.actions import NamedAction, OrderedActionGroup
 from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
 ARTICULATION_NAME = "arm"
@@ -70,6 +70,7 @@ class FakeBackend(EnvBackend):
         self.device = "cpu"
         self.joint_names = names
         self.due_rows = due
+        self.action_groups: tuple[OrderedActionGroup, ...] = ()
         self._closed = False
         self._joint_pos = torch.zeros(num_envs, len(names), dtype=torch.float32, device=self.device)
         self._prev_action = torch.zeros_like(self._joint_pos)
