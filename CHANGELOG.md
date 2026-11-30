@@ -28,6 +28,7 @@ Migration:
 | `SinkSpec` / `CollectSinkSpec` | `SinkConfig` / `CollectSinkConfig` |
 | `WatchSpec` / `ProbeRequest` / `CollisionPairSpec` | `WatchConfig` / `ProbeConfig` / `CollisionPairConfig` |
 | `AssetFieldSpec` | `AssetFieldConfig` |
+| `AssetPlan` / `CameraFrameSpec` / `SpawnSpec` | `AssetResolver` / `CameraFrameContract` / `SpawnCommand` |
 | `ResolvedControlPlan` / `ScenePlan` / `SinkPlan` | `ControlSet` / `ScenePresetResolution` / `SinkChain` |
 | `SyncOutputSpec` / `SyncReplaySpec` | `SyncConfig` output and `replay_*` fields |
 

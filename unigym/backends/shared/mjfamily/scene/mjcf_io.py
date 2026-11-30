@@ -2,7 +2,7 @@
 
 Prop fragments and sealed test references are MJCF documents.  Asset leaves
 inside them (``<mesh file=...>`` / ``<texture file=...>``) are resolved by
-the composition boundary (:class:`unigym.assets.plan.AssetPlan`) before the
+the composition boundary (:class:`unigym.assets.plan.AssetResolver`) before the
 document reaches this loader; this module never expands placeholders and
 never resolves a ``pack:`` reference or a legacy asset anchor.
 
@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
 _FILE_ATTRIBUTE_RE = re.compile(r"""file\s*=\s*(['"])(.*?)\1""")
 """One MJCF ``file=`` attribute value (mesh/texture/include leaves)."""
@@ -68,7 +68,7 @@ def load_spec(path):
         raise ValueError(
             f"MJCF document {resolved} still carries an unresolved asset "
             f"reference {unresolved!r}; resolve it at the composition "
-            "boundary (unigym.assets.plan.AssetPlan) -- old token and pack "
+            "boundary (unigym.assets.plan.AssetResolver) -- old token and pack "
             "content is not migrated"
         )
     return mujoco.MjSpec.from_file(str(resolved))
@@ -87,7 +87,7 @@ def _require_absolute_file(path: str | Path, what: str) -> Path:
     return candidate
 
 
-def load_asset_spec(path: str | Path, asset_plan: AssetPlan):
+def load_asset_spec(path: str | Path, asset_plan: AssetResolver):
     """Load one file-backed MJCF asset with the MVP closure policy.
 
     A document with no placeholder and no ``pack:`` leaf loads in place
@@ -122,7 +122,7 @@ def load_asset_spec(path: str | Path, asset_plan: AssetPlan):
     if unresolved is not None:
         raise ValueError(
             f"asset {str(resolved_path)!r} still carries an unresolved asset "
-            f"reference {unresolved!r} after AssetPlan resolution; make the "
+            f"reference {unresolved!r} after AssetResolver resolution; make the "
             f"document self-contained or use absolute/pack: leaves"
         )
     relative = [

@@ -22,7 +22,7 @@ S2.1 additions (cabinet pilot): joint anchor ``pos``; per-geom
 (:class:`TextureDef` / :class:`MaterialDef`).  A texture ``file`` is the
 ONE path-like string in the IR: it is opaque data here (no IO, no
 resolution) and is resolved to an absolute path by the composition
-boundary (:class:`unigym.assets.plan.AssetPlan`) before a renderer sees
+boundary (:class:`unigym.assets.plan.AssetResolver`) before a renderer sees
 it; the renderer performs no placeholder or ``pack:`` resolution.
 Material/texture references stay logical names (MatRef) that the attach
 pass namespaces like every other element name.

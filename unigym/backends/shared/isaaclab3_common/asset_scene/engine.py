@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from unigym.assets.asset_ref import AssetRef
-from unigym.assets.plan import AssetPlan, resolve_asset_instance
+from unigym.assets.plan import AssetResolver, resolve_asset_instance
 from unigym.backends.shared.isaaclab3_common.cfg_classes import IsaacLabCfgClasses
 from unigym.backends.shared.isaaclab3_common.static_shapes import build_static_payload_fields
 from unigym.scenes.artifacts import ASSET_SCENE_DIGEST_VERSION, asset_instance_rows
@@ -167,7 +167,7 @@ class AssetSceneEngine:
             _inspect_usd_authoring if inspect_usd_authoring is None else inspect_usd_authoring
         )
 
-    def compose(self, scene: Scene, asset_plan: AssetPlan | None) -> ComposedAssetScene:
+    def compose(self, scene: Scene, asset_plan: AssetResolver | None) -> ComposedAssetScene:
         """Compose one neutral scene into IsaacLab asset fields and rows.
 
         Args:
@@ -217,7 +217,7 @@ class AssetSceneEngine:
             if asset_plan is None:
                 raise ValueError(
                     "scene composition requires an asset plan: build a pack "
-                    "runtime at the composition boundary and pass its AssetPlan"
+                    "runtime at the composition boundary and pass its AssetResolver"
                 )
             plan = asset_plan
             for entry in sorted(scene.asset_instances, key=lambda item: item.id):

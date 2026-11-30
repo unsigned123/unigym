@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from unigym.scripts.spawn_spec import (  # noqa: F401 (facade)
     BACKENDS,
-    SpawnSpec,
+    SpawnCommand,
     build_spawn,
     cmd_bash,
     cmd_probe,

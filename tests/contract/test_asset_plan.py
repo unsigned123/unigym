@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from unigym.assets.plan import AssetPlan
+from unigym.assets.plan import AssetResolver
 from unigym.core.paths import PlaceholderError, expand_placeholders
 from unigym.pack_api import PackLoader, discover
 from unigym.props.asset_ir import AssetDefinition, Body, MeshDef, TextureDef
@@ -60,8 +60,8 @@ def runtime(tmp_path: Path) -> PackLoader:
 
 
 @pytest.fixture()
-def plan(runtime: PackLoader) -> AssetPlan:
-    return AssetPlan(runtime)
+def plan(runtime: PackLoader) -> AssetResolver:
+    return AssetResolver(runtime)
 
 
 def _asset() -> AssetDefinition:
@@ -74,7 +74,7 @@ def _asset() -> AssetDefinition:
 
 
 def test_asset_plan_resolves_pack_mesh_and_texture_to_absolute(
-    plan: AssetPlan, runtime: PackLoader
+    plan: AssetResolver, runtime: PackLoader
 ) -> None:
     """A pack-qualified mesh and texture resolve to absolute package paths."""
     resolved = plan.resolve_definition(_asset())
@@ -83,7 +83,7 @@ def test_asset_plan_resolves_pack_mesh_and_texture_to_absolute(
     assert resolved.textures[0].file == str(runtime.resource(PACK, CANONICAL_TEXTURE))
 
 
-def test_asset_plan_preserves_every_other_definition_field(plan: AssetPlan) -> None:
+def test_asset_plan_preserves_every_other_definition_field(plan: AssetResolver) -> None:
     """Resolving declaration files changes only the file strings."""
     original = _asset()
 
@@ -98,7 +98,7 @@ def test_asset_plan_preserves_every_other_definition_field(plan: AssetPlan) -> N
 
 
 def test_asset_plan_resolves_document_placeholders_and_pack_leaves(
-    plan: AssetPlan, runtime: PackLoader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    plan: AssetResolver, runtime: PackLoader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A document expands its token and resolves its ``pack:`` file leaf."""
     monkeypatch.setenv("UNIGYM_DEPS_ROOT", str(tmp_path))
@@ -127,7 +127,7 @@ def test_asset_plan_resolves_document_placeholders_and_pack_leaves(
     ids=["double-space", "single", "single-space"],
 )
 def test_asset_plan_resolves_tolerantly_spelled_pack_leaves(
-    plan: AssetPlan, runtime: PackLoader, attribute: str, quote: str
+    plan: AssetResolver, runtime: PackLoader, attribute: str, quote: str
 ) -> None:
     """Whitespace and single/double quotes around ``file=`` all resolve."""
     document = (
@@ -151,7 +151,7 @@ def test_pack_reference_without_context_is_a_teaching_error() -> None:
 
 
 @pytest.mark.parametrize("token", ["UNIGYM_ASSET_ROOT", "UNIGYM_ASSET_PACK"])
-def test_removed_asset_tokens_are_rejected(token: str, plan: AssetPlan) -> None:
+def test_removed_asset_tokens_are_rejected(token: str, plan: AssetResolver) -> None:
     """The removed asset anchors are a teaching error, even with a context."""
     with pytest.raises(PlaceholderError, match="was removed by the asset cutover"):
         expand_placeholders("${" + token + "}/generators/x.png", plan)
@@ -262,7 +262,7 @@ def _template_config(name: str) -> dict:
 
 
 def test_prop_template_resolves_generated_asset_files(
-    pack_template: str, plan: AssetPlan, runtime: PackLoader
+    pack_template: str, plan: AssetResolver, runtime: PackLoader
 ) -> None:
     """A template's pack-qualified mesh and texture become absolute at the boundary."""
     from unigym.props.templates import resolve_prop_entries
@@ -278,7 +278,7 @@ def test_prop_template_resolves_generated_asset_files(
 
 
 def test_prop_manager_stores_absolute_generated_asset_files(
-    pack_template: str, plan: AssetPlan, runtime: PackLoader, tmp_path: Path
+    pack_template: str, plan: AssetResolver, runtime: PackLoader, tmp_path: Path
 ) -> None:
     """PropManager.asset_definitions carries the boundary-resolved files."""
     from tests._support.backends import prop_faces

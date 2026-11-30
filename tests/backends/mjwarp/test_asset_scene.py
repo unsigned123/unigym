@@ -42,10 +42,10 @@ def _require_warp_lane() -> None:
 
 def _asset_plan():
     """A real empty asset boundary (absolute fixture paths need no pack)."""
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.packs.loader import discover
 
-    return AssetPlan(discover([]))
+    return AssetResolver(discover([]))
 
 
 def _write(tmp_path: Path, name: str, text: str) -> Path:

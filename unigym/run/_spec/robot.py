@@ -21,7 +21,7 @@ from unigym.robots.base import validate_body_bindings
 from unigym.runtime.actions import OrderedActionConfig
 
 if TYPE_CHECKING:
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.backends.bindings import BackendBindings
     from unigym.capabilities.specs import BackendSpec
     from unigym.robots.base import CanonicalBodyId, RobotProfile
@@ -226,7 +226,7 @@ def effective_profile(
 def prepare_articulation_models(
     articulations: Sequence[ArticulationConfig],
     backend: BackendSpec,
-    asset_plan: AssetPlan | None,
+    asset_plan: AssetResolver | None,
     injected: Mapping[str, RobotProfile] | None = None,
 ) -> tuple[ArticulationConfig, ...]:
     """Select and resolve the backend's asset format for every articulation.
@@ -288,7 +288,7 @@ def prepare_articulation_models(
 
 
 def _selected_asset_path(
-    profile: RobotProfile, asset_format: str, asset_plan: AssetPlan | None
+    profile: RobotProfile, asset_format: str, asset_plan: AssetResolver | None
 ) -> str | None:
     """The effective profile's selected-format asset path, when resolvable."""
     assets = profile.assets
@@ -310,7 +310,7 @@ def _effective_contacts(build: ProfileBuild) -> ContactSensorInventory | None:
 def contact_declarations(
     builds: Mapping[str, ProfileBuild],
     *,
-    asset_plan: AssetPlan | None = None,
+    asset_plan: AssetResolver | None = None,
 ) -> tuple[dict[str, dict[str, tuple[str, ...]]], dict[str, str]]:
     """Per-articulation native body-set declarations for robot refs.
 
@@ -396,7 +396,7 @@ def control_profiles(
 def realize_profiles(
     bindings: BackendBindings,
     builds: Mapping[str, ProfileBuild],
-    asset_plan: AssetPlan | None,
+    asset_plan: AssetResolver | None,
 ) -> dict[str, object] | None:
     """Build every backend robot realization through the injected seam.
 

@@ -21,7 +21,7 @@ import os
 # (128-thread mystery).  The setdefault runs at MODULE LEVEL, before any
 # other unigym import (nothing but stdlib above), so torch initializes
 # its pools small.  Scope = the daemon process ONLY: the marker var
-# tells SpawnSpec.full_env to strip the key again when building CHILD
+# tells SpawnCommand.full_env to strip the key again when building CHILD
 # env, so runs keep their shell env contract (a pre-existing user value
 # is never overridden and arms no marker; an explicit per-run value via
 # RunStartConfig.env rides env_force and wins regardless).

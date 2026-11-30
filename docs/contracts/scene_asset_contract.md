@@ -135,7 +135,7 @@ Asset paths resolve once at the composition boundary through
 `unigym.assets.plan`:
 
 ```python
-AssetPlan.resolve(value) -> str
+AssetResolver.resolve(value) -> str
 select_asset_format(asset, backend_formats) -> str
 resolve_asset_instance(asset, asset_plan, formats) -> tuple[str, str]
 ```
@@ -154,7 +154,7 @@ Rules:
    `${UNIGYM_ASSET_ROOT}` and `${UNIGYM_ASSET_PACK}` are teaching
    `PlaceholderError`s.
 5. There is no CWD-relative fallback, no environment-variable asset root, and
-   no module-level asset runtime. `AssetPlan` is passed explicitly.
+   no module-level asset runtime. `AssetResolver` is passed explicitly.
 6. `describe` never receives the resolved path; only the declared `AssetRef`
    mapping.
 
@@ -166,7 +166,7 @@ Rules:
   `MjSpec.from_file`, preserving ordinary document-relative includes and
   `file=` leaves;
 - otherwise the document text resolves once through
-  `AssetPlan.resolve_document`; if any `${` or `pack:` marker remains, it
+  `AssetResolver.resolve_document`; if any `${` or `pack:` marker remains, it
   fails closed;
 - a rewritten document loads through `MjSpec.from_string`, which has no
   document base, so every remaining `file=` leaf must be absolute. A relative
@@ -237,7 +237,7 @@ neutral scene:
   and rows; `attach(cfg.scene, composed, ...)` assigns the fields **before**
   `InteractiveScene` clones the scene.
 
-An `AssetPlan` is required only when the scene declares asset instances.
+An `AssetResolver` is required only when the scene declares asset instances.
 Declaring both `static_shapes` and a scene provider is a teaching error
 (`static_shapes` + composed scene cannot both be composed). IsaacLab 2 still
 rejects `content` (no content router) and the run layer still rejects
@@ -317,6 +317,6 @@ IsaacLab 2:
 | field/prim collision | teaching `ValueError` naming the field |
 | non-primitive `Instance` | teaching `ValueError`: use `AssetInstance` or MuJoCo |
 | `static_shapes` plus a scene provider | teaching `ValueError`; declare one |
-| asset scene without an `AssetPlan` | teaching `ValueError`; pass an `AssetPlan` |
+| asset scene without an `AssetResolver` | teaching `ValueError`; pass an `AssetResolver` |
 | `content` | existing `ConfigError` / `ValueError` (no content router) |
 | `world_base` | existing `ConfigError` (`world_base_consumer=False`) |

@@ -34,7 +34,7 @@ from .base import (
 from . import providers  # noqa: F401
 
 if TYPE_CHECKING:
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
 
 def build_prop_manager(
@@ -44,7 +44,7 @@ def build_prop_manager(
     device: str = "cpu",
     base_dir: str | None = None,
     backend: str | None = None,
-    asset_plan: AssetPlan | None = None,
+    asset_plan: AssetResolver | None = None,
     prop_backend: Callable[[], object] | None = None,
     mujoco_prop_backend: Callable[[], object] | None = None,
 ) -> PropManager | None:

@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:  # pragma: no cover - typing-only (mujoco optional runtime)
     import mujoco
 
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.props.asset_ir import AssetDefinition
 
 from unigym.core.region import RegionDefinition
@@ -339,7 +339,7 @@ def _remove_base_floor(spec) -> None:
             spec.delete(geom)
 
 
-def compose_scene(scene, asset_plan: AssetPlan):
+def compose_scene(scene, asset_plan: AssetResolver):
     """Build one neutral scene into a fresh MjSpec (pre-compile).
 
     Accepts the closed IR :class:`~unigym.scenes.scene_ir.Scene` only.
@@ -368,7 +368,7 @@ def compose_scene(scene, asset_plan: AssetPlan):
     if asset_plan is None:
         raise ValueError(
             "scene composition requires an asset plan: build a pack runtime "
-            "at the composition boundary and pass its AssetPlan"
+            "at the composition boundary and pass its AssetResolver"
         )
     validate_asset_scene(scene)
     spec = mujoco.MjSpec.from_string(_SCENE_MODEL.format(name=scene.name))
@@ -479,7 +479,7 @@ def _apply_options(mujoco, spec, hints) -> None:
         opt.noslip_iterations = int(hints["noslip_iterations"])
 
 
-def _add_scene_materials(mujoco, spec, materials, asset_plan: AssetPlan) -> None:
+def _add_scene_materials(mujoco, spec, materials, asset_plan: AssetResolver) -> None:
     """Declare the scene's textures + materials (declaration order).
 
     The material texture reference is declared at the MJCF ``texture=``
@@ -685,7 +685,7 @@ def _disable_asset_collision(root) -> None:
 
 
 def _add_asset_instance(
-    spec, scene_name: str, instance: AssetInstance, asset_plan: AssetPlan
+    spec, scene_name: str, instance: AssetInstance, asset_plan: AssetResolver
 ) -> str:
     """Resolve, validate and attach one file-backed MJCF asset instance.
 
@@ -725,7 +725,7 @@ def _add_asset_instance(
     return path
 
 
-def _add_prop_instance(spec, scene_name, instance, asset_plan: AssetPlan) -> dict:
+def _add_prop_instance(spec, scene_name, instance, asset_plan: AssetResolver) -> dict:
     """Resolve + attach one non-primitive generator instance at its pose.
 
     The EXISTING props path does the assembly (resolve -> IR payload ->
@@ -861,7 +861,7 @@ def attach_composed(spec, composed, frame: str) -> Mapping[str, object]:
     return composed.regions
 
 
-def attach_scene_definition(spec, scene: Scene, asset_plan: AssetPlan) -> object:
+def attach_scene_definition(spec, scene: Scene, asset_plan: AssetResolver) -> object:
     """Compose + attach one scene INTO a base spec (compatibility wrapper).
 
     The historical seam keeps its exact bytes: compose then attach at the

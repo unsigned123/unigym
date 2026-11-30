@@ -17,7 +17,7 @@ from unigym.robots.base import RobotProfile
 if TYPE_CHECKING:  # pragma: no cover - typing-only
     from isaaclab.assets import ArticulationCfg
 
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.scenes.articulation import ArticulationConfig
 
 __all__ = ["articulation_cfg", "build_robot_realization"]
@@ -82,7 +82,7 @@ def build_robot_realization(
     *,
     spec: ArticulationConfig,
     params: Mapping[str, JsonValue],
-    asset_plan: AssetPlan | None = None,
+    asset_plan: AssetResolver | None = None,
 ) -> object:
     """Build the isaaclab realization of one neutral robot profile.
 

@@ -97,7 +97,7 @@ EVERY other property (resolution, kind, types, hfov, depth_type, clips,
 
 
 @dataclass(frozen=True)
-class CameraFrameSpec:
+class CameraFrameContract:
     """Shape/dtype contract of one served camera frame."""
 
     key: str
@@ -107,7 +107,7 @@ class CameraFrameSpec:
     camera: str
 
 
-def validate_image_frame(req: CameraFrameSpec, val: torch.Tensor, num_envs: int) -> None:
+def validate_image_frame(req: CameraFrameContract, val: torch.Tensor, num_envs: int) -> None:
     """Shape/dtype validation for one camera frame (offline-testable)."""
     expected = (num_envs, *req.shape)
     if tuple(val.shape) != expected:
@@ -172,10 +172,10 @@ class CameraManager:
         self._last_read: dict[str, float] = {}
         self.num_envs: int | None = None
         self.device: str | torch.device | None = None
-        self._requests: dict[str, CameraFrameSpec] = {}
+        self._requests: dict[str, CameraFrameContract] = {}
         for spec in self.specs:
             for key in spec.keys():
-                self._requests[key] = CameraFrameSpec(
+                self._requests[key] = CameraFrameContract(
                     key, spec.frame_shape(key), spec.frame_dtype(key), "camera", spec.name
                 )
 
@@ -195,7 +195,7 @@ class CameraManager:
         """Manager-native keys only (``cam/<name>/<type>``)."""
         return {k for k in self._requests if k.startswith("cam/")}
 
-    def frame_request(self, key: str) -> CameraFrameSpec | None:
+    def frame_request(self, key: str) -> CameraFrameContract | None:
         """The frame contract of one served key (None if absent)."""
         return self._requests.get(key)
 
@@ -251,7 +251,7 @@ class CameraManager:
         Frames of cameras whose render schedule is not due are served from
         the last read (stale); pre-render placeholders are substituted per
         the module docstring.  Every returned tensor is validated against
-        its :class:`CameraFrameSpec` (shape + dtype) — fail-fast on
+        its :class:`CameraFrameContract` (shape + dtype) — fail-fast on
         annotator surprises.  The due check is WALL-CLOCK per
         camera (§16.1); no policy clock keeps the legacy counter bitwise.
         """

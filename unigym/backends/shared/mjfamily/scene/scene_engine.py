@@ -24,7 +24,7 @@ from unigym.scenes.scene_ir import Scene
 from .scene_render import ComposedScene, attach_composed, compose_scene
 
 if TYPE_CHECKING:
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
 NAME = "mujoco"
 
@@ -48,7 +48,7 @@ class MujocoSceneEngine:
 
     name = NAME
 
-    def compose(self, scene: Scene, asset_plan: AssetPlan) -> ComposedScene:
+    def compose(self, scene: Scene, asset_plan: AssetResolver) -> ComposedScene:
         """Build the composed scene product (pre-compile spec + regions)."""
         return compose_scene(scene, asset_plan)
 
@@ -122,7 +122,7 @@ def resolve_scene_engine(name: str = NAME) -> MujocoSceneEngine:
 
 
 def compose_and_attach(
-    base: object, scene: Scene, asset_plan: AssetPlan, frame: str | None = None
+    base: object, scene: Scene, asset_plan: AssetResolver, frame: str | None = None
 ) -> Mapping[str, object]:
     """Compose *scene* through the engine and attach it at one frame.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from unigym.assets.asset_ref import AssetRef, AssetRefError
-from unigym.assets.plan import AssetPlan
+from unigym.assets.plan import AssetResolver
 from unigym.backends.shared.isaaclab3_common.asset_scene.artifacts import (
     write_asset_scene_artifacts,
 )
@@ -120,8 +120,8 @@ def _cfg_rot(wxyz):
     return to_isaaclab_cfg(wxyz)
 
 
-def _asset_plan() -> AssetPlan:
-    return AssetPlan(discover([]))
+def _asset_plan() -> AssetResolver:
+    return AssetResolver(discover([]))
 
 
 def _usd_file(tmp_path, name: str = "cup.usd"):

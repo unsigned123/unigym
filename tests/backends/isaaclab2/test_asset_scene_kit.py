@@ -53,9 +53,9 @@ def _asset_scene(
 
 
 def _asset_plan(cartpole_pack):
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
-    return AssetPlan(cartpole_pack)
+    return AssetResolver(cartpole_pack)
 
 
 def _provider(scene: Scene) -> str:

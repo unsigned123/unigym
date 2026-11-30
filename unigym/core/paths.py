@@ -23,7 +23,7 @@ Tokens:
 ``${UNIGYM_ASSET_ROOT}`` and ``${UNIGYM_ASSET_PACK}`` were removed from
 the known-token vocabulary: an asset is addressed by a ``pack:`` reference
 or an absolute path, resolved once at the composition boundary through an
-:class:`unigym.assets.plan.AssetPlan`.  A ``pack:`` reference without a
+:class:`unigym.assets.plan.AssetResolver`.  A ``pack:`` reference without a
 context is a :class:`PlaceholderError`; there is no bare-relative or
 legacy-token fallback.
 
@@ -129,7 +129,7 @@ def _resolve_pack_ref(value: str, context: _PackRefResolver | None) -> str:
     if context is None:
         raise PlaceholderError(
             f"asset reference {value!r} requires an explicit asset context: "
-            "build an AssetPlan from the pack loader at the composition "
+            "build an AssetResolver from the pack loader at the composition "
             "boundary and pass it to expansion; there is no ambient or global "
             "runtime"
         )

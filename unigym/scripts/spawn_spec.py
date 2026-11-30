@@ -228,10 +228,10 @@ def worker_args(serve_camera: str | None, state_dir: str, log_path: Path | None)
 
 
 # --------------------------------------------------------------------------- #
-# SpawnSpec: structured description of one launch + .command()/.spawn()/.exec()
+# SpawnCommand: structured description of one launch + .command()/.spawn()/.exec()
 # --------------------------------------------------------------------------- #
 @dataclass
-class SpawnSpec:
+class SpawnCommand:
     backend: str  # canonical: mujoco | mjwarp | isaaclab2 | isaaclab3_*
     argv: list[str]  # full host-view command (nohup included)
     config: Path
@@ -304,7 +304,7 @@ def build_spawn(
     track_state: bool = True,
     paused: bool = False,
     direct: bool = False,
-) -> SpawnSpec:
+) -> SpawnCommand:
     """The one command builder -- direct-run and server both call this.
 
     no serve/webui/port/token knobs -- every spawned run is a
@@ -352,7 +352,7 @@ def build_spawn(
         argv.append("--direct")
     if ex.kind == "docker":
         name = ex.container_name(bg=bg, multi=multi, config_path=str(config_path))
-        spec = SpawnSpec(
+        spec = SpawnCommand(
             backend=backend,
             argv=ex.wrap(argv, bg=bg, name=name),
             config=config_path,
@@ -362,7 +362,7 @@ def build_spawn(
             use_nohup=bg,
         )
     else:
-        spec = SpawnSpec(
+        spec = SpawnCommand(
             backend=backend,
             argv=ex.wrap(argv),
             config=config_path,

@@ -55,7 +55,7 @@ from typing import TYPE_CHECKING, Any, Callable, Protocol, cast, runtime_checkab
 if TYPE_CHECKING:
     import torch
 
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
 from .asset_ir import AssetDefinition, iter_asset_bodies, joint_names
 
@@ -705,7 +705,7 @@ class PropManager:
         device: str = "cpu",
         base_dir: str | None = None,
         backend: str | None = None,
-        asset_plan: AssetPlan | None = None,
+        asset_plan: AssetResolver | None = None,
         prop_backend: Callable[[], object] | None = None,
         mujoco_prop_backend: Callable[[], object] | None = None,
     ):

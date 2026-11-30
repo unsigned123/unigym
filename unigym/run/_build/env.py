@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from unigym.adapters.base import Adapter
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.backends.compose import BackendRuntime
     from unigym.cameras.manager import CameraManager
     from unigym.commands.base import CommandSampler
@@ -84,7 +84,7 @@ def _build_env_and_sampler(
     controls: Sequence[ControlRuntime] | None = None,
     profiles: Mapping[str, RobotProfile] | None = None,
     robot_realizations: Mapping[str, object] | None = None,
-    asset_plan: AssetPlan | None = None,
+    asset_plan: AssetResolver | None = None,
     actuation_plans: Mapping[str, tuple[ResolvedActuationGroup, ...]] | None = None,
     observations: ObservationConfig | None = None,
 ) -> _EnvBundle:

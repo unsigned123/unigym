@@ -12,7 +12,7 @@ deleted; there is no dual-read period, compatibility shim or implicit
 repository mount. Scene presets resolve only through the loader `scene_presets`
 face; run config references resolve only as absolute file paths or exact
 runtime `runs` catalog ids. Asset references resolve once at the
-composition/domain boundary into an `unigym.assets.plan.AssetPlan`: prop
+composition/domain boundary into an `unigym.assets.plan.AssetResolver`: prop
 templates, generated `AssetDefinition` files, scene assets and MJCF documents
 reach backend code with absolute paths only. `UNIGYM_ASSET_ROOT` /
 `UNIGYM_ASSET_PACK` were removed from the known placeholder vocabulary. Code
@@ -450,22 +450,26 @@ Rules:
 
 ### Boundary-resolved assets (Phase 7b-2)
 
-`unigym.assets.plan.AssetPlan` is the one asset boundary. It takes the loader
+`unigym.assets.plan.AssetResolver` is the one asset boundary. It takes the loader
 that owns `asset_path`; there is no separate asset-context type:
 
 ```python
-plan = AssetPlan(loader)
-plan.resolve("pack:acme/assets/meshes/cup.stl")
-plan.resolve_definition(asset)   # all mesh/texture files absolute
-plan.resolve_document(mjcf_text) # placeholders + pack: file leaves resolved
+resolver = AssetResolver(loader)
+resolver.resolve("pack:acme/assets/meshes/cup.stl")
+resolver.resolve_definition(asset)   # all mesh/texture files absolute
+resolver.resolve_document(mjcf_text) # placeholders + pack: file leaves resolved
 ```
+
+`AssetResolver` was named `AssetPlan` before the config-vocabulary
+unification; there is no compatibility alias. Rename imports and annotations
+to `AssetResolver`.
 
 Rules:
 
 - `RunConfig.pack_runtime` carries the loader without serialization;
-  `build_live` builds the plan from it and hands it to `PropManager` and
+  `build_live` builds the resolver from it and hands it to `PropManager` and
   the env backend;
-- `build_spec(..., runtime=...)` builds an `AssetPlan` and passes it to
+- `build_spec(..., runtime=...)` builds an `AssetResolver` and passes it to
   `expand_placeholders`; `Run`, `collect_cli` and `describe_cli` build
   `discover(entry_points=True)` at their composition boundary when the config
   declares a scene or carries any `pack:` / asset-reference string;
@@ -518,12 +522,12 @@ identities, with Newton parity in P3.
 Resolve one scene's assets through the same boundary helpers:
 
 ```python
-from unigym.assets.plan import AssetPlan, resolve_asset_instance
+from unigym.assets.plan import AssetResolver, resolve_asset_instance
 from unigym.capabilities.specs import backend_spec
 
 fmt, path = resolve_asset_instance(
     instance.asset,
-    AssetPlan(runtime),
+    AssetResolver(runtime),
     backend_spec("isaaclab2").asset_formats,
 )
 ```
@@ -538,12 +542,12 @@ instead: it applies the same preference order plus the profile's
 `resolve_asset_instance` selects the backend's preferred declared format,
 requires the resolved path to be absolute and to exist, and never converts or
 falls back. MJCF documents with `pack:`/`${...}` leaves use
-`AssetPlan.resolve_document`; a rewritten document must have absolute `file=`
+`AssetResolver.resolve_document`; a rewritten document must have absolute `file=`
 leaves. USD/URDF relative references stay asset-owned.
 
 Scene-provider routing is unchanged: `scene_preset` resolves to the internal
 `env.params.scene_provider*` keys, the backend composes the neutral scene, and
-`AssetPlan` is required only when `Scene.asset_instances` is non-empty. On
+`AssetResolver` is required only when `Scene.asset_instances` is non-empty. On
 IsaacLab 2 the engine assigns `asset_<scene>_<id>` fields before
 `InteractiveScene` clones them at `{ENV_REGEX_NS}/Scene_<scene>_<id>`;
 `static_shapes` and a scene provider cannot both be declared. `content` and
@@ -585,7 +589,7 @@ Rules:
 - `${UNIGYM_ASSET_ROOT}` and `${UNIGYM_ASSET_PACK}` stay teaching
   `PlaceholderError`s rather than becoming unknown-token typos;
 - a whole-string `pack:<pack>/<rel>` reference still requires an explicit
-  asset boundary (an `AssetPlan` over the loader); expansion without one is a
+  asset boundary (an `AssetResolver` over the loader); expansion without one is a
   teaching `PlaceholderError`;
 - placeholders expand once at the run/template/asset boundary, recursively over
   the parsed document; backend render code never expands them;
@@ -1803,7 +1807,7 @@ or known faces, never with an implicit checkout fallback.
 - C6 consumer migration (historical migration note): core consumers read the
   loader directly -- run robot selectors resolve through
   `PackLoader.provider("robot", id)` + `PackLoader.robot_profile()`, scene
-  presets and the asset CLI enumerate `loader.pack_set`, and `AssetPlan`
+  presets and the asset CLI enumerate `loader.pack_set`, and `AssetResolver`
   receives the `PackLoader`. `SimulationBuilder(pack_set=...)` binds it with
   `PackLoader.from_pack_set`; its documented `pack_runtime` accessor returns
   that loader and never rediscovers roots.
@@ -1812,7 +1816,7 @@ or known faces, never with an implicit checkout fallback.
   `ActivationHandle`, `ProviderInfo`, `AssetContext` and `PackRuntime` are
   removed. The duplicate pack-name and duplicate `(face, name)` rule is owned by
   `PackSet` construction. Installed items are `PackItem` values, live registry
-  entries are `ProviderRef` projections, and `AssetPlan` takes the `PackLoader`
+  entries are `ProviderRef` projections, and `AssetResolver` takes the `PackLoader`
   directly. `unigym.pack_api` exports no aliases for these names.
 - `Pack.provides` is removed; read the stored `Pack.items` tuple or call
   `Pack.items_for(face=..., kind=..., status=...)` / `Pack.item(face, name)`.

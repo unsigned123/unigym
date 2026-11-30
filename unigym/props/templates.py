@@ -24,7 +24,7 @@ from ..provenance import ProviderOrigin, ProviderRef
 from .asset_ir import AssetDefinition, validate_asset_definition
 
 if TYPE_CHECKING:
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
 PropTemplate = Callable[[str, Mapping[str, Any]], "Mapping[str, Any] | PropTemplateResult"]
 _TEMPLATES: dict[str, tuple[dict[str, dict], PropTemplate]] = {}
@@ -390,7 +390,7 @@ def resolve_prop_template(
     params: Mapping[str, Any],
     *,
     where: str,
-    asset_plan: AssetPlan | None = None,
+    asset_plan: AssetResolver | None = None,
 ) -> tuple[dict, AssetDefinition | None]:
     """Resolve a registered template to (PropConfig mapping, generated asset).
 
@@ -444,7 +444,7 @@ def resolve_prop_template(
 
 
 def resolve_prop_entries(
-    config: Mapping[str, Any], asset_plan: AssetPlan | None = None
+    config: Mapping[str, Any], asset_plan: AssetResolver | None = None
 ) -> list[tuple[dict, AssetDefinition | None]]:
     """Resolve static and templated entries to ``(entry, asset)`` pairs.
 
@@ -452,7 +452,7 @@ def resolve_prop_entries(
     host paths with ``${UNIGYM_REPO}`` and asset references with ``pack:``, and
     the plan's loader-backed resolver is the one boundary.  A generated
     payload's mesh/texture files are resolved to absolute paths through
-    :meth:`unigym.assets.plan.AssetPlan.resolve_definition`.  A static entry
+    :meth:`unigym.assets.plan.AssetResolver.resolve_definition`.  A static entry
     without references passes through unchanged (and never carries a
     payload).
     """
@@ -498,7 +498,7 @@ def resolve_prop_entries(
 
 
 def resolve_prop_declarations(
-    config: Mapping[str, Any], asset_plan: AssetPlan | None = None
+    config: Mapping[str, Any], asset_plan: AssetResolver | None = None
 ) -> list[dict]:
     """Static and templated entries as plain PropConfig mappings.
 

@@ -2,7 +2,7 @@
 
 A temporary ``unigym.pack/1`` content pack proves pack-qualified mesh and
 texture resolution, absolute pass-through, teaching errors and the delegating
-``AssetPlan`` boundary.
+``AssetResolver`` boundary.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from unigym.assets.plan import AssetPlan
+from unigym.assets.plan import AssetResolver
 from unigym.pack_api import PackLoader, discover
 from unigym.packs import PackError
 
@@ -145,8 +145,8 @@ def test_unknown_pack_names_the_pack_and_reference(runtime: PackLoader) -> None:
 
 
 def test_asset_plan_delegates_to_runtime_asset_path(runtime: PackLoader) -> None:
-    """``AssetPlan.resolve`` returns the same path as ``runtime.asset_path``."""
-    plan = AssetPlan(runtime)
+    """``AssetResolver.resolve`` returns the same path as ``runtime.asset_path``."""
+    plan = AssetResolver(runtime)
 
     assert plan.resolve(TEXTURE_REF) == str(runtime.asset_path(TEXTURE_REF))
 

@@ -21,7 +21,7 @@ from unigym.runtime.action_plan import effective_policy_dt
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.backends.compose import BackendRuntime
     from unigym.props.base import PropManager
     from unigym.robots.base import RobotProfile
@@ -50,7 +50,7 @@ def build_robot_setup(
     num_envs: int,
     env_spacing: float,
     config_dir: str,
-    asset_plan: AssetPlan | None,
+    asset_plan: AssetResolver | None,
 ) -> RobotSetup:
     """Step 1: policy profile(s) + actuator/terrain/prop + adapter."""
     backend_label = runtime.spec.name

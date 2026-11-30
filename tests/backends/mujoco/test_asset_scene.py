@@ -34,10 +34,10 @@ DYNAMIC_MJCF = """<mujoco model="dynamic_asset">
 
 def _asset_plan():
     """A real empty asset boundary (absolute fixture paths need no pack)."""
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.packs.loader import discover
 
-    return AssetPlan(discover([]))
+    return AssetResolver(discover([]))
 
 
 def _write_mjcf(tmp_path: Path, name: str, text: str) -> Path:

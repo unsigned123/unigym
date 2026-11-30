@@ -34,7 +34,7 @@ from unigym.robots.base import RobotProfile
 from unigym.scenes.articulation import ArticulationConfig, resolve_spawn_quat
 
 if TYPE_CHECKING:  # pragma: no cover - typing-only
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
 __all__ = ["build_articulation_cfg"]
 
@@ -144,7 +144,7 @@ def _selected_asset_ref(
     profile: RobotProfile,
     spec: ArticulationConfig,
     asset_format: str,
-    asset_plan: AssetPlan | None,
+    asset_plan: AssetResolver | None,
 ) -> str:
     """Resolve the asset reference the builder must spawn."""
     if asset_format not in _SUPPORTED_FORMATS:
@@ -287,7 +287,7 @@ def build_articulation_cfg(
     params: Mapping[str, JsonValue],
     asset_format: str,
     actuator_plan: Callable[[RobotProfile, ArticulationConfig], Mapping[str, object]],
-    asset_plan: AssetPlan | None = None,
+    asset_plan: AssetResolver | None = None,
     classes: Mapping[str, object] | None = None,
     default_pos: tuple[float, float, float] | None = None,
     spawn_options: Mapping[str, object] | None = None,

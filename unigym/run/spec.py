@@ -689,7 +689,7 @@ def build_spec(
     The run's ``scene_preset`` resolves through *runtime* after the backend is
     selected (its ``BackendBinding`` drives world-format and backend-param
     selection).  A ``pack:`` / asset reference expands through an
-    :class:`~unigym.assets.plan.AssetPlan` built from the same runtime.
+    :class:`~unigym.assets.plan.AssetResolver` built from the same runtime.
     ``content_router`` is the injected backend content-fill face (composition);
     a spec with ``objects:`` content needs it.
     The removed ``mode`` / ``benchmark`` config keys are rejected with teaching
@@ -743,9 +743,9 @@ def build_spec(
     )
     context = None
     if runtime is not None:
-        from unigym.assets.plan import AssetPlan
+        from unigym.assets.plan import AssetResolver
 
-        context = AssetPlan(runtime)
+        context = AssetResolver(runtime)
     cfg = _require_config(expand_placeholders(cfg, context), "placeholders")
     # run label (display metadata): fail-fast teaching gate BEFORE any
     # build work -- same rule the daemon's RunConfig.validate enforces.

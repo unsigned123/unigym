@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from .scene_ir import Scene
 
 if TYPE_CHECKING:
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
 
 _ENGINE_NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -50,7 +50,7 @@ class SceneEngine(Protocol):
 
     name: str
 
-    def compose(self, scene: Scene, asset_plan: AssetPlan) -> object:
+    def compose(self, scene: Scene, asset_plan: AssetResolver) -> object:
         """Return the backend's composed product for *scene*.
 
         *asset_plan* is the composition boundary that resolves every asset

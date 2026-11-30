@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from unigym.assets.asset_ref import AssetRef, AssetRefError
-from unigym.assets.plan import AssetPlan, resolve_asset_instance
+from unigym.assets.plan import AssetResolver, resolve_asset_instance
 
 
 class _PathLoader:
@@ -30,9 +30,9 @@ class _PathLoader:
             raise AssertionError(f"unexpected asset reference {value!r}") from None
 
 
-def _plan(resolutions: dict[str, str]) -> AssetPlan:
+def _plan(resolutions: dict[str, str]) -> AssetResolver:
     """Build an asset plan over an explicit reference-to-path boundary."""
-    return AssetPlan(_PathLoader(resolutions))
+    return AssetResolver(_PathLoader(resolutions))
 
 
 def _files(tmp_path: Path) -> dict[str, str]:
@@ -169,7 +169,7 @@ def test_resolve_asset_instance_delegates_a_pack_reference_to_the_boundary(
     ref = "pack:acme/models/cup.mjcf"
     loader = _PathLoader({ref: str(target), str(target): str(target)})
 
-    fmt, path = resolve_asset_instance(AssetRef(mjcf=ref), AssetPlan(loader), ("mjcf",))
+    fmt, path = resolve_asset_instance(AssetRef(mjcf=ref), AssetResolver(loader), ("mjcf",))
 
     assert (fmt, path) == ("mjcf", str(target))
     assert loader.requests[0] == ref

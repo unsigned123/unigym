@@ -19,10 +19,10 @@ from unigym.scenes.scene_ir import Scene
 
 def _asset_plan():
     """An explicit empty asset boundary (the scene has no asset leaves)."""
-    from unigym.assets.plan import AssetPlan
+    from unigym.assets.plan import AssetResolver
     from unigym.packs.loader import discover
 
-    return AssetPlan(discover([]))
+    return AssetResolver(discover([]))
 
 
 @pytest.fixture

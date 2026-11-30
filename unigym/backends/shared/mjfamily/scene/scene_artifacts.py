@@ -68,7 +68,7 @@ def _fill_scene_content(scene, spec, asset_plan):
 
     The catalog is loaded from the content filler factory's declared
     ``catalog_ref`` (shipped with the pack; never rebuilt per run) and resolved
-    through the run's explicit :class:`~unigym.assets.plan.AssetPlan`.  The
+    through the run's explicit :class:`~unigym.assets.plan.AssetResolver`.  The
     build-time fill uses ``spec.seed`` (default 0); a per-episode refill is
     reserved for the reset stage and is not wired here yet.
 
@@ -113,7 +113,7 @@ def _fill_scene_content(scene, spec, asset_plan):
     if asset_plan is None:
         raise ValueError(
             f"content filler {name!r} catalog_ref {catalog_ref!r} needs an "
-            f"explicit AssetPlan; build the run with a pack runtime"
+            f"explicit AssetResolver; build the run with a pack runtime"
         )
     filler = factory(
         catalog=load_catalog(asset_plan.resolve(catalog_ref)),

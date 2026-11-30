@@ -24,7 +24,7 @@ and materials (:class:`~unigym.props.asset_ir.MaterialDef`) INTO the child
 spec -- the attach pass namespaces them (and every geom's logical
 material/mesh reference) with the same ``Prop_<prop>_`` prefix as the
 tree.  A mesh or texture ``file`` is already an ABSOLUTE path: the
-composition boundary (:class:`unigym.assets.plan.AssetPlan`) resolves every
+composition boundary (:class:`unigym.assets.plan.AssetResolver`) resolves every
 declaration file before the payload reaches this renderer, so no
 placeholder, ``pack:`` reference or relative path is resolved here.  A
 non-absolute file fails fast with a teaching error.
@@ -229,7 +229,7 @@ def _absolute_asset_file(kind: str, name: str, file: str) -> str:
         raise ValueError(
             f"{kind} {name!r}: asset file {file!r} is not absolute -- asset "
             "declarations are resolved at the composition boundary "
-            "(unigym.assets.plan.AssetPlan); the backend renders resolved "
+            "(unigym.assets.plan.AssetResolver); the backend renders resolved "
             "paths only"
         )
     return file
