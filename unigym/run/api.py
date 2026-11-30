@@ -72,6 +72,7 @@ if TYPE_CHECKING:
 
     import torch
 
+    from unigym.core.identity import RunIdentity
     from unigym.env.backends.base import EnvBackend
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
@@ -121,6 +122,8 @@ class Run:
     :meth:`build` constructs exactly that runner.  ``sync`` owns the collect
     output stack; ``external`` owns no sink/writer/logger/recorder/bridge and
     leaves output to the caller.  :attr:`runner` returns the active object.
+    :attr:`identity` is the ``Run``-owned immutable identity the build computes
+    once and passes to the runner and every sink; ``run.env`` never carries it.
 
     Args:
         cfg: An existing run config mapping (``None`` selects the
@@ -317,6 +320,7 @@ class Run:
         self._sync_config: SyncConfig | None = None
         self._env: EnvBackend | None = None
         self._runner: Runner | None = None
+        self._identity: RunIdentity | None = None
         self._bridge: Bridge | None = None
         self._artifact_paths: tuple[Path | None, str | None] | None = None
         self._closed = False
@@ -455,6 +459,7 @@ class Run:
         run._logs = ""
         run._env = None
         run._runner = None
+        run._identity = None
         run._bridge = None
         run._artifact_paths = None
         run._closed = False
@@ -512,6 +517,7 @@ class Run:
         live = build_live(spec, sync)
         self._env = live.env
         self._runner = live.runner
+        self._identity = live.identity
         self._bridge = live.bridge
         self._artifact_paths = (live.artifacts_dir, live.out_dir)
         self._sync_config = None
@@ -599,6 +605,16 @@ class Run:
         if self._artifact_paths is None:
             return None
         return self._artifact_paths[1]
+
+    @property
+    def identity(self) -> RunIdentity:
+        """The run's immutable identity facts (builds on first access)."""
+        if self._identity is None:
+            self.build()
+        identity = self._identity
+        if identity is None:
+            raise RuntimeError("Run has no built identity")
+        return identity
 
     # ------------------------------------------------------------------ #
     # introspection (static)

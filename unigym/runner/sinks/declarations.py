@@ -203,12 +203,13 @@ class SinkContext:
     """Build-time context handed to a custom sink factory.
 
     It carries run metadata plus the run's write-only value publisher face.
-    There is deliberately no live env, writer, logger or bridge here: those
-    are runner-owned resources a sink receives through its callback bundle,
-    never through construction.  ``values`` is the one closed-loop publisher
-    face; it is not a read view, and ``None`` means the build provided no
-    publisher (a sink that needs closed loop must fail fast rather than fall
-    back).
+    ``run_identity`` is the ``Run``-owned immutable object the build passes in;
+    it is never read from the env.  There is deliberately no live env, writer,
+    logger or bridge here: those are runner-owned resources a sink receives
+    through its callback bundle, never through construction.  ``values`` is the
+    one closed-loop publisher face; it is not a read view, and ``None`` means
+    the build provided no publisher (a sink that needs closed loop must fail
+    fast rather than fall back).
     """
 
     spec: RunConfig

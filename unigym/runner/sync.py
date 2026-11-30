@@ -56,6 +56,7 @@ from unigym.values import StepValues, ValueStore, ValueView
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.commands.base import CommandSampler
+    from unigym.core.identity import RunIdentity
     from unigym.env.backends.base import EnvBackend
     from unigym.io.writer import ShardWriter
     from unigym.logger import DataCollectLogger
@@ -260,6 +261,9 @@ class SyncRunner:
         rewind_providers: the run's checkpoint providers (the build owns the
             list and appends the runner lifecycle provider once).
         stop_when: optional sink-owned early-stop predicate.
+        run_identity: the ``Run``-owned immutable identity facts, computed once
+            by the build.  The runner stores and forwards it; the env never
+            carries it.
 
     Rewind seam (Round B B1): ``_tick`` is the
     loop counter as INSTANCE state.  The rewind controller sets it back to
@@ -289,6 +293,7 @@ class SyncRunner:
         values: ValueStore,
         rewind_providers: list[RewindStateProvider],
         stop_when: Callable[[], bool] | None,
+        run_identity: RunIdentity,
         reset_on_termination: bool,
         reset_mask_fn=None,
         auto_reset: bool = True,
@@ -328,6 +333,7 @@ class SyncRunner:
             recorder=recorder,
             rewind_providers=rewind_providers,
             stop_when=stop_when,
+            run_identity=run_identity,
         )
 
     def __init__(
@@ -351,6 +357,7 @@ class SyncRunner:
         recorder: Recorder | None = None,
         rewind_providers: list[RewindStateProvider] | None = None,
         stop_when: Callable[[], bool] | None = None,
+        run_identity: RunIdentity | None = None,
     ):
         if isinstance(total_steps, bool) or not isinstance(total_steps, int) or total_steps < 0:
             raise ValueError(f"total_steps must be a non-negative int, got {total_steps!r}")
@@ -405,7 +412,7 @@ class SyncRunner:
         self._reset_samples: list[dict[str, np.ndarray] | None] = [None] * num_envs
         self._reset_valid: list[bool | None] = [None] * num_envs
         self._reset_reason: list[str | None] = [None] * num_envs
-        self.run_identity = getattr(env, "run_identity", None)
+        self.run_identity = run_identity
         self._outputs_closed = False
 
     def _notify_rewind(self, info: dict) -> None:

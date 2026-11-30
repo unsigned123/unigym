@@ -382,7 +382,8 @@ def test_custom_sink_builds_without_a_pack_runtime(tmp_path: Path) -> None:
     try:
         run.build(inspect=True)
         assert run.spec.pack_runtime is None
-        assert run.env.run_identity is not None
+        assert run.identity is run.runner.run_identity
+        assert not hasattr(run.env, "run_identity")
         sink = _external_sink(run)
 
         runner = run.runner

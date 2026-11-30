@@ -5,11 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypedDict
 
 from unigym._typing import JsonValue
-from unigym.core.identity import (
-    build_run_identity,
-    initializer_reset_seed,
-    world_id,
-)
 from unigym.runner.sinks.collect import build_collect_sink
 from unigym.runner.sinks.declarations import (
     CollectSinkConfig,
@@ -24,13 +19,12 @@ from unigym.runner.sinks.selection import (
 from unigym.sink import Sink
 from unigym.watchers.config import load_watch_specs
 
-from unigym.run._config import _config_dict, _config_float
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from unigym.adapters.base import Adapter
     from unigym.contacts.manager import ContactManager
+    from unigym.core.identity import RunIdentity
     from unigym.director import Director
     from unigym.director.config import DirectorConfig
     from unigym.io.writer import ShardWriter
@@ -77,14 +71,15 @@ def _build_sinks(
     director_config: DirectorConfig | None,
     values: ValuePublisher,
     sink_plan: SinkChain,
+    run_identity: RunIdentity,
     action_groups: Sequence[OrderedActionGroup] = (),
 ) -> _SinkBundle:
     """Step 5: director + timeline + explicit sink composition.
 
     The caller normalizes ``sinks:`` / ``sink:`` / the absent default into one
     ordered :class:`SinkChain`; this function builds exactly that chain.  The
-    run identity is stamped on the env and handed to every custom sink,
-    regardless of which sinks were selected.
+    run identity is computed once by the build and handed to every custom sink;
+    the env is never stamped with it.
     """
     from unigym.backends.compose import backend_runtime
     from unigym.runner.sinks import FanOutSink
@@ -120,27 +115,6 @@ def _build_sinks(
 
     from unigym.runner.sinks.declarations import SinkContext, build_custom_sink
 
-    env_cfg = _config_dict(cfg.get("env")) or {}
-    articulations: list[tuple[str, str]] = []
-    for name, runtime in (env.articulations or {}).items():
-        profile = runtime.profile
-        profile_name = profile.name if profile is not None else str(name)
-        articulations.append((str(name), str(profile_name)))
-    schema = getattr(getattr(env, "obs", None), "schema", None)
-    run_identity = build_run_identity(
-        backend=str(spec.backend),
-        device=str(env.device),
-        num_envs=num_envs,
-        seed=seed,
-        policy_dt=policy_dt,
-        sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
-        reset_seed=initializer_reset_seed(env_cfg),
-        world_id=world_id(spec.world_base),
-        articulations=tuple(articulations),
-        observation_schema_version=int(getattr(schema, "version", 1) or 1),
-        model_revision=int(getattr(env, "model_revision", 0) or 0),
-    )
-    setattr(env, "run_identity", run_identity)
     built_sinks: list[Sink] = []
     for declaration, factory in zip(sink_plan.selections, sink_plan.factories, strict=True):
         if isinstance(declaration, CollectSinkConfig):

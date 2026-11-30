@@ -9,6 +9,7 @@ import torch
 
 from tests._support.fakes.backend import FakeBackend
 from unigym.adapters.manual import ManualAdapter
+from unigym.core.identity import RunIdentity
 from unigym.runner.sync import SyncRunner, _adapter_joint_targets_for
 from unigym.runtime.actions import ActionGroupValue, NamedAction, OrderedActionGroup
 from unigym.terminations import TerminationGroup
@@ -83,6 +84,9 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
             values=None,
             rewind_providers=[],
             stop_when=None,
+            run_identity=RunIdentity(
+                backend="mujoco", device="cpu", num_envs=1, seed=0, policy_dt=0.02, sim_dt=0.005
+            ),
             reset_on_termination=False,
         )
 

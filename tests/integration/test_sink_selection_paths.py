@@ -207,7 +207,7 @@ def test_selected_sink_paths_build_and_run(tmp_path: Path, helper: str) -> None:
     _run_helper(helper, tmp_path)
 
 
-def test_build_defaults_to_one_collect_sink_and_stamps_run_identity(
+def test_build_defaults_to_one_collect_sink_and_owns_run_identity(
     tmp_path: Path,
 ) -> None:
     """An absent selection keeps the built-in collect sink and the identity."""
@@ -220,7 +220,8 @@ def test_build_defaults_to_one_collect_sink_and_stamps_run_identity(
         assert isinstance(collect, CollectSink)
         assert not hasattr(collect, "env")
         assert run.runner.stop_when() is False
-        assert getattr(run.env, "run_identity", None) is not None
+        assert run.identity is run.runner.run_identity
+        assert not hasattr(run.env, "run_identity")
     finally:
         run.close()
 
@@ -240,8 +241,8 @@ def test_build_custom_sink_shorthand_is_the_sole_sink(tmp_path: Path) -> None:
         ctx = _CONTEXTS[0]
         assert ctx.spec is spec
         assert ctx.options == {"target_episodes": 2}
-        assert ctx.run_identity is not None
-        assert ctx.run_identity is getattr(run.env, "run_identity", None)
+        assert ctx.run_identity is run.identity
+        assert not hasattr(run.env, "run_identity")
 
         assert _primary_sink(run) is _CUSTOM_SINK
         assert run.runner.stop_when() is True
@@ -277,7 +278,8 @@ def test_build_explicit_collect_selection_builds_the_builtin_collect_sink(
         assert isinstance(primary, CollectSink)
         assert not hasattr(primary, "env")
         assert run.runner.stop_when() is False
-        assert getattr(run.env, "run_identity", None) is not None
+        assert run.identity is run.runner.run_identity
+        assert not hasattr(run.env, "run_identity")
     finally:
         run.close()
 
@@ -300,8 +302,8 @@ def test_build_explicit_custom_selection_uses_the_factory(tmp_path: Path) -> Non
         assert len(_CONTEXTS) == 1
         ctx = _CONTEXTS[0]
         assert ctx.options == {"target_episodes": 2}
-        assert ctx.run_identity is not None
-        assert ctx.run_identity is getattr(run.env, "run_identity", None)
+        assert ctx.run_identity is run.identity
+        assert not hasattr(run.env, "run_identity")
         assert _primary_sink(run) is _CUSTOM_SINK
         assert run.runner.stop_when() is True
     finally:

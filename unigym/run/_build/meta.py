@@ -21,6 +21,7 @@ from unigym.cameras.config import mount_body_cameras, parse_camera_config, polic
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
 from unigym.contacts.config import parse_contact_config
+from unigym.core.identity import build_run_identity, initializer_reset_seed, world_id
 from unigym.director.config import parse_director_config
 from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.backends.compose import BackendRuntime
     from unigym.commands.base import CommandSampler
+    from unigym.core.identity import RunIdentity
     from unigym.director.config import DirectorConfig
     from unigym.io.writer import ShardWriter
     from unigym.packs.loader import PackLoader
@@ -96,6 +98,7 @@ class _LiveRun:
     bridge: Bridge | None
     artifacts_dir: Path | None
     out_dir: str | None
+    identity: RunIdentity
 
 
 class _RunMeta(TypedDict, total=False):
@@ -170,6 +173,7 @@ class _PrimaryBuild:
     sensing: _SensingBundle
     built: _EnvBundle
     effective_groups: tuple[OrderedActionGroup, ...]
+    identity: RunIdentity
 
 
 @dataclass(frozen=True)
@@ -244,6 +248,36 @@ def _parse_build_sections(
         director_config=director_config,
         events_config=events_config,
         sink_plan=sink_plan,
+    )
+
+
+def _build_identity(
+    spec: RunConfig,
+    *,
+    env: RunEnv,
+    env_cfg: dict[str, JsonValue],
+    num_envs: int,
+    seed: int,
+    policy_dt: float,
+) -> RunIdentity:
+    """Compute the run's immutable identity facts once, from the built env."""
+    schema = getattr(getattr(env, "obs", None), "schema", None)
+    articulations = tuple(
+        (str(name), str(runtime.profile.name if runtime.profile is not None else name))
+        for name, runtime in (env.articulations or {}).items()
+    )
+    return build_run_identity(
+        backend=str(spec.backend),
+        device=str(env.device),
+        num_envs=num_envs,
+        seed=seed,
+        policy_dt=policy_dt,
+        sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
+        reset_seed=initializer_reset_seed(env_cfg),
+        world_id=world_id(spec.world_base),
+        articulations=articulations,
+        observation_schema_version=int(getattr(schema, "version", 1) or 1),
+        model_revision=int(getattr(env, "model_revision", 0) or 0),
     )
 
 
@@ -401,6 +435,14 @@ def _build_primary(
     # one-release compatibility alias: consumers move to ``env.action_groups``
     env.effective_action_groups = effective_groups
     assert_run_env_ownership(env)
+    identity = _build_identity(
+        spec,
+        env=env,
+        env_cfg=env_cfg,
+        num_envs=num_envs,
+        seed=seed,
+        policy_dt=built["policy_dt"],
+    )
     return _PrimaryBuild(
         spec=spec,
         cfg=cfg,
@@ -421,6 +463,7 @@ def _build_primary(
         sensing=sensing,
         built=built,
         effective_groups=effective_groups,
+        identity=identity,
     )
 
 
@@ -565,7 +608,8 @@ def _build_sync_stack(
         sections.director_config,
         values.publisher("sink"),
         sections.sink_plan,
-        primary.effective_groups,
+        action_groups=primary.effective_groups,
+        run_identity=primary.identity,
     )
     assert sections.bridge_config is not None  # a sync build parsed it
     wiring = _build_bridge_and_wiring(
@@ -635,6 +679,7 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         values=stack.values,
         rewind_providers=stack.wiring["rewind_providers"],
         stop_when=stack.wiring["stop_when"],
+        run_identity=primary.identity,
         reset_on_termination=bool(spec.runner.get("reset_on_termination", False)),
         reset_mask_fn=runner_cfg.get("reset_mask_fn"),
         auto_reset=bool(runner_cfg.get("auto_reset", True)),
@@ -683,6 +728,7 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
             bridge=None,
             artifacts_dir=primary.artifacts_dir,
             out_dir=primary.out_dir,
+            identity=primary.identity,
         )
 
     stack = _build_sync_stack(primary, sections, sync)
@@ -694,6 +740,7 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
         bridge=stack.wiring["bridge"],
         artifacts_dir=primary.artifacts_dir,
         out_dir=primary.out_dir,
+        identity=primary.identity,
     )
 
 

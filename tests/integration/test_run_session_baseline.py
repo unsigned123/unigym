@@ -141,6 +141,20 @@ def test_env_model_is_the_model_set_and_survives_close(run: Run) -> None:
     assert env.model is model_set
 
 
+def test_run_identity_is_one_owned_object_and_survives_close(run: Run) -> None:
+    """The Run owns one identity object; the runner and later reads share it."""
+    run.build(inspect=True)
+    identity = run.identity
+
+    assert run.identity is identity
+    assert run.runner.run_identity is identity
+    assert not hasattr(run.env, "run_identity")
+
+    run.close()
+
+    assert run.identity is identity
+
+
 def test_run_close_is_idempotent(run: Run) -> None:
     """The session boundary may be closed more than once."""
     run.build(inspect=True)
