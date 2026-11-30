@@ -9,9 +9,8 @@ from unigym.backend_contract import BackendArticulation
 _EXPECTED_ABSTRACT = {
     "name",
     "joint_names",
-    "actuator_names",
     "root_body",
-    "q0",
+    "default_joint_positions",
     "joint_limits",
     "resolve_joint_indices",
     "to_joint_vector",

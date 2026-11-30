@@ -23,7 +23,9 @@ explicit typed methods below; this page is normative for the frozen v1 surface.
 - reads: `read_joint_state`, `read_root_state`, `read_body_pose`,
   `read_site_pose`, `read_com_state`, `read_camera_frame`,
   `read_contact_manifold`, `read_jacobian`, `read_geometry`;
-- writes: `write_joint_state`, `write_root_state`, `write_actuator_target`,
+- writes: `write_joint_state`, `write_root_state`,
+  `write_native_joint_position_target`, `write_native_joint_velocity_target`,
+  `write_native_joint_torque_target`, `write_soft_joint_torque`,
   `write_model_parameter`;
 - concrete context manager: `__enter__`, `__exit__` (calls `close`).
 
@@ -37,18 +39,24 @@ and no `reset_envs`/`reset_all`, `record`, `obs`, `query`, `step_dt`,
 `model_edit` escape hatch.
 
 `BackendScene`, `BackendArticulation` and `BackendProp` are pure descriptors:
-they expose names, ownership, `q0`/limits and declared-order translations, but
-never read/write/step physics and hold no engine handle.
+they expose names, ownership, `default_joint_positions`/limits and
+declared-order translations, but never read/write/step physics and hold no
+engine handle. The neutral articulation has no actuator surface; native
+actuator identity is backend-local and keyed by joint and target kind.
 
 ## Capability bools
 
-`BackendCapabilities` is a frozen dataclass with exactly nine exact `bool`
-fields, all defaulting to `False`:
+`BackendCapabilities` is a frozen dataclass with exact `bool` fields, all
+defaulting to `False`:
 
 | Bool | Meaning |
 | --- | --- |
 | `multi_env` | native `N > 1` independent rows |
 | `state_write` | `write_joint_state` / `write_root_state` accepted |
+| `native_position_control` | a native joint-position target path exists |
+| `native_velocity_control` | a native joint-velocity target path exists |
+| `native_torque_control` | a native joint-torque target path exists |
+| `soft_torque_control` | `write_soft_joint_torque` is accepted |
 | `camera_read` | `read_camera_frame` accepted |
 | `contact_read` | `read_contact_manifold` accepted |
 | `jacobian_read` | `read_jacobian` accepted |
@@ -61,7 +69,10 @@ A non-bool value raises `BackendInvariantError` naming the field and type.
 `props=False` requires the `props` mapping to be empty. There is no Trait,
 TraitRule, TraitScope, BackendSpec, QueryCapabilities, `full()` or string
 dispatch. Optional operations are gated on the bool and otherwise raise
-`CapabilityNotSupported`.
+`CapabilityNotSupported`. For native control, the four control bools describe
+whether a path exists at all; a backend's per-articulation actuator map is
+authoritative for which individual joints and target kinds are available, and
+a request for an absent joint/kind raises `InvalidBackendRequest`.
 
 ## Read methods
 
@@ -107,16 +118,29 @@ batch and no receipt object.
 - `write_root_state(env_ids, name, position, quaternion_wxyz,
   linear_velocity, angular_velocity)`: world-frame root pose/velocity;
   quaternions are `wxyz`, non-zero, and normalized by the backend.
-- `write_actuator_target(env_ids, articulation, actuator_names, target)`:
-  `(N,A)` engine-neutral targets; always required, no capability gate.
+- `write_native_joint_position_target(env_ids, articulation, joint_names,
+  target)`: `(N,J)` joint-position targets written through the engine's native
+  position actuators; gated by `native_position_control`.
+- `write_native_joint_velocity_target(env_ids, articulation, joint_names,
+  target)`: `(N,J)` joint-velocity targets through native velocity actuators;
+  gated by `native_velocity_control`.
+- `write_native_joint_torque_target(env_ids, articulation, joint_names,
+  target)`: `(N,J)` joint-torque targets through native torque actuators;
+  gated by `native_torque_control`.
+- `write_soft_joint_torque(env_ids, articulation, joint_names, torque)`:
+  `(N,J)` joint-space torques applied by the backend's software control path
+  (MuJoCo `qfrc_applied`); gated by `soft_torque_control`.
 - `write_model_parameter(name, fields)` (provisional): model parameters; gated
   by `model_edit`.
 
 `write_joint_state` and `write_root_state` require `state_write`. State/model
-writes require a follow-up `on_reset` before derived reads are fresh; actuator
-target writes do not. Implementations validate arguments at method entry with
-the contract validation helpers and raise `InvalidBackendRequest` or
-`BackendInvariantError` before touching the engine.
+writes require a follow-up `on_reset` before derived reads are fresh. Native
+control and soft torque writes persist until rewritten or `on_reset` clears
+them, and do not by themselves require a follow-up `on_reset`. Native writes
+fail fast when the backend or the addressed joint has no matching target kind.
+Implementations validate arguments at method entry with the contract validation
+helpers and raise `InvalidBackendRequest` or `BackendInvariantError` before
+touching the engine.
 
 ## dtype / device / frame / order / stale / reset rules
 
@@ -126,9 +150,9 @@ the contract validation helpers and raise `InvalidBackendRequest` or
 - Frame: world frame, z-up, right-handed, SI; poses and velocities are world;
   contact normals point A to B; jacobians are world-frame. Quaternions are
   `wxyz`.
-- Order: joints/actuators use the explicit request names mapped into the
-  declared `joint_names`/`actuator_names` order. There is no policy order in the
-  contract.
+- Order: joint writes use the explicit request names mapped into the declared
+  `joint_names` order. Native control paths are backend-local and resolved by
+  joint name and target kind. There is no policy order in the contract.
 - Env order: `env_ids=None` means ascending `arange(num_envs)`. Explicit ids
   keep their order and duplicates; they must be one-dimensional integer ids in
   `[0, num_envs)`.

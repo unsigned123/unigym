@@ -3,8 +3,8 @@
 This backend proves that :mod:`unigym.backend_contract` can be expressed over a
 real MuJoCo ``MjModel`` for one environment.  It models the model's single
 kinematic tree as one articulation named after its root body and supports only
-the B2a slice: joint/root/body reads, joint-state, root-state and
-actuator-target writes, ``step``, ``on_reset`` and ``close``.
+the B2a slice: joint/root/body reads, joint-state, root-state and native/soft
+control writes, ``step``, ``on_reset`` and ``close``.
 
 Frames and conventions:
 
@@ -25,8 +25,16 @@ Frames and conventions:
   body-frame angular velocity).  Like the joint write it never calls
   ``mj_forward``, so derived state is stale until ``on_reset``.  A fixed-root
   articulation has no writable free root and is rejected;
-* ``write_actuator_target`` writes raw ``ctrl`` in declared actuator order with
-  no gain, limit or controller reinterpretation;
+* native joint position/velocity/torque writes resolve a matching compiled
+  actuator by joint name and target kind and write its ``ctrl``.  The target is
+  joint-space: position/velocity are scaled by the actuator gear and torque is
+  divided by it (torque actuators must have a unit fixed gain).  A control
+  range, when compiled, is enforced.  A model with no actuators exposes no
+  native path, so only soft torque is valid;
+* ``write_soft_joint_torque`` writes joint-space torques into
+  ``qfrc_applied`` for the named joints.  Both native ``ctrl`` writes and soft
+  ``qfrc_applied`` writes persist until rewritten; ``on_reset`` clears them, so
+  the runner must write each control tick;
 * ``step`` advances physics only and then refreshes body kinematics, because
   ``mj_step`` forwards before integrating and would otherwise leave pose reads
   one substep stale.  There is no action application, observation, query, reset
@@ -40,11 +48,15 @@ Supported topology, validated once when the backend is constructed:
   body (a free root); otherwise the root is fixed/welded;
 * every other joint is a scalar hinge or slide joint, named and unique, and at
   least one such joint is required;
-* every actuator uses a joint transmission targeting one of those scalar
-  joints, is named and unique, and at least one actuator is required;
+* every actuator, when present, uses a joint transmission targeting one of
+  those scalar joints, is named and unique, and compiles as a native position,
+  velocity or torque actuator (fixed gain; bias ``none`` or affine with a
+  position/velocity signature).  Multiple actuators may target the same joint
+  only with different target kinds;
 * every actuator is stateless: the model declares no actuator activation
-  state (``mj_model.na == 0``).  B2a reads and writes raw ``ctrl`` only and
-  never advances activation dynamics;
+  state (``mj_model.na == 0``).  B2a writes ``ctrl``/``qfrc_applied`` only and
+  never advances activation dynamics; a model may have zero actuators, in
+  which case only ``write_soft_joint_torque`` is valid;
 * the model describes a single environment (``num_envs == 1``).
 
 Multiple free joints, multiple top-level trees, ball joints, non-joint
@@ -94,8 +106,10 @@ from unigym.backend_contract._validation import (
     require_quaternion_rows,
 )
 from unigym.backends.mujoco_reference.scene import (
-    MjReferenceArticulation,
+    MujocoArticulation,
+    MujocoNativeActuatorConfig,
     MjReferenceScene,
+    NativeTargetKind,
 )
 
 __all__ = ["MujocoReferenceBackend"]
@@ -108,13 +122,12 @@ class _ModelLayout:
     """Engine-side layout resolved once from an ``MjModel``."""
 
     scene: MjReferenceScene
-    articulation: MjReferenceArticulation
+    articulation: MujocoArticulation
     root_body_id: int
     free_joint_id: int | None
     body_ids: Mapping[str, int]
     joint_qpos_addr: NDArray[np.int64]
     joint_dof_addr: NDArray[np.int64]
-    actuator_ids: NDArray[np.int64]
 
 
 def _named_entity(model: mujoco.MjModel, objtype: int, index: int) -> str | None:
@@ -138,6 +151,52 @@ def _unique_names(names: Sequence[str], *, kind: str) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _native_target_kind(model: mujoco.MjModel, actuator: int) -> NativeTargetKind:
+    """Classify one compiled actuator's native control law as a joint target kind.
+
+    MuJoCo does not retain the XML shortcut tag, so the compiled fixed-gain and
+    bias coefficients are the authority: ``bias=none`` with unit gain is a
+    torque/force actuator, and an affine bias is a position or velocity servo
+    only when it is exactly a shortcut signature.  A position shortcut has
+    ``biasprm[0] == 0``, ``biasprm[2] == 0`` and ``gainprm[0] == -biasprm[1]``;
+    a velocity shortcut has ``biasprm[0] == 0``, ``biasprm[1] == 0`` and
+    ``gainprm[0] == -biasprm[2]``.  Anything else has no neutral joint target
+    kind and is rejected instead of guessed.
+    """
+    gain = int(model.actuator_gaintype[actuator])
+    bias = int(model.actuator_biastype[actuator])
+    gain_scale = float(model.actuator_gainprm[actuator, 0])
+    if gain != int(mujoco.mjtGain.mjGAIN_FIXED):
+        raise BackendInvariantError(
+            "the MuJoCo reference backend supports only fixed-gain actuators; "
+            f"actuator id {actuator} has gain type {gain}"
+        )
+    if bias == int(mujoco.mjtBias.mjBIAS_NONE):
+        if gain_scale != 1.0:
+            raise BackendInvariantError(
+                "a native torque actuator must compile with gainprm[0] == 1 so "
+                f"ctrl is a joint-space torque; actuator id {actuator} has "
+                f"gainprm[0] {gain_scale!r}"
+            )
+        return "torque"
+    if bias == int(mujoco.mjtBias.mjBIAS_AFFINE):
+        biasprm = model.actuator_biasprm[actuator]
+        offset = float(biasprm[0])
+        position_coeff = float(biasprm[1])
+        velocity_coeff = float(biasprm[2])
+        if offset == 0.0:
+            if position_coeff != 0.0 and velocity_coeff == 0.0 and gain_scale == -position_coeff:
+                return "position"
+            if velocity_coeff != 0.0 and position_coeff == 0.0 and gain_scale == -velocity_coeff:
+                return "velocity"
+    raise BackendInvariantError(
+        "the MuJoCo reference backend supports only native position, velocity or "
+        f"torque actuators; actuator id {actuator} has gain type {gain}, "
+        f"bias type {bias}, gainprm[0] {gain_scale!r} and "
+        f"biasprm {[float(value) for value in model.actuator_biasprm[actuator, :3]]!r}"
+    )
+
+
 def _replicate_rows(values: NDArray[np.float64], rows: int) -> NDArray[np.float64]:
     """Repeat one environment's vector for every requested (duplicate) env row."""
     return np.ascontiguousarray(np.broadcast_to(values, (rows, values.shape[0])), dtype=np.float64)
@@ -149,7 +208,7 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
         raise BackendInvariantError(
             "the MuJoCo reference backend supports stateless joint actuators only; "
             f"the model declares {int(model.na)} actuator activation state(s) "
-            "(actuator dyntype/filter). B2a writes raw ctrl and never advances "
+            "(actuator dyntype/filter). B2a writes ctrl/qfrc_applied and never advances "
             "activation dynamics, so models with actuator activation are rejected "
             "at construction. Remove dyntype/dynprm or use a stateless actuator "
             "(for example a motor) to use this backend."
@@ -204,10 +263,11 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
             "the MuJoCo reference backend requires at least one scalar hinge/slide joint"
         )
 
-    actuator_ids = list(range(model.nu))
-    actuator_names: list[str] = []
+    joint_name_by_id = {joint: name for joint, name in zip(joint_ids, unique_joint_names)}
     joint_id_set = set(joint_ids)
-    for actuator in actuator_ids:
+    native_actuators: dict[str, MujocoNativeActuatorConfig] = {}
+    seen_joint_kinds: set[tuple[str, str]] = set()
+    for actuator in range(model.nu):
         transmission = int(model.actuator_trntype[actuator])
         if transmission != int(mujoco.mjtTrn.mjTRN_JOINT):
             raise BackendInvariantError(
@@ -220,16 +280,43 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
                 "the MuJoCo reference backend requires actuators to target a "
                 f"supported scalar joint; actuator id {actuator} targets joint {joint_id}"
             )
-        actuator_names.append(
-            _required_name(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), actuator, "actuator")
+        if int(model.actuator_ctrlnum[actuator]) != 1:
+            raise BackendInvariantError(
+                "the MuJoCo reference backend supports only single-input actuators; "
+                f"actuator id {actuator} has {int(model.actuator_ctrlnum[actuator])} ctrl inputs"
+            )
+        actuator_name = _required_name(
+            model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), actuator, "actuator"
         )
-    unique_actuator_names = _unique_names(actuator_names, kind="actuator")
-    if not unique_actuator_names:
-        raise BackendInvariantError(
-            "the MuJoCo reference backend requires at least one joint actuator"
+        if actuator_name in native_actuators:
+            raise BackendInvariantError(f"MuJoCo actuator names are not unique: {actuator_name!r}")
+        joint_name = joint_name_by_id[joint_id]
+        target_kind = _native_target_kind(model, actuator)
+        pair = (joint_name, target_kind)
+        if pair in seen_joint_kinds:
+            raise BackendInvariantError(
+                f"multiple native {target_kind!r} actuators target joint {joint_name!r}; "
+                "the neutral joint-addressed path would be ambiguous"
+            )
+        seen_joint_kinds.add(pair)
+        ctrl_range = (
+            (
+                float(model.actuator_ctrlrange[actuator, 0]),
+                float(model.actuator_ctrlrange[actuator, 1]),
+            )
+            if bool(model.actuator_ctrllimited[actuator])
+            else None
+        )
+        native_actuators[actuator_name] = MujocoNativeActuatorConfig(
+            name=actuator_name,
+            joint_name=joint_name,
+            target_kind=target_kind,
+            ctrl_index=int(model.actuator_ctrladr[actuator]),
+            gear=float(model.actuator_gear[actuator, 0]),
+            ctrl_range=ctrl_range,
         )
 
-    q0 = np.array(
+    default_joint_positions = np.array(
         [model.qpos0[int(model.jnt_qposadr[joint])] for joint in joint_ids],
         dtype=np.float64,
     )
@@ -296,14 +383,14 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
         cameras=camera_names,
         articulation_cameras=articulation_cameras,
     )
-    articulation = MjReferenceArticulation(
+    articulation = MujocoArticulation(
         name=articulation_name,
         joint_names=unique_joint_names,
-        actuator_names=unique_actuator_names,
         root_body=root_body_name if free_joint_id is not None else None,
-        q0=q0,
+        default_joint_positions=default_joint_positions,
         lower_limits=lower,
         upper_limits=upper,
+        native_actuators=native_actuators or None,
     )
     return _ModelLayout(
         scene=scene,
@@ -313,7 +400,6 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
         body_ids=MappingProxyType(body_ids),
         joint_qpos_addr=np.array([model.jnt_qposadr[joint] for joint in joint_ids], dtype=np.int64),
         joint_dof_addr=np.array([model.jnt_dofadr[joint] for joint in joint_ids], dtype=np.int64),
-        actuator_ids=np.array(actuator_ids, dtype=np.int64),
     )
 
 
@@ -325,7 +411,19 @@ class MujocoReferenceBackend(Backend):
         self._model = model
         self._data: mujoco.MjData | None = mujoco.MjData(model)
         self._settings = BackendSettings(_SCENE_NAME, 1, float(model.opt.timestep))
-        self._capabilities = BackendCapabilities(state_write=True)
+        native_actuators = layout.articulation.native_actuators
+        native_kinds = (
+            {config.target_kind for config in native_actuators.values()}
+            if native_actuators is not None
+            else set()
+        )
+        self._capabilities = BackendCapabilities(
+            state_write=True,
+            native_position_control="position" in native_kinds,
+            native_velocity_control="velocity" in native_kinds,
+            native_torque_control="torque" in native_kinds,
+            soft_torque_control=True,
+        )
         self._scene = layout.scene
         self._articulation = layout.articulation
         self._articulations: Mapping[str, BackendArticulation] = MappingProxyType(
@@ -337,13 +435,15 @@ class MujocoReferenceBackend(Backend):
         self._body_ids = layout.body_ids
         self._joint_qpos_addr = layout.joint_qpos_addr
         self._joint_dof_addr = layout.joint_dof_addr
-        self._actuator_ids = layout.actuator_ids
-        self._joint_index = {
-            name: index for index, name in enumerate(layout.articulation.joint_names)
-        }
-        self._actuator_index = {
-            name: index for index, name in enumerate(layout.articulation.actuator_names)
-        }
+        self._native_kinds = native_kinds
+        self._native_by_joint_kind: dict[tuple[str, str], MujocoNativeActuatorConfig] = (
+            {
+                (config.joint_name, config.target_kind): config
+                for config in native_actuators.values()
+            }
+            if native_actuators is not None
+            else {}
+        )
         self._closed = False
         self._stepping = False
         # Prime derived xpos/xquat so the first reads observe qpos0, not zeros.
@@ -351,7 +451,7 @@ class MujocoReferenceBackend(Backend):
 
     @property
     def capabilities(self) -> BackendCapabilities:
-        """The reference capability set: state writes only, single env."""
+        """The capability set: state writes, soft torque and present native kinds."""
         return self._capabilities
 
     @property
@@ -379,7 +479,7 @@ class MujocoReferenceBackend(Backend):
             raise BackendClosedError(self._settings.name)
         return self._data
 
-    def _require_articulation(self, name: str) -> MjReferenceArticulation:
+    def _require_articulation(self, name: str) -> MujocoArticulation:
         require_name(name, field="articulation")
         if name != self._articulation.name:
             raise UnknownEntityError(
@@ -592,31 +692,163 @@ class MujocoReferenceBackend(Backend):
             data.qvel[dof_address : dof_address + 3] = linear_velocity[row]
             data.qvel[dof_address + 3 : dof_address + 6] = rotation.T @ angular_velocity[row]
 
-    def write_actuator_target(
+    def _prepare_joint_target_write(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
-        actuator_names: Sequence[str],
-        target: NDArray[np.float64],
-    ) -> None:
-        """Write raw ``ctrl`` in the requested actuator order; no reinterpretation."""
+        joint_names: Sequence[str],
+        values: NDArray[np.float64],
+        *,
+        field: str,
+    ) -> tuple[
+        mujoco.MjData,
+        EnvIds,
+        tuple[str, ...],
+        NDArray[np.int64],
+        int,
+    ]:
+        """Validate a joint-addressed control write before touching the engine."""
         data = self._require_data()
         ids = normalize_env_ids(env_ids, self._settings.num_envs)
         descriptor = self._require_articulation(articulation)
-        names = require_names(actuator_names, field="actuator_names")
-        missing = [name for name in names if name not in self._actuator_index]
-        if missing:
-            raise UnknownEntityError(
-                entity_kind="actuator",
-                name=missing[0],
-                available=descriptor.actuator_names,
-            )
+        names = require_names(joint_names, field="joint_names")
+        indices = descriptor.resolve_joint_indices(names)
         rows = int(ids.shape[0])
-        require_matrix(target, field="target", rows=rows, columns=len(names))
-        indices = np.array([self._actuator_index[name] for name in names], dtype=np.int64)
-        actuator_ids = self._actuator_ids[indices]
+        require_matrix(values, field=field, rows=rows, columns=len(names))
+        return data, ids, names, indices, rows
+
+    def _native_config(self, joint_name: str, kind: NativeTargetKind) -> MujocoNativeActuatorConfig:
+        """Return the unique native actuator for a joint and target kind."""
+        config = self._native_by_joint_kind.get((joint_name, kind))
+        if config is None:
+            raise InvalidBackendRequest(
+                field="joint_names",
+                expected=f"a joint with a native {kind} target",
+                actual=f"joint {joint_name!r} has no native {kind} target",
+            )
+        return config
+
+    def _joint_target_to_ctrl(
+        self, value: float, config: MujocoNativeActuatorConfig, kind: NativeTargetKind
+    ) -> float:
+        """Map a joint-space target to the actuator's engine control value."""
+        ctrl = value / config.gear if kind == "torque" else value * config.gear
+        if config.ctrl_range is not None:
+            lower, upper = config.ctrl_range
+            if ctrl < lower or ctrl > upper:
+                raise InvalidBackendRequest(
+                    field="target",
+                    expected=(
+                        f"a joint-space {kind} target whose engine control for "
+                        f"{config.name!r} stays in [{lower!r}, {upper!r}]"
+                    ),
+                    actual=f"{value!r} maps to control {ctrl!r}",
+                )
+        return ctrl
+
+    def _write_native(
+        self,
+        data: mujoco.MjData,
+        ids: EnvIds,
+        names: tuple[str, ...],
+        target: NDArray[np.float64],
+        *,
+        kind: NativeTargetKind,
+        capability: str,
+        request_kind: str,
+    ) -> None:
+        """Write a validated joint target through native actuators of one kind."""
+        if kind not in self._native_kinds:
+            self._unsupported(capability, request_kind)
+        configs = [self._native_config(name, kind) for name in names]
         for row, _env in enumerate(ids.tolist()):
-            data.ctrl[actuator_ids] = target[row]
+            for column, config in enumerate(configs):
+                data.ctrl[config.ctrl_index] = self._joint_target_to_ctrl(
+                    float(target[row, column]), config, kind
+                )
+
+    def write_native_joint_position_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        """Write joint-position targets to matching native position actuators."""
+        data, ids, names, _indices, _rows = self._prepare_joint_target_write(
+            env_ids, articulation, joint_names, target, field="target"
+        )
+        self._write_native(
+            data,
+            ids,
+            names,
+            target,
+            kind="position",
+            capability="native_position_control",
+            request_kind="joint_position_target",
+        )
+
+    def write_native_joint_velocity_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        """Write joint-velocity targets to matching native velocity actuators."""
+        data, ids, names, _indices, _rows = self._prepare_joint_target_write(
+            env_ids, articulation, joint_names, target, field="target"
+        )
+        self._write_native(
+            data,
+            ids,
+            names,
+            target,
+            kind="velocity",
+            capability="native_velocity_control",
+            request_kind="joint_velocity_target",
+        )
+
+    def write_native_joint_torque_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        """Write joint-torque targets to matching native torque actuators."""
+        data, ids, names, _indices, _rows = self._prepare_joint_target_write(
+            env_ids, articulation, joint_names, target, field="target"
+        )
+        self._write_native(
+            data,
+            ids,
+            names,
+            target,
+            kind="torque",
+            capability="native_torque_control",
+            request_kind="joint_torque_target",
+        )
+
+    def write_soft_joint_torque(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        torque: NDArray[np.float64],
+    ) -> None:
+        """Apply joint-space torques through ``qfrc_applied``.
+
+        The write persists until it is rewritten or ``on_reset`` clears it.
+        """
+        data, ids, _names, indices, _rows = self._prepare_joint_target_write(
+            env_ids, articulation, joint_names, torque, field="torque"
+        )
+        if not self._capabilities.soft_torque_control:
+            self._unsupported("soft_torque_control", "joint_torque")
+        dof_addresses = self._joint_dof_addr[indices]
+        for row, _env in enumerate(ids.tolist()):
+            data.qfrc_applied[dof_addresses] = torque[row]
 
     def read_camera_frame(
         self,

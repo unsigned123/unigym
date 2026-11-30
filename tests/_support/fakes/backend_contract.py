@@ -53,7 +53,6 @@ from unigym.backend_contract._validation import (
 ARTICULATION_NAME = "arm"
 PROP_NAME = "ball"
 JOINT_NAMES = ("shoulder", "elbow")
-ACTUATOR_NAMES = ("motor",)
 ARTICULATION_BODIES = ("base", "tip")
 ARTICULATION_SITES = ("ee",)
 PROP_BODIES = ("ball",)
@@ -75,12 +74,10 @@ class FakeArticulation(BackendArticulation):
         self,
         *,
         joint_names: tuple[str, ...] = JOINT_NAMES,
-        actuator_names: tuple[str, ...] = ACTUATOR_NAMES,
     ) -> None:
         self._joint_names = joint_names
-        self._actuator_names = actuator_names
         self._index = {name: index for index, name in enumerate(joint_names)}
-        self._q0 = np.zeros(len(joint_names), dtype=np.float64)
+        self._default_joint_positions = np.zeros(len(joint_names), dtype=np.float64)
         self._limits = (
             np.full(len(joint_names), -np.pi, dtype=np.float64),
             np.full(len(joint_names), np.pi, dtype=np.float64),
@@ -95,16 +92,12 @@ class FakeArticulation(BackendArticulation):
         return self._joint_names
 
     @property
-    def actuator_names(self) -> tuple[str, ...]:
-        return self._actuator_names
-
-    @property
     def root_body(self) -> str | None:
         return "base"
 
     @property
-    def q0(self) -> NDArray[np.float64]:
-        return self._q0.copy()
+    def default_joint_positions(self) -> NDArray[np.float64]:
+        return self._default_joint_positions.copy()
 
     @property
     def joint_limits(
@@ -292,6 +285,10 @@ class FakeSceneBackend(Backend):
             capabilities = BackendCapabilities(
                 multi_env=True,
                 state_write=True,
+                native_position_control=True,
+                native_velocity_control=True,
+                native_torque_control=True,
+                soft_torque_control=True,
                 props=True,
             )
         unsupported = [
@@ -309,7 +306,6 @@ class FakeSceneBackend(Backend):
         self._articulations = MappingProxyType({ARTICULATION_NAME: self._articulation})
         self._props = MappingProxyType({PROP_NAME: self._prop} if capabilities.props else {})
         joint_count = len(JOINT_NAMES)
-        actuator_count = len(ACTUATOR_NAMES)
         self._q = np.zeros((num_envs, joint_count), dtype=np.float64)
         self._qd = np.zeros((num_envs, joint_count), dtype=np.float64)
         self._root_position = np.zeros((num_envs, 3), dtype=np.float64)
@@ -317,7 +313,10 @@ class FakeSceneBackend(Backend):
         self._root_quaternion[:, 0] = 1.0
         self._root_linear = np.zeros((num_envs, 3), dtype=np.float64)
         self._root_angular = np.zeros((num_envs, 3), dtype=np.float64)
-        self._actuator_target = np.zeros((num_envs, actuator_count), dtype=np.float64)
+        self._native_position = np.zeros((num_envs, joint_count), dtype=np.float64)
+        self._native_velocity = np.zeros((num_envs, joint_count), dtype=np.float64)
+        self._native_torque = np.zeros((num_envs, joint_count), dtype=np.float64)
+        self._soft_torque = np.zeros((num_envs, joint_count), dtype=np.float64)
         self._stale = np.zeros(num_envs, dtype=bool)
         self._closed = False
         self._stepping = False
@@ -666,28 +665,129 @@ class FakeSceneBackend(Backend):
             self._root_angular[env] = angular_velocity[row]
         self._stale[ids] = True
 
-    def write_actuator_target(
+    def _prepare_joint_target(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
-        actuator_names: Sequence[str],
-        target: NDArray[np.float64],
-    ) -> None:
+        joint_names: Sequence[str],
+        values: NDArray[np.float64],
+        *,
+        field: str,
+        capability: str,
+        request_kind: str,
+        enabled: bool,
+    ) -> tuple[EnvIds, NDArray[np.int64], int]:
         self._ensure_open()
         ids = normalize_env_ids(env_ids, self._settings.num_envs)
         descriptor = self._require_articulation(articulation)
-        names = require_names(actuator_names, field="actuator_names")
-        missing = [name for name in names if name not in descriptor.actuator_names]
-        if missing:
-            raise UnknownEntityError(
-                entity_kind="actuator",
-                name=missing[0],
-                available=descriptor.actuator_names,
-            )
+        names = require_names(joint_names, field="joint_names")
+        columns = descriptor.resolve_joint_indices(names)
         rows = int(ids.shape[0])
-        require_matrix(target, field="target", rows=rows, columns=len(names))
+        require_matrix(values, field=field, rows=rows, columns=len(names))
+        self._require_capability(enabled, capability=capability, kind=request_kind)
+        return ids, columns, rows
+
+    def _write_joint_target(
+        self,
+        buffer: NDArray[np.float64],
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+        *,
+        field: str,
+        capability: str,
+        request_kind: str,
+        enabled: bool,
+    ) -> None:
+        ids, columns, _rows = self._prepare_joint_target(
+            env_ids,
+            articulation,
+            joint_names,
+            target,
+            field=field,
+            capability=capability,
+            request_kind=request_kind,
+            enabled=enabled,
+        )
         for row, env in enumerate(ids.tolist()):
-            self._actuator_target[env] = target[row]
+            buffer[env, columns] = target[row]
+
+    def write_native_joint_position_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        self._write_joint_target(
+            self._native_position,
+            env_ids,
+            articulation,
+            joint_names,
+            target,
+            field="target",
+            capability="native_position_control",
+            request_kind="joint_position_target",
+            enabled=self._capabilities.native_position_control,
+        )
+
+    def write_native_joint_velocity_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        self._write_joint_target(
+            self._native_velocity,
+            env_ids,
+            articulation,
+            joint_names,
+            target,
+            field="target",
+            capability="native_velocity_control",
+            request_kind="joint_velocity_target",
+            enabled=self._capabilities.native_velocity_control,
+        )
+
+    def write_native_joint_torque_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        self._write_joint_target(
+            self._native_torque,
+            env_ids,
+            articulation,
+            joint_names,
+            target,
+            field="target",
+            capability="native_torque_control",
+            request_kind="joint_torque_target",
+            enabled=self._capabilities.native_torque_control,
+        )
+
+    def write_soft_joint_torque(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        torque: NDArray[np.float64],
+    ) -> None:
+        self._write_joint_target(
+            self._soft_torque,
+            env_ids,
+            articulation,
+            joint_names,
+            torque,
+            field="torque",
+            capability="soft_torque_control",
+            request_kind="joint_torque",
+            enabled=self._capabilities.soft_torque_control,
+        )
 
     def write_model_parameter(
         self,
@@ -723,7 +823,9 @@ class FakeSceneBackend(Backend):
             dt = self._settings.physics_dt
             for _ in range(steps):
                 self._q = np.ascontiguousarray(
-                    self._q + self._actuator_target * dt, dtype=np.float64
+                    self._q
+                    + (self._native_velocity + self._native_torque + self._soft_torque) * dt,
+                    dtype=np.float64,
                 )
             self._step_count += steps
             self._contact_cache_epoch += steps
@@ -734,6 +836,10 @@ class FakeSceneBackend(Backend):
     def on_reset(self, env_ids: EnvIds) -> None:
         self._ensure_open()
         ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        self._native_position[ids] = 0.0
+        self._native_velocity[ids] = 0.0
+        self._native_torque[ids] = 0.0
+        self._soft_torque[ids] = 0.0
         self._stale[ids] = False
         self._contact_cache_epoch = 0
 

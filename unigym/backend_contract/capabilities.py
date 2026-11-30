@@ -23,10 +23,18 @@ class BackendCapabilities:
     nothing.  ``multi_env`` describes native ``N > 1`` support; it is
     independent of a backend that operates at ``num_envs == 1``.  ``props``
     must be ``False`` exactly when the backend's ``props`` mapping is empty.
+    The four control bools describe whether the backend exposes a native
+    position/velocity/torque target path or a software joint-torque path at
+    all; a backend's per-articulation actuator map remains authoritative for
+    which individual joints and target kinds are actually available.
     """
 
     multi_env: bool = False
     state_write: bool = False
+    native_position_control: bool = False
+    native_velocity_control: bool = False
+    native_torque_control: bool = False
+    soft_torque_control: bool = False
     camera_read: bool = False
     contact_read: bool = False
     jacobian_read: bool = False

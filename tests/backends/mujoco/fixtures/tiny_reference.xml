@@ -10,8 +10,9 @@
   reference.
 
   Compiled order: joints root, shoulder, prism, roll; actuators
-  shoulder_motor, prism_motor, roll_motor; bodies world, base, arm, slider,
-  wrist.
+  shoulder_position, prism_velocity, roll_motor; bodies world, base, arm,
+  slider, wrist.  The three actuators deliberately cover the native position,
+  velocity and torque target kinds.
 -->
 <mujoco model="tiny_reference">
   <compiler angle="radian"/>
@@ -38,8 +39,8 @@
     </body>
   </worldbody>
   <actuator>
-    <motor name="shoulder_motor" joint="shoulder" ctrlrange="-5 5"/>
-    <motor name="prism_motor" joint="prism" ctrlrange="-2 2"/>
+    <position name="shoulder_position" joint="shoulder" kp="20" ctrlrange="-1.2 0.7"/>
+    <velocity name="prism_velocity" joint="prism" kv="5" ctrlrange="-2 2"/>
     <motor name="roll_motor" joint="roll" ctrlrange="-5 5"/>
   </actuator>
 </mujoco>

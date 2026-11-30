@@ -12,6 +12,10 @@ from unigym.backend_contract import BackendCapabilities, BackendInvariantError
 _EXPECTED_FIELDS = (
     "multi_env",
     "state_write",
+    "native_position_control",
+    "native_velocity_control",
+    "native_torque_control",
+    "soft_torque_control",
     "camera_read",
     "contact_read",
     "jacobian_read",
@@ -29,8 +33,8 @@ def test_capabilities_default_every_field_false():
         assert getattr(caps, name) is False
 
 
-def test_capabilities_has_exactly_the_nine_frozen_fields():
-    """The field set is exactly the nine frozen capability bools."""
+def test_capabilities_has_exactly_the_frozen_fields():
+    """The field set is exactly the frozen capability bools."""
     names = tuple(field.name for field in dataclasses.fields(BackendCapabilities))
     assert names == _EXPECTED_FIELDS
 

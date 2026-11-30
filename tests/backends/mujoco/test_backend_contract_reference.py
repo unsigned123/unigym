@@ -3,9 +3,9 @@
 This is the backend-local counterpart of
 ``tests/conformance/test_backend_contract_fake.py``.  Conformance itself stays
 simulator-free (``docs/testing.md``), so the same cases are proved here against
-a tiny real ``MjModel``: descriptor mapping, joint/root/body reads, joint and
-actuator writes, ``step``, ``on_reset``, capability gating, close and
-post-close.
+a tiny real ``MjModel``: descriptor mapping, joint/root/body reads, joint
+state and native/soft control writes, ``step``, ``on_reset``, capability
+gating, close and post-close.
 """
 
 from __future__ import annotations
@@ -30,7 +30,9 @@ from unigym.backends.mujoco_reference import MujocoReferenceBackend
 FIXTURE = Path(__file__).parent / "fixtures" / "tiny_reference.xml"
 ARTICULATION = "base"
 JOINT_NAMES = ("shoulder", "prism", "roll")
-ACTUATOR_NAMES = ("shoulder_motor", "prism_motor", "roll_motor")
+NATIVE_POSITION = "shoulder_position"
+NATIVE_VELOCITY = "prism_velocity"
+NATIVE_TORQUE = "roll_motor"
 ROOT_BODY = "base"
 
 FIXED_ROOT_XML = """
@@ -62,6 +64,36 @@ ACTIVE_ACTUATOR_XML = """
   <actuator>
     <general name="motor" joint="hinge" dyntype="filter" dynprm="0.1"/>
   </actuator>
+</mujoco>
+"""
+
+
+GEARED_XML = """
+<mujoco model="geared_reference">
+  <compiler angle="radian"/>
+  <worldbody>
+    <body name="base">
+      <joint name="hinge" type="hinge" axis="0 0 1"/>
+      <geom name="base_geom" type="box" size="0.1 0.1 0.1"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="pos" joint="hinge" kp="10" gear="2" ctrlrange="-1 1"/>
+    <motor name="mot" joint="hinge" gear="4" ctrlrange="-5 5"/>
+  </actuator>
+</mujoco>
+"""
+
+SOFT_ONLY_XML = """
+<mujoco model="soft_only_reference">
+  <compiler angle="radian"/>
+  <option timestep="0.001"/>
+  <worldbody>
+    <body name="base" pos="0 0 0.2">
+      <joint name="hinge" type="hinge" axis="0 0 1" range="-1 1"/>
+      <geom name="base_geom" type="box" size="0.1 0.1 0.1"/>
+    </body>
+  </worldbody>
 </mujoco>
 """
 
@@ -111,7 +143,13 @@ def test_descriptors_match_the_mj_model(
     assert backend.settings.name == "mujoco_reference"
     assert backend.settings.num_envs == 1
     assert backend.settings.physics_dt == float(model.opt.timestep)
-    assert backend.capabilities == BackendCapabilities(state_write=True)
+    assert backend.capabilities == BackendCapabilities(
+        state_write=True,
+        native_position_control=True,
+        native_velocity_control=True,
+        native_torque_control=True,
+        soft_torque_control=True,
+    )
     assert backend.props == {}
 
     scene = backend.scene
@@ -136,14 +174,32 @@ def test_descriptors_match_the_mj_model(
     articulation = backend.articulations[ARTICULATION]
     assert articulation.name == ARTICULATION
     assert articulation.joint_names == JOINT_NAMES
-    assert articulation.actuator_names == ACTUATOR_NAMES
     assert articulation.root_body == ROOT_BODY
 
-    expected_q0 = np.array(
+    expected_default = np.array(
         [model.qpos0[_joint_qpos_address(model, name)] for name in JOINT_NAMES],
         dtype=np.float64,
     )
-    np.testing.assert_array_equal(articulation.q0, expected_q0)
+    np.testing.assert_array_equal(articulation.default_joint_positions, expected_default)
+
+    native = articulation.native_actuators
+    assert native is not None
+    assert set(native) == {NATIVE_POSITION, NATIVE_VELOCITY, NATIVE_TORQUE}
+    position = native[NATIVE_POSITION]
+    assert position.name == NATIVE_POSITION
+    assert position.joint_name == "shoulder"
+    assert position.target_kind == "position"
+    assert position.ctrl_index == _object_id(
+        model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), NATIVE_POSITION
+    )
+    assert position.gear == pytest.approx(1.0)
+    assert position.ctrl_range == pytest.approx((-1.2, 0.7))
+    velocity = native[NATIVE_VELOCITY]
+    assert velocity.joint_name == "prism"
+    assert velocity.target_kind == "velocity"
+    torque = native[NATIVE_TORQUE]
+    assert torque.joint_name == "roll"
+    assert torque.target_kind == "torque"
     lower = np.array(
         [
             model.jnt_range[_object_id(model, int(mujoco.mjtObj.mjOBJ_JOINT), name), 0]
@@ -359,19 +415,32 @@ def test_write_root_state_validates_inputs(backend: MujocoReferenceBackend) -> N
         backend.write_root_state(None, "missing", zero3, identity, zero3, zero3)
 
 
-def test_write_actuator_target_writes_ctrl_and_step_advances_physics(
+def test_write_native_position_and_velocity_targets_write_ctrl(
+    backend: MujocoReferenceBackend, model: mujoco.MjModel
+) -> None:
+    backend.write_native_joint_position_target(
+        None, ARTICULATION, ("shoulder",), np.array([[0.25]], dtype=np.float64)
+    )
+    backend.write_native_joint_velocity_target(
+        None, ARTICULATION, ("prism",), np.array([[-0.3]], dtype=np.float64)
+    )
+    data = backend._require_data()
+    shoulder = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), NATIVE_POSITION)
+    prism = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), NATIVE_VELOCITY)
+    np.testing.assert_allclose(data.ctrl[shoulder], 0.25, atol=1e-12)
+    np.testing.assert_allclose(data.ctrl[prism], -0.3, atol=1e-12)
+
+
+def test_write_native_torque_target_writes_ctrl_and_step_advances_physics(
     backend: MujocoReferenceBackend, model: mujoco.MjModel, reference: mujoco.MjData
 ) -> None:
-    backend.write_actuator_target(
-        None,
-        ARTICULATION,
-        ("shoulder_motor", "roll_motor"),
-        np.array([[4.0, 3.0]], dtype=np.float64),
+    backend.write_native_joint_torque_target(
+        None, ARTICULATION, ("roll",), np.array([[2.5]], dtype=np.float64)
     )
-    shoulder = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), "shoulder_motor")
-    roll = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), "roll_motor")
-    reference.ctrl[shoulder] = 4.0
-    reference.ctrl[roll] = 3.0
+    roll = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), NATIVE_TORQUE)
+    data = backend._require_data()
+    np.testing.assert_allclose(data.ctrl[roll], 2.5, atol=1e-12)
+    reference.ctrl[roll] = 2.5
     for _ in range(20):
         backend.step(1)
         mujoco.mj_step(model, reference)
@@ -383,22 +452,67 @@ def test_write_actuator_target_writes_ctrl_and_step_advances_physics(
     np.testing.assert_allclose(velocity[0], reference.qvel[dof_addresses], atol=1e-12)
 
 
+def test_native_target_uses_gear_and_enforces_ctrl_range() -> None:
+    model = mujoco.MjModel.from_xml_string(GEARED_XML)
+    backend = MujocoReferenceBackend(model)
+    try:
+        backend.write_native_joint_position_target(
+            None, ARTICULATION, ("hinge",), np.array([[0.4]], dtype=np.float64)
+        )
+        backend.write_native_joint_torque_target(
+            None, ARTICULATION, ("hinge",), np.array([[2.0]], dtype=np.float64)
+        )
+        data = backend._require_data()
+        position = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), "pos")
+        torque = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), "mot")
+        np.testing.assert_allclose(data.ctrl[position], 0.8, atol=1e-12)
+        np.testing.assert_allclose(data.ctrl[torque], 0.5, atol=1e-12)
+        with pytest.raises(InvalidBackendRequest):
+            backend.write_native_joint_position_target(
+                None, ARTICULATION, ("hinge",), np.array([[0.6]], dtype=np.float64)
+            )
+        with pytest.raises(InvalidBackendRequest):
+            backend.write_native_joint_torque_target(
+                None, ARTICULATION, ("hinge",), np.array([[30.0]], dtype=np.float64)
+            )
+    finally:
+        backend.close()
+
+
+def test_write_soft_joint_torque_uses_qfrc_applied_and_step(
+    backend: MujocoReferenceBackend, model: mujoco.MjModel, reference: mujoco.MjData
+) -> None:
+    torque = np.array([[0.4, -0.2, 0.3]], dtype=np.float64)
+    backend.write_soft_joint_torque(None, ARTICULATION, JOINT_NAMES, torque)
+    data = backend._require_data()
+    dof_addresses = [_joint_dof_address(model, name) for name in JOINT_NAMES]
+    np.testing.assert_array_equal(data.qfrc_applied[dof_addresses], torque[0])
+    reference.qfrc_applied[dof_addresses] = torque[0]
+    for _ in range(20):
+        backend.step(1)
+        mujoco.mj_step(model, reference)
+
+    position, velocity = backend.read_joint_state(None, ARTICULATION)
+    qpos_addresses = [_joint_qpos_address(model, name) for name in JOINT_NAMES]
+    np.testing.assert_allclose(position[0], reference.qpos[qpos_addresses], atol=1e-12)
+    np.testing.assert_allclose(velocity[0], reference.qvel[dof_addresses], atol=1e-12)
+
+
 def test_on_reset_clears_transients_and_preserves_state(
     backend: MujocoReferenceBackend,
 ) -> None:
     position = np.array([[0.1, -0.02, 0.3]], dtype=np.float64)
     velocity = np.array([[0.5, 0.1, -0.2]], dtype=np.float64)
     backend.write_joint_state(None, ARTICULATION, JOINT_NAMES, position, velocity)
-    backend.write_actuator_target(
-        None,
-        ARTICULATION,
-        ACTUATOR_NAMES,
-        np.array([[1.0, 2.0, 3.0]], dtype=np.float64),
+    backend.write_native_joint_torque_target(
+        None, ARTICULATION, ("roll",), np.array([[1.0]], dtype=np.float64)
+    )
+    backend.write_soft_joint_torque(
+        None, ARTICULATION, JOINT_NAMES, np.array([[1.0, 2.0, 3.0]], dtype=np.float64)
     )
     # The reference backend owns its MjData; inspect the engine transients
     # directly so the test proves on_reset clears them.
     data = backend._require_data()
-    data.qfrc_applied[:] = 7.0
     data.xfrc_applied[:] = 5.0
     data.qacc_warmstart[:] = 3.0
 
@@ -495,6 +609,106 @@ def test_actuator_activation_dynamics_are_rejected() -> None:
     assert "B2a" in message
 
 
+def test_torque_only_model_rejects_absent_native_kinds() -> None:
+    model = mujoco.MjModel.from_xml_string(FIXED_ROOT_XML)
+    backend = MujocoReferenceBackend(model)
+    try:
+        capabilities = backend.capabilities
+        assert capabilities.native_torque_control is True
+        assert capabilities.native_position_control is False
+        assert capabilities.native_velocity_control is False
+        assert capabilities.soft_torque_control is True
+        zeros = np.zeros((1, 1), dtype=np.float64)
+        with pytest.raises(CapabilityNotSupported):
+            backend.write_native_joint_position_target(None, ARTICULATION, ("hinge",), zeros)
+        with pytest.raises(CapabilityNotSupported):
+            backend.write_native_joint_velocity_target(None, ARTICULATION, ("hinge",), zeros)
+    finally:
+        backend.close()
+
+
+def test_model_without_actuators_supports_only_soft_torque() -> None:
+    model = mujoco.MjModel.from_xml_string(SOFT_ONLY_XML)
+    backend = MujocoReferenceBackend(model)
+    try:
+        articulation = backend.articulations[ARTICULATION]
+        assert articulation.native_actuators is None
+        capabilities = backend.capabilities
+        assert capabilities.native_position_control is False
+        assert capabilities.native_velocity_control is False
+        assert capabilities.native_torque_control is False
+        assert capabilities.soft_torque_control is True
+
+        hinge = _object_id(model, int(mujoco.mjtObj.mjOBJ_JOINT), "hinge")
+        dof = int(model.jnt_dofadr[hinge])
+        torque = np.array([[0.5]], dtype=np.float64)
+        backend.write_soft_joint_torque(None, ARTICULATION, ("hinge",), torque)
+        np.testing.assert_array_equal(backend._require_data().qfrc_applied[dof], torque[0])
+
+        zeros = np.zeros((1, 1), dtype=np.float64)
+        for write in (
+            backend.write_native_joint_position_target,
+            backend.write_native_joint_velocity_target,
+            backend.write_native_joint_torque_target,
+        ):
+            with pytest.raises(CapabilityNotSupported):
+                write(None, ARTICULATION, ("hinge",), zeros)
+    finally:
+        backend.close()
+
+
+def test_non_shortcut_affine_actuator_is_rejected() -> None:
+    model = mujoco.MjModel.from_xml_string(
+        """
+        <mujoco>
+          <compiler angle="radian"/>
+          <worldbody>
+            <body name="base">
+              <joint name="hinge" type="hinge" axis="0 0 1"/>
+              <geom name="base_geom" type="box" size="0.1 0.1 0.1"/>
+            </body>
+          </worldbody>
+          <actuator>
+            <general name="mismatched" joint="hinge" gainprm="2"
+                     biastype="affine" biasprm="0 -5 0"/>
+          </actuator>
+        </mujoco>
+        """
+    )
+    assert int(model.actuator_gaintype[0]) == int(mujoco.mjtGain.mjGAIN_FIXED)
+    assert int(model.actuator_biastype[0]) == int(mujoco.mjtBias.mjBIAS_AFFINE)
+    assert float(model.actuator_gainprm[0, 0]) == 2.0
+    assert float(model.actuator_biasprm[0, 1]) == -5.0
+    assert float(model.actuator_gainprm[0, 0]) != -float(model.actuator_biasprm[0, 1])
+    with pytest.raises(BackendInvariantError) as rejected:
+        MujocoReferenceBackend(model)
+    message = str(rejected.value)
+    assert "actuator id 0" in message
+    assert "native position" in message
+
+
+def test_duplicate_native_joint_kind_is_rejected() -> None:
+    model = mujoco.MjModel.from_xml_string(
+        """
+        <mujoco>
+          <worldbody>
+            <body name="base">
+              <joint name="hinge" type="hinge"/>
+              <geom size="0.1" mass="1"/>
+            </body>
+          </worldbody>
+          <actuator>
+            <motor name="a" joint="hinge"/>
+            <motor name="b" joint="hinge"/>
+          </actuator>
+        </mujoco>
+        """
+    )
+    with pytest.raises(BackendInvariantError) as rejected:
+        MujocoReferenceBackend(model)
+    assert "ambiguous" in str(rejected.value)
+
+
 def test_step_zero_is_noop_and_bad_counts_are_rejected(
     backend: MujocoReferenceBackend,
 ) -> None:
@@ -563,19 +777,31 @@ def test_bad_ids_names_and_write_values_are_rejected(
         )
 
     with pytest.raises(UnknownEntityError):
-        backend.write_actuator_target(
+        backend.write_soft_joint_torque(
             None, ARTICULATION, ("missing",), np.zeros((1, 1), dtype=np.float64)
         )
     with pytest.raises(InvalidBackendRequest):
-        backend.write_actuator_target(
+        backend.write_native_joint_position_target(
+            None, ARTICULATION, ("prism",), np.zeros((1, 1), dtype=np.float64)
+        )
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_native_joint_velocity_target(
+            None, ARTICULATION, ("shoulder",), np.zeros((1, 1), dtype=np.float64)
+        )
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_native_joint_torque_target(
+            None, ARTICULATION, ("shoulder", "prism"), np.zeros((1, 2), dtype=np.float64)
+        )
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_soft_joint_torque(
             None,
             ARTICULATION,
-            ("shoulder_motor", "shoulder_motor"),
+            ("shoulder", "shoulder"),
             np.zeros((1, 2), dtype=np.float64),
         )
     with pytest.raises(InvalidBackendRequest):
-        backend.write_actuator_target(
-            None, ARTICULATION, ("shoulder_motor",), np.zeros((1, 2), dtype=np.float64)
+        backend.write_soft_joint_torque(
+            None, ARTICULATION, ("shoulder",), np.zeros((1, 2), dtype=np.float64)
         )
 
 
@@ -584,6 +810,10 @@ def test_capability_gating_rejects_unimplemented_optional_reads(
 ) -> None:
     capabilities = backend.capabilities
     assert capabilities.state_write is True
+    assert capabilities.native_position_control is True
+    assert capabilities.native_velocity_control is True
+    assert capabilities.native_torque_control is True
+    assert capabilities.soft_torque_control is True
     assert capabilities.multi_env is False
     assert capabilities.props is False
     for name in (
@@ -639,8 +869,17 @@ def test_close_is_idempotent_and_verbs_raise_after_close(
             np.zeros((1, 1), dtype=np.float64),
         ),
         lambda: backend.write_root_state(None, ARTICULATION, zero3, identity, zero3, zero3),
-        lambda: backend.write_actuator_target(
-            None, ARTICULATION, ("shoulder_motor",), np.zeros((1, 1), dtype=np.float64)
+        lambda: backend.write_native_joint_position_target(
+            None, ARTICULATION, ("shoulder",), np.zeros((1, 1), dtype=np.float64)
+        ),
+        lambda: backend.write_native_joint_velocity_target(
+            None, ARTICULATION, ("prism",), np.zeros((1, 1), dtype=np.float64)
+        ),
+        lambda: backend.write_native_joint_torque_target(
+            None, ARTICULATION, ("roll",), np.zeros((1, 1), dtype=np.float64)
+        ),
+        lambda: backend.write_soft_joint_torque(
+            None, ARTICULATION, ("shoulder",), np.zeros((1, 1), dtype=np.float64)
         ),
         lambda: backend.write_model_parameter(ARTICULATION, {"damping": 0.5}),
         lambda: backend.step(1),

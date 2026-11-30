@@ -43,7 +43,10 @@ _READ_METHODS = {
 _WRITE_METHODS = {
     "write_joint_state",
     "write_root_state",
-    "write_actuator_target",
+    "write_native_joint_position_target",
+    "write_native_joint_velocity_target",
+    "write_native_joint_torque_target",
+    "write_soft_joint_torque",
     "write_model_parameter",
 }
 
@@ -68,6 +71,7 @@ _FORBIDDEN_MEMBERS = (
     "set_root_state",
     "set_joint_state",
     "settle",
+    "write_actuator_target",
 )
 
 
@@ -143,7 +147,10 @@ def test_read_write_methods_default_to_not_implemented() -> None:
             zeros[:, :3],
             zeros[:, :3],
         ),
-        lambda: backend.write_actuator_target(ids, "arm", ("motor",), zeros[:, :1]),
+        lambda: backend.write_native_joint_position_target(ids, "arm", ("joint",), zeros[:, :1]),
+        lambda: backend.write_native_joint_velocity_target(ids, "arm", ("joint",), zeros[:, :1]),
+        lambda: backend.write_native_joint_torque_target(ids, "arm", ("joint",), zeros[:, :1]),
+        lambda: backend.write_soft_joint_torque(ids, "arm", ("joint",), zeros[:, :1]),
         lambda: backend.write_model_parameter("arm", {"damping": 0.5}),
     ]
     for call in calls:

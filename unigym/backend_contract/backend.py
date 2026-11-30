@@ -170,15 +170,77 @@ class Backend(ABC):
         """Write a world-frame root pose/velocity; gated by ``state_write``."""
         raise NotImplementedError(f"{type(self).__name__}.write_root_state is not implemented")
 
-    def write_actuator_target(
+    def write_native_joint_position_target(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
-        actuator_names: Sequence[str],
+        joint_names: Sequence[str],
         target: NDArray[np.float64],
     ) -> None:
-        """Write neutral actuator targets in the requested actuator order."""
-        raise NotImplementedError(f"{type(self).__name__}.write_actuator_target is not implemented")
+        """Write joint-position targets through the engine's native control path.
+
+        ``target`` is ``(N, J)`` float64 in the explicit ``joint_names`` order.
+        A backend without native position control raises
+        ``CapabilityNotSupported``; a joint with no matching native path raises
+        ``InvalidBackendRequest``.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__}.write_native_joint_position_target is not implemented"
+        )
+
+    def write_native_joint_velocity_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        """Write joint-velocity targets through the engine's native control path.
+
+        ``target`` is ``(N, J)`` float64 in the explicit ``joint_names`` order.
+        A backend without native velocity control raises
+        ``CapabilityNotSupported``; a joint with no matching native path raises
+        ``InvalidBackendRequest``.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__}.write_native_joint_velocity_target is not implemented"
+        )
+
+    def write_native_joint_torque_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        """Write joint-torque targets through the engine's native control path.
+
+        ``target`` is ``(N, J)`` float64 in the explicit ``joint_names`` order.
+        A backend without native torque control raises
+        ``CapabilityNotSupported``; a joint with no matching native path raises
+        ``InvalidBackendRequest``.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__}.write_native_joint_torque_target is not implemented"
+        )
+
+    def write_soft_joint_torque(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        torque: NDArray[np.float64],
+    ) -> None:
+        """Apply a joint-space torque through the backend's software control path.
+
+        ``torque`` is ``(N, J)`` float64 in the explicit ``joint_names`` order.
+        The write persists until it is rewritten or ``on_reset`` clears it, so
+        the caller must rewrite it every control tick.  Gated by
+        ``soft_torque_control``.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__}.write_soft_joint_torque is not implemented"
+        )
 
     def write_model_parameter(
         self,

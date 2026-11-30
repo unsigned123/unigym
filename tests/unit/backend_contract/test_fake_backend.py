@@ -40,9 +40,9 @@ def test_fake_articulation_resolves_declared_order_indices():
 
 
 def test_fake_articulation_descriptors():
-    """The fake articulation has zero q0 and symmetric pi limits."""
+    """The fake articulation has zero default joint positions and symmetric pi limits."""
     articulation = FakeArticulation()
-    np.testing.assert_array_equal(articulation.q0, np.zeros(2))
+    np.testing.assert_array_equal(articulation.default_joint_positions, np.zeros(2))
     limits = articulation.joint_limits
     assert limits is not None
     lower, upper = limits

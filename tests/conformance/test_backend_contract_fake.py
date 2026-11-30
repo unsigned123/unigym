@@ -67,16 +67,29 @@ def _write_joint(
     )
 
 
-def _write_actuator(
+def _write_native_torque(
     backend: Backend,
     target: np.ndarray,
     env_ids: np.ndarray | None = None,
 ) -> None:
-    backend.write_actuator_target(
+    backend.write_native_joint_torque_target(
         env_ids,
         ARTICULATION_NAME,
-        ("motor",),
+        ("shoulder", "elbow"),
         np.asarray(target, dtype=np.float64),
+    )
+
+
+def _write_soft_torque(
+    backend: Backend,
+    torque: np.ndarray,
+    env_ids: np.ndarray | None = None,
+) -> None:
+    backend.write_soft_joint_torque(
+        env_ids,
+        ARTICULATION_NAME,
+        ("shoulder", "elbow"),
+        np.asarray(torque, dtype=np.float64),
     )
 
 
@@ -85,6 +98,10 @@ def test_capabilities_settings_and_props_are_stable(backend: FakeSceneBackend) -
     caps = backend.capabilities
     assert caps.multi_env is True
     assert caps.state_write is True
+    assert caps.native_position_control is True
+    assert caps.native_velocity_control is True
+    assert caps.native_torque_control is True
+    assert caps.soft_torque_control is True
     assert caps.props is True
     assert caps.camera_read is False
     assert caps.contact_read is False
@@ -174,11 +191,11 @@ def test_write_root_state_normalizes_quaternion(backend: FakeSceneBackend) -> No
     np.testing.assert_array_equal(read_position, position)
 
 
-def test_actuator_target_step_advances_joints(backend: FakeSceneBackend) -> None:
-    """A held actuator target advances joints by target * physics_dt."""
+def test_native_torque_target_step_advances_joints(backend: FakeSceneBackend) -> None:
+    """A held native torque target advances joints by torque * physics_dt."""
     count = backend.settings.num_envs
     dt = backend.settings.physics_dt
-    _write_actuator(backend, np.full((count, 1), 0.5))
+    _write_native_torque(backend, np.full((count, 2), 0.5))
     before = backend.step_count
     backend.step(0)
     assert backend.step_count == before
@@ -191,6 +208,28 @@ def test_actuator_target_step_advances_joints(backend: FakeSceneBackend) -> None
         rtol=0.0,
         atol=1e-12,
     )
+
+
+def test_native_velocity_target_step_advances_joints(backend: FakeSceneBackend) -> None:
+    """A held native velocity target advances joints by target * physics_dt."""
+    count = backend.settings.num_envs
+    dt = backend.settings.physics_dt
+    backend.write_native_joint_velocity_target(
+        None, ARTICULATION_NAME, ("shoulder", "elbow"), np.full((count, 2), 0.25)
+    )
+    backend.step(2)
+    position, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    np.testing.assert_allclose(position, np.full((count, 2), 0.25 * dt * 2), atol=1e-12)
+
+
+def test_soft_torque_step_advances_joints(backend: FakeSceneBackend) -> None:
+    """A held soft torque advances joints by torque * physics_dt."""
+    count = backend.settings.num_envs
+    dt = backend.settings.physics_dt
+    _write_soft_torque(backend, np.full((count, 2), 0.75))
+    backend.step(1)
+    position, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    np.testing.assert_allclose(position, np.full((count, 2), 0.75 * dt), atol=1e-12)
 
 
 def test_step_rejects_negative_and_bool_counts(backend: FakeSceneBackend) -> None:
@@ -210,7 +249,7 @@ def test_multi_env_write_is_isolated_and_step_advances_both(
     position, _ = backend.read_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_array_equal(position[0], [1.0, 2.0])
     np.testing.assert_array_equal(position[1], [0.0, 0.0])
-    _write_actuator(backend, np.array([[0.5], [1.0]]))
+    _write_native_torque(backend, np.array([[0.5, 0.5], [1.0, 1.0]]))
     backend.step(1)
     after, _ = backend.read_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_allclose(after[0], np.array([1.0, 2.0]) + 0.5 * dt)
@@ -232,7 +271,7 @@ def test_on_reset_clears_transients_without_moving_state(backend: FakeSceneBacke
     """on_reset clears transients but leaves q/root state and step time intact."""
     count = backend.settings.num_envs
     _write_joint(backend, None, np.ones((count, 2)))
-    _write_actuator(backend, np.ones((count, 1)))
+    _write_native_torque(backend, np.ones((count, 2)))
     backend.step(2)
     assert backend.step_count == 2
     assert backend.contact_cache_epoch == 2
@@ -256,7 +295,7 @@ def test_capability_gating_rejects_camera_read(backend: FakeSceneBackend) -> Non
 
 
 def test_unknown_entities_raise_with_available_names(backend: FakeSceneBackend) -> None:
-    """Unknown articulation/body/root/actuator targets list available names."""
+    """Unknown articulation/body/root/joint targets list available names."""
     with pytest.raises(UnknownEntityError) as excinfo:
         backend.read_joint_state(None, "nope")
     assert "nope" in str(excinfo.value)
@@ -268,7 +307,7 @@ def test_unknown_entities_raise_with_available_names(backend: FakeSceneBackend) 
     with pytest.raises(UnknownEntityError):
         backend.read_root_state(None, "nope")
     with pytest.raises(UnknownEntityError):
-        backend.write_actuator_target(
+        backend.write_soft_joint_torque(
             None,
             ARTICULATION_NAME,
             ("nope",),

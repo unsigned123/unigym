@@ -56,10 +56,27 @@ def test_every_exported_name_resolves_and_is_owned_by_the_package():
             assert value.__module__.startswith("unigym.backend_contract"), (name, value.__module__)
 
 
-def test_capabilities_have_exactly_the_nine_frozen_bools():
-    """BackendCapabilities has the nine bool fields and no legacy machinery."""
+_EXPECTED_CAPABILITY_FIELDS = (
+    "multi_env",
+    "state_write",
+    "native_position_control",
+    "native_velocity_control",
+    "native_torque_control",
+    "soft_torque_control",
+    "camera_read",
+    "contact_read",
+    "jacobian_read",
+    "geometry_read",
+    "props",
+    "model_edit",
+    "native_handle",
+)
+
+
+def test_capabilities_have_exactly_the_frozen_bools():
+    """BackendCapabilities has the frozen bool fields and no legacy machinery."""
     names = tuple(field.name for field in dataclasses.fields(BackendCapabilities))
-    assert len(names) == 9
+    assert names == _EXPECTED_CAPABILITY_FIELDS
     assert not hasattr(BackendCapabilities, "traits")
     assert not hasattr(BackendCapabilities, "full")
     for name in _LEGACY_NAMES:

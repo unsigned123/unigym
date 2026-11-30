@@ -291,46 +291,80 @@ def test_write_root_state_rejects_non_c_contiguous_quaternion(backend):
         )
 
 
-def test_write_actuator_target_rejects_empty_names(backend):
-    """An empty actuator-name selection is rejected."""
-    with pytest.raises(InvalidBackendRequest):
-        backend.write_actuator_target(None, ARTICULATION_NAME, (), _zeros(2, 0))
+_CONTROL_WRITES = (
+    "write_native_joint_position_target",
+    "write_native_joint_velocity_target",
+    "write_native_joint_torque_target",
+    "write_soft_joint_torque",
+)
 
 
-def test_write_actuator_target_rejects_duplicate_names(backend):
-    """Duplicate actuator names are rejected."""
+@pytest.mark.parametrize("method", _CONTROL_WRITES)
+def test_control_write_rejects_empty_names(backend, method):
+    """An empty joint-name selection is rejected by every control write."""
     with pytest.raises(InvalidBackendRequest):
-        backend.write_actuator_target(
+        getattr(backend, method)(None, ARTICULATION_NAME, (), _zeros(2, 0))
+
+
+@pytest.mark.parametrize("method", _CONTROL_WRITES)
+def test_control_write_rejects_duplicate_names(backend, method):
+    """Duplicate joint names are rejected by every control write."""
+    with pytest.raises(InvalidBackendRequest):
+        getattr(backend, method)(
             None,
             ARTICULATION_NAME,
-            ("motor", "motor"),
+            ("shoulder", "shoulder"),
             _zeros(2, 2),
         )
 
 
+@pytest.mark.parametrize("method", _CONTROL_WRITES)
 @pytest.mark.parametrize("bad", [np.nan, np.inf])
-def test_write_actuator_target_rejects_non_finite(backend, bad):
-    """A NaN or Inf actuator target is rejected."""
+def test_control_write_rejects_non_finite(backend, method, bad):
+    """A NaN or Inf control target is rejected by every control write."""
     target = _zeros(2, 1)
     target[1, 0] = bad
     with pytest.raises(InvalidBackendRequest):
-        backend.write_actuator_target(
+        getattr(backend, method)(
             None,
             ARTICULATION_NAME,
-            ("motor",),
+            ("shoulder",),
             target,
         )
 
 
-def test_write_actuator_target_rejects_float32(backend):
-    """A float32 actuator target is rejected."""
+@pytest.mark.parametrize("method", _CONTROL_WRITES)
+def test_control_write_rejects_float32(backend, method):
+    """A float32 control target is rejected by every control write."""
     with pytest.raises(InvalidBackendRequest):
-        backend.write_actuator_target(
+        getattr(backend, method)(
             None,
             ARTICULATION_NAME,
-            ("motor",),
+            ("shoulder",),
             _zeros(2, 1).astype(np.float32),
         )
+
+
+_CONTROL_CAPABILITIES = {
+    "write_native_joint_position_target": "native_position_control",
+    "write_native_joint_velocity_target": "native_velocity_control",
+    "write_native_joint_torque_target": "native_torque_control",
+    "write_soft_joint_torque": "soft_torque_control",
+}
+
+
+@pytest.mark.parametrize("method", _CONTROL_WRITES)
+def test_control_write_requires_its_capability(method):
+    """A control write whose capability is off raises CapabilityNotSupported."""
+    instance = make_backend(2, BackendCapabilities())
+    try:
+        with pytest.raises(CapabilityNotSupported) as excinfo:
+            getattr(instance, method)(None, ARTICULATION_NAME, ("shoulder",), _zeros(2, 1))
+    finally:
+        instance.close()
+    message = str(excinfo.value)
+    assert _CONTROL_CAPABILITIES[method] in message
+    assert isinstance(excinfo.value, NotImplementedError)
 
 
 @pytest.mark.parametrize(

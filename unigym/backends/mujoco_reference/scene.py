@@ -2,19 +2,24 @@
 
 The reference backend models one free-rooted (or fixed-rooted) MuJoCo
 kinematic tree as one articulation.  The classes in this module are pure
-records: they hold names, declared joint/actuator order, ``q0``, limits and
-name translations.  They never hold an ``MjModel``/``MjData`` handle, read or
-write physics, or step.
+records: they hold names, declared joint order, ``default_joint_positions``,
+limits, name translations and the backend-local native actuator map.  They
+never hold an ``MjModel``/``MjData`` handle, read or write physics, or step.
 
 Only named MuJoCo entities enter the neutral inventory because the contract is
-name-addressed.  Joints and actuators are the exception: they are
-contract-addressable as a declared vector, so the backend builder rejects an
-unnamed joint or actuator instead of silently shortening the vector.
+name-addressed.  Joints are contract-addressable as a declared vector, so the
+backend builder rejects an unnamed joint instead of silently shortening the
+vector.  Actuators are backend-local but must still be named because the
+native map is keyed by name.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -29,7 +34,79 @@ from unigym.backend_contract import (
     UnknownEntityError,
 )
 
-__all__ = ["MjReferenceArticulation", "MjReferenceScene"]
+__all__ = [
+    "MujocoArticulation",
+    "MujocoNativeActuatorConfig",
+    "MjReferenceScene",
+]
+
+NativeTargetKind = Literal["position", "velocity", "torque"]
+_NATIVE_TARGET_KINDS: tuple[NativeTargetKind, ...] = ("position", "velocity", "torque")
+
+
+@dataclass(frozen=True, slots=True)
+class MujocoNativeActuatorConfig:
+    """One compiled MuJoCo actuator that carries a native joint target.
+
+    This is backend-local data: the neutral contract never sees actuator names
+    or control indices.  ``ctrl_index`` is the actuator's first ``ctrl`` slot
+    and ``gear`` is its compiled first gear ratio; ``ctrl_range`` is the
+    compiled control range when the actuator is control-limited.
+    """
+
+    name: str
+    joint_name: str
+    target_kind: NativeTargetKind
+    ctrl_index: int
+    gear: float = 1.0
+    ctrl_range: tuple[float, float] | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name:
+            raise BackendInvariantError(
+                f"native actuator name must be non-empty, got {self.name!r}"
+            )
+        if not isinstance(self.joint_name, str) or not self.joint_name:
+            raise BackendInvariantError(
+                f"native actuator joint_name must be non-empty, got {self.joint_name!r}"
+            )
+        if self.target_kind not in _NATIVE_TARGET_KINDS:
+            raise BackendInvariantError(
+                f"native actuator target_kind must be one of {_NATIVE_TARGET_KINDS!r}, "
+                f"got {self.target_kind!r}"
+            )
+        if isinstance(self.ctrl_index, bool) or not isinstance(self.ctrl_index, int):
+            raise BackendInvariantError(
+                f"native actuator ctrl_index must be an int, got {type(self.ctrl_index).__name__}"
+            )
+        if self.ctrl_index < 0:
+            raise BackendInvariantError(
+                f"native actuator ctrl_index must be non-negative, got {self.ctrl_index!r}"
+            )
+        if isinstance(self.gear, bool) or not isinstance(self.gear, (int, float)):
+            raise BackendInvariantError(
+                f"native actuator gear must be a finite number, got {type(self.gear).__name__}"
+            )
+        gear = float(self.gear)
+        if not math.isfinite(gear) or gear == 0.0:
+            raise BackendInvariantError(
+                f"native actuator gear must be finite and non-zero, got {gear!r}"
+            )
+        if self.ctrl_range is not None:
+            lower, upper = self.ctrl_range
+            if not isinstance(lower, (int, float)) or not isinstance(upper, (int, float)):
+                raise BackendInvariantError(
+                    f"native actuator ctrl_range must be a pair of numbers, got {self.ctrl_range!r}"
+                )
+            if (
+                not math.isfinite(float(lower))
+                or not math.isfinite(float(upper))
+                or not float(lower) < float(upper)
+            ):
+                raise BackendInvariantError(
+                    f"native actuator ctrl_range must be finite with lower < upper, "
+                    f"got {self.ctrl_range!r}"
+                )
 
 
 def _require_names(names: Sequence[str], *, field: str) -> tuple[str, ...]:
@@ -65,7 +142,56 @@ def _require_vector(value: NDArray[np.float64], *, field: str, length: int) -> N
     return np.ascontiguousarray(value, dtype=np.float64)
 
 
-class MjReferenceArticulation(BackendArticulation):
+def _require_native_actuators(
+    value: Mapping[str, MujocoNativeActuatorConfig] | None,
+    *,
+    joint_names: tuple[str, ...],
+) -> Mapping[str, MujocoNativeActuatorConfig] | None:
+    """Return an immutable, consistent native actuator map, or ``None``."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise BackendInvariantError(
+            f"native_actuators must be a mapping or None, got {type(value).__name__}"
+        )
+    if not value:
+        raise BackendInvariantError(
+            "native_actuators must be a non-empty mapping or None; use None for no native control"
+        )
+    joint_set = set(joint_names)
+    pairs: set[tuple[str, str]] = set()
+    result: dict[str, MujocoNativeActuatorConfig] = {}
+    for key, config in value.items():
+        if not isinstance(key, str) or not key:
+            raise BackendInvariantError(
+                f"native actuator keys must be non-empty str names, got {key!r}"
+            )
+        if not isinstance(config, MujocoNativeActuatorConfig):
+            raise BackendInvariantError(
+                f"native_actuators[{key!r}] must be a MujocoNativeActuatorConfig, "
+                f"got {type(config).__name__}"
+            )
+        if config.name != key:
+            raise BackendInvariantError(
+                f"native actuator key {key!r} does not match config name {config.name!r}"
+            )
+        if config.joint_name not in joint_set:
+            raise BackendInvariantError(
+                f"native actuator {key!r} targets unknown joint {config.joint_name!r}; "
+                f"available: {list(joint_names)!r}"
+            )
+        pair = (config.joint_name, config.target_kind)
+        if pair in pairs:
+            raise BackendInvariantError(
+                f"multiple native {config.target_kind!r} actuators target joint "
+                f"{config.joint_name!r}; the neutral joint-addressed path is ambiguous"
+            )
+        pairs.add(pair)
+        result[key] = config
+    return MappingProxyType(result)
+
+
+class MujocoArticulation(BackendArticulation):
     """Declared-order descriptor for the one reference articulation."""
 
     def __init__(
@@ -73,27 +199,31 @@ class MjReferenceArticulation(BackendArticulation):
         *,
         name: str,
         joint_names: Sequence[str],
-        actuator_names: Sequence[str],
         root_body: str | None,
-        q0: NDArray[np.float64],
+        default_joint_positions: NDArray[np.float64],
         lower_limits: NDArray[np.float64],
         upper_limits: NDArray[np.float64],
+        native_actuators: Mapping[str, MujocoNativeActuatorConfig] | None,
     ) -> None:
         if not isinstance(name, str) or not name:
             raise BackendInvariantError(f"articulation name must be non-empty, got {name!r}")
         self._name = name
         self._joint_names = _require_names(joint_names, field="joint_names")
-        self._actuator_names = _require_names(actuator_names, field="actuator_names")
         if root_body is not None and (not isinstance(root_body, str) or not root_body):
             raise BackendInvariantError(
                 f"root_body must be a non-empty str or None, got {root_body!r}"
             )
         self._root_body = root_body
         joint_count = len(self._joint_names)
-        self._q0 = _require_vector(q0, field="q0", length=joint_count)
+        self._default_joint_positions = _require_vector(
+            default_joint_positions, field="default_joint_positions", length=joint_count
+        )
         self._lower = _require_vector(lower_limits, field="lower_limits", length=joint_count)
         self._upper = _require_vector(upper_limits, field="upper_limits", length=joint_count)
         self._joint_index = {joint: index for index, joint in enumerate(self._joint_names)}
+        self._native_actuators = _require_native_actuators(
+            native_actuators, joint_names=self._joint_names
+        )
 
     @property
     def name(self) -> str:
@@ -106,19 +236,19 @@ class MjReferenceArticulation(BackendArticulation):
         return self._joint_names
 
     @property
-    def actuator_names(self) -> tuple[str, ...]:
-        """Actuator names in MuJoCo compilation order."""
-        return self._actuator_names
-
-    @property
     def root_body(self) -> str | None:
         """The free-root body name, or ``None`` when the root is fixed."""
         return self._root_body
 
     @property
-    def q0(self) -> NDArray[np.float64]:
-        """The declared initial joint pose from ``MjModel.qpos0``."""
-        return np.array(self._q0, dtype=np.float64, copy=True, order="C")
+    def default_joint_positions(self) -> NDArray[np.float64]:
+        """The default joint positions from ``MjModel.qpos0`` in declared order."""
+        return np.array(self._default_joint_positions, dtype=np.float64, copy=True, order="C")
+
+    @property
+    def native_actuators(self) -> Mapping[str, MujocoNativeActuatorConfig] | None:
+        """Backend-local native actuator map, or ``None`` when there is none."""
+        return self._native_actuators
 
     @property
     def joint_limits(

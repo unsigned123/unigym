@@ -1,8 +1,9 @@
 """Neutral articulation descriptor ABC.
 
-An articulation manager declares joint/actuator names, the initial pose, limits
-and declared-order name translations.  It never reads or writes physics, never
-steps and never holds a tensor, device or engine object.
+An articulation manager declares joint names, the default joint pose, limits and
+declared-order name translations.  It never reads or writes physics, never
+steps and never holds a tensor, device or engine object.  Native actuator
+identity is backend-local, not part of the neutral descriptor.
 """
 
 from __future__ import annotations
@@ -31,18 +32,18 @@ class BackendArticulation(ABC):
 
     @property
     @abstractmethod
-    def actuator_names(self) -> tuple[str, ...]:
-        """Actuator names in declared asset order."""
-
-    @property
-    @abstractmethod
     def root_body(self) -> str | None:
         """The root body name, or ``None`` for a fixed root."""
 
     @property
     @abstractmethod
-    def q0(self) -> NDArray[np.float64]:
-        """The declared initial joint pose ``(J,)``."""
+    def default_joint_positions(self) -> NDArray[np.float64]:
+        """The default/reference joint positions ``(J,)`` in declared order.
+
+        This is aligned with ``joint_names`` and matches MuJoCo ``qpos0``.  It
+        is used for relative observations, standby targets and reset defaults;
+        it is not a root pose and not necessarily the live initial state.
+        """
 
     @property
     @abstractmethod
