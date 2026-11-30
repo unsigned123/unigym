@@ -1,29 +1,37 @@
 """The neutral ``Backend`` ABC: the only engine-access surface in the contract.
 
-A backend owns exactly ``read``, ``write``, ``step``, ``on_reset`` and ``close``.
-It exposes immutable capabilities/settings and pure scene/articulation/prop
-descriptors.  It never owns observations, queries, policy timing, episode
-bookkeeping or reset selection.
+A backend exposes explicit typed reads and writes for the neutral quantities,
+plus ``step``, ``on_reset`` and ``close``.  It also exposes immutable
+capabilities/settings and pure scene/articulation/prop descriptors.  It never
+owns observations, queries, policy timing, episode bookkeeping or reset
+selection, and it has no generic read/write or native-handle escape hatch.
+
+Every read/write method is concrete and raises ``NotImplementedError`` by
+default.  A backend implements the quantities it supports and gates optional
+ones on the matching capability bool.  Implementations validate arguments at
+method entry with the contract validation helpers.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+from numpy.typing import NDArray
 
 from unigym.backend_contract.articulation import BackendArticulation
 from unigym.backend_contract.capabilities import BackendCapabilities
+from unigym.backend_contract.data import CameraFrame, ContactManifold
 from unigym.backend_contract.props import BackendProp
-from unigym.backend_contract.read import ReadRequest, ReadResult
 from unigym.backend_contract.scene import BackendScene
 from unigym.backend_contract.settings import BackendSettings, EnvIds
-from unigym.backend_contract.write import WriteReceipt, WriteRequest
 
 __all__ = ["Backend"]
 
 
 class Backend(ABC):
-    """Engine owner: pure read/write/step/on_reset/close plus descriptors."""
+    """Engine owner: typed reads/writes plus step/on_reset/close and descriptors."""
 
     @property
     @abstractmethod
@@ -50,13 +58,135 @@ class Backend(ABC):
     def props(self) -> Mapping[str, BackendProp]:
         """Prop descriptors keyed by ``BackendProp.name``; empty iff unsupported."""
 
-    @abstractmethod
-    def read(self, request: ReadRequest) -> ReadResult:
-        """Read a neutral quantity without changing the simulation trajectory."""
+    def read_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str] | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return ``(position, velocity)`` as ``(N, J)`` float64 arrays.
 
-    @abstractmethod
-    def write(self, request: WriteRequest) -> WriteReceipt:
-        """Apply one neutral write to engine buffers and return its receipt."""
+        ``joint_names=None`` selects the articulation's declared joint order;
+        otherwise the requested names fix the columns in request order.
+        """
+        raise NotImplementedError(f"{type(self).__name__}.read_joint_state is not implemented")
+
+    def read_root_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ]:
+        """Return ``(position, quaternion_wxyz, linear_velocity, angular_velocity)``."""
+        raise NotImplementedError(f"{type(self).__name__}.read_root_state is not implemented")
+
+    def read_body_pose(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        body: str,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return one body's world ``(position, quaternion_wxyz)`` arrays."""
+        raise NotImplementedError(f"{type(self).__name__}.read_body_pose is not implemented")
+
+    def read_site_pose(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        site: str,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return one site's world ``(position, quaternion_wxyz)`` arrays."""
+        raise NotImplementedError(f"{type(self).__name__}.read_site_pose is not implemented")
+
+    def read_com_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return ``(position, linear_velocity)`` for an entity's centre of mass."""
+        raise NotImplementedError(f"{type(self).__name__}.read_com_state is not implemented")
+
+    def read_camera_frame(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        camera: str,
+    ) -> CameraFrame:
+        """Return a neutral camera frame; gated by ``capabilities.camera_read``."""
+        raise NotImplementedError(f"{type(self).__name__}.read_camera_frame is not implemented")
+
+    def read_contact_manifold(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        group: str,
+    ) -> ContactManifold:
+        """Return contact points; gated by ``capabilities.contact_read``."""
+        raise NotImplementedError(f"{type(self).__name__}.read_contact_manifold is not implemented")
+
+    def read_jacobian(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        name: str,
+    ) -> NDArray[np.float64]:
+        """Return a ``(N, 6, J)`` world-frame Jacobian; gated by ``jacobian_read``."""
+        raise NotImplementedError(f"{type(self).__name__}.read_jacobian is not implemented")
+
+    def read_geometry(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        other: str | None = None,
+    ) -> NDArray[np.float64]:
+        """Return distance ``(N,)`` when ``other`` is set, else AABB ``(N, 6)``.
+
+        Gated by ``capabilities.geometry_read``.
+        """
+        raise NotImplementedError(f"{type(self).__name__}.read_geometry is not implemented")
+
+    def write_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        position: NDArray[np.float64],
+        velocity: NDArray[np.float64] | None = None,
+    ) -> None:
+        """Write absolute joint position/velocity; gated by ``state_write``."""
+        raise NotImplementedError(f"{type(self).__name__}.write_joint_state is not implemented")
+
+    def write_root_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        position: NDArray[np.float64],
+        quaternion_wxyz: NDArray[np.float64],
+        linear_velocity: NDArray[np.float64],
+        angular_velocity: NDArray[np.float64],
+    ) -> None:
+        """Write a world-frame root pose/velocity; gated by ``state_write``."""
+        raise NotImplementedError(f"{type(self).__name__}.write_root_state is not implemented")
+
+    def write_actuator_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        actuator_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        """Write neutral actuator targets in the requested actuator order."""
+        raise NotImplementedError(f"{type(self).__name__}.write_actuator_target is not implemented")
+
+    def write_model_parameter(
+        self,
+        name: str,
+        fields: Mapping[str, float | NDArray[np.float64]],
+    ) -> None:
+        """Write provisional model parameters; gated by ``model_edit``."""
+        raise NotImplementedError(f"{type(self).__name__}.write_model_parameter is not implemented")
 
     @abstractmethod
     def step(self, steps: int = 1) -> None:

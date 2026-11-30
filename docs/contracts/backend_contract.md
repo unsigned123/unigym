@@ -10,21 +10,31 @@ until the runner is cut over.
 
 Design record:
 `unigym-plan/plans/drafts/backend-contract-design-brief.md` (B1:
-`backend-contract-step1-plan.md`).
+`backend-contract-step1-plan.md`). The original draft's generic
+`ReadRequest`/`WriteRequest` union was superseded during B1 review by the
+explicit typed methods below; this page is normative for the frozen v1 surface.
 
 ## Verb and property set
 
-`Backend` is the only object with engine access. Its abstract surface is
-exactly:
+`Backend` is the only object with engine access. Its surface is exactly:
 
 - properties: `capabilities`, `settings`, `scene`, `articulations`, `props`;
-- verbs: `read`, `write`, `step`, `on_reset`, `close`;
+- lifecycle verbs: `step`, `on_reset`, `close`;
+- reads: `read_joint_state`, `read_root_state`, `read_body_pose`,
+  `read_site_pose`, `read_com_state`, `read_camera_frame`,
+  `read_contact_manifold`, `read_jacobian`, `read_geometry`;
+- writes: `write_joint_state`, `write_root_state`, `write_actuator_target`,
+  `write_model_parameter`;
 - concrete context manager: `__enter__`, `__exit__` (calls `close`).
 
-There is intentionally no `reset_envs`/`reset_all`, `record`, `obs`, `query`,
-`step_dt`, `num_envs`, `device`, `perm_il2pol`, `to_policy_order`,
+Read/write methods are concrete on the ABC and raise `NotImplementedError` by
+default; they are never silent no-ops. A backend implements the quantities it
+supports. There is intentionally no generic `read`/`write`, `ReadRequest`,
+`ReadResult`, `WriteRequest`, `WriteReceipt`, `ReadKind` or `WriteKind` dispatch,
+and no `reset_envs`/`reset_all`, `record`, `obs`, `query`, `step_dt`,
+`num_envs`, `device`, `perm_il2pol`, `to_policy_order`,
 `set_root_state`/`set_joint_state`, `settle`, `snapshot`/`restore`, `native` or
-`model_edit` on the ABC.
+`model_edit` escape hatch.
 
 `BackendScene`, `BackendArticulation` and `BackendProp` are pure descriptors:
 they expose names, ownership, `q0`/limits and declared-order translations, but
@@ -38,56 +48,75 @@ fields, all defaulting to `False`:
 | Bool | Meaning |
 | --- | --- |
 | `multi_env` | native `N > 1` independent rows |
-| `state_write` | `JointStateWrite` / `RootStateWrite` accepted |
-| `camera_read` | `ReadKind.CAMERA_FRAME` accepted |
-| `contact_read` | `ReadKind.CONTACT_MANIFOLD` accepted |
-| `jacobian_read` | `ReadKind.JACOBIAN` accepted |
-| `geometry_read` | `ReadKind.GEOMETRY` accepted |
+| `state_write` | `write_joint_state` / `write_root_state` accepted |
+| `camera_read` | `read_camera_frame` accepted |
+| `contact_read` | `read_contact_manifold` accepted |
+| `jacobian_read` | `read_jacobian` accepted |
+| `geometry_read` | `read_geometry` accepted |
 | `props` | non-empty prop descriptors and prop reads/writes |
-| `model_edit` | `ModelParameterWrite` accepted |
-| `native_handle` | a native escape hatch exists |
+| `model_edit` | `write_model_parameter` accepted |
+| `native_handle` | a future native escape hatch exists |
 
 A non-bool value raises `BackendInvariantError` naming the field and type.
 `props=False` requires the `props` mapping to be empty. There is no Trait,
 TraitRule, TraitScope, BackendSpec, QueryCapabilities, `full()` or string
-dispatch.
+dispatch. Optional operations are gated on the bool and otherwise raise
+`CapabilityNotSupported`.
 
-## Read kinds and required keys
+## Read methods
 
-- `JOINT_STATE`: `position` `(N,J)`, `velocity` `(N,J)`.
-- `ROOT_STATE`: `position` `(N,3)`, `quaternion_wxyz` `(N,4)`,
-  `linear_velocity` `(N,3)`, `angular_velocity` `(N,3)`.
-- `BODY_POSE`, `SITE_POSE`: `position` `(N,3)`, `quaternion_wxyz` `(N,4)`.
-- `COM_STATE`: `position` `(N,3)`, `linear_velocity` `(N,3)`.
-- `CAMERA_FRAME` (capability-gated, provisional): `rgb` `(N,H,W,3)` `uint8`,
-  optional `depth` `(N,H,W)` `float64`.
-- `CONTACT_MANIFOLD` (capability-gated, provisional): `position`, `normal`,
-  `force`, each `(K,3)`.
-- `JACOBIAN` (capability-gated, provisional): `jacobian` `(N,6,J)`.
-- `GEOMETRY` (capability-gated, provisional): `distance` `(N,)` or `aabb`
-  `(N,6)`.
+Reads return direct neutral data. Fixed-shape reads return tuples of arrays;
+camera frames and contact manifolds return the small frozen `CameraFrame` and
+`ContactManifold` records. No read returns a generic validated wrapper.
 
-`validate_read_result` is the pure checker: it enforces required keys, dtype,
-shape, env-row order, finiteness and C-contiguity. `ReadResult.values` and
-`ReadResult.meta` are frozen mappings.
+- `read_joint_state(env_ids, articulation, joint_names=None)` ->
+  `(position, velocity)`, each `(N,J)` `float64`. `joint_names=None` uses the
+  articulation's declared order; explicit names fix the columns in request
+  order.
+- `read_root_state(env_ids, name)` ->
+  `(position, quaternion_wxyz, linear_velocity, angular_velocity)`, with shapes
+  `(N,3)`, `(N,4)`, `(N,3)`, `(N,3)`.
+- `read_body_pose(env_ids, name, body)` ->
+  `(position, quaternion_wxyz)`, each for one body.
+- `read_site_pose(env_ids, name, site)` ->
+  `(position, quaternion_wxyz)`, each for one site.
+- `read_com_state(env_ids, name)` ->
+  `(position, linear_velocity)`, each `(N,3)`.
+- `read_camera_frame(env_ids, camera)` -> `CameraFrame(rgb=(N,H,W,3) uint8,
+  depth=(N,H,W) float64 | None)`; gated by `camera_read`.
+- `read_contact_manifold(env_ids, group)` -> `ContactManifold(position, normal,
+  force, body_a, body_b)` with each array `(K,3)` and per-contact body labels;
+  gated by `contact_read`.
+- `read_jacobian(env_ids, articulation, name)` -> `(N,6,J)` `float64`; gated by
+  `jacobian_read`.
+- `read_geometry(env_ids, name, other=None)` -> distance `(N,)` when `other` is
+  given, otherwise AABB `(N,6)`; gated by `geometry_read`.
 
-## Write kinds
+`name` in `read_root_state`/`read_com_state` is an articulation or prop name;
+`read_body_pose`/`read_site_pose` accept that owner plus one body/site name.
+Camera, contact, jacobian and geometry result shapes are provisional in v1.
 
-One request per call. `validate_write_request` normalizes ids, checks
-shape/dtype/contiguity/finiteness and name tuples, and returns the
-`WriteReceipt`.
+## Write methods
 
-- `JointStateWrite`: `env_ids`, `articulation`, explicit duplicate-free
-  `joint_names`, `position` `(N,J)`, optional `velocity` `(N,J)`.
-- `RootStateWrite`: `env_ids`, `name`, `position` `(N,3)`,
-  `quaternion_wxyz` `(N,4)` (non-zero; normalized by the backend),
-  `linear_velocity` `(N,3)`, `angular_velocity` `(N,3)`.
-- `ActuatorTargetWrite`: `env_ids`, `articulation`, explicit duplicate-free
-  `actuator_names`, `target` `(N,A)`. Always required; no capability gate.
-- `ModelParameterWrite` (provisional): `name`, `fields`.
+Writes return `None`. There is one method per neutral quantity; no heterogeneous
+batch and no receipt object.
 
-State and model writes report `requires_on_reset=True`; actuator target writes
-report `False`.
+- `write_joint_state(env_ids, articulation, joint_names, position,
+  velocity=None)`: absolute joint position `(N,J)` and optional velocity
+  `(N,J)` in the explicit joint-name order.
+- `write_root_state(env_ids, name, position, quaternion_wxyz,
+  linear_velocity, angular_velocity)`: world-frame root pose/velocity;
+  quaternions are `wxyz`, non-zero, and normalized by the backend.
+- `write_actuator_target(env_ids, articulation, actuator_names, target)`:
+  `(N,A)` engine-neutral targets; always required, no capability gate.
+- `write_model_parameter(name, fields)` (provisional): model parameters; gated
+  by `model_edit`.
+
+`write_joint_state` and `write_root_state` require `state_write`. State/model
+writes require a follow-up `on_reset` before derived reads are fresh; actuator
+target writes do not. Implementations validate arguments at method entry with
+the contract validation helpers and raise `InvalidBackendRequest` or
+`BackendInvariantError` before touching the engine.
 
 ## dtype / device / frame / order / stale / reset rules
 
@@ -97,20 +126,21 @@ report `False`.
 - Frame: world frame, z-up, right-handed, SI; poses and velocities are world;
   contact normals point A to B; jacobians are world-frame. Quaternions are
   `wxyz`.
-- Order: joints/actuators use the declared `joint_names`/`actuator_names`
-  order; request `fields` fixes columns. There is no policy order in the
+- Order: joints/actuators use the explicit request names mapped into the
+  declared `joint_names`/`actuator_names` order. There is no policy order in the
   contract.
 - Env order: `env_ids=None` means ascending `arange(num_envs)`. Explicit ids
   keep their order and duplicates; they must be one-dimensional integer ids in
   `[0, num_envs)`.
-- Stale rule: after `write`, raw joint/root values read back immediately, but
-  derived state (COM, FK body poses, contacts, jacobians, geometry, camera
+- Stale rule: after a state write, raw joint/root values read back immediately,
+  but derived state (COM, FK body poses, contacts, jacobians, geometry, camera
   poses) is stale until `on_reset` for the written ids. After `step`, all reads
   are post-step.
 - Reset split: the runner chooses which envs reset and writes the neutral
   disposition; `on_reset` only clears engine transients and recomputes derived
   state for the selected envs. It never advances the engine or sets `qpos`.
-  `close` is idempotent; every verb after it raises `BackendClosedError`.
+  `close` is idempotent; every lifecycle/read/write verb after it raises
+  `BackendClosedError`.
 
 ## Errors
 

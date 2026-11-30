@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
-import json
 
 import numpy as np
+import pytest
 
 import unigym.backend_contract as contract
 from unigym.backend_contract import (
     BackendCapabilities,
-    ReadKind,
-    ReadResult,
+    CameraFrame,
+    ContactManifold,
 )
 
 _LEGACY_NAMES = (
@@ -23,6 +23,22 @@ _LEGACY_NAMES = (
     "QueryCapabilities",
     "PropBackendCap",
     "ModelEditField",
+)
+
+_REMOVED_REQUEST_NAMES = (
+    "READ_REQUIRED_KEYS",
+    "ReadKind",
+    "ReadRequest",
+    "ReadResult",
+    "WriteKind",
+    "WriteRequest",
+    "WriteReceipt",
+    "JointStateWrite",
+    "RootStateWrite",
+    "ActuatorTargetWrite",
+    "ModelParameterWrite",
+    "validate_read_result",
+    "validate_write_request",
 )
 
 
@@ -50,16 +66,25 @@ def test_capabilities_have_exactly_the_nine_frozen_bools():
         assert not hasattr(contract, name), name
 
 
-def test_read_meta_accepts_only_json_round_trips():
-    """ReadResult meta is plain JSON data that round-trips through json."""
-    result = ReadResult(
-        kind=ReadKind.COM_STATE,
-        env_ids=np.zeros(1, dtype=np.int64),
-        values={
-            "position": np.zeros((1, 3), dtype=np.float64),
-            "linear_velocity": np.zeros((1, 3), dtype=np.float64),
-        },
-        meta={"stale": False, "labels": ["a", "b"], "count": 2},
+def test_generic_request_result_wrappers_are_gone():
+    """The contract exposes no generic read/write request/result wrappers."""
+    for name in _REMOVED_REQUEST_NAMES:
+        assert not hasattr(contract, name), name
+    assert not hasattr(contract.Backend, "read")
+    assert not hasattr(contract.Backend, "write")
+
+
+def test_optional_read_payloads_are_small_frozen_records():
+    """Camera/contact payloads are frozen data, not validated wrapper objects."""
+    frame = CameraFrame(rgb=np.zeros((1, 2, 2, 3), dtype=np.uint8))
+    manifold = ContactManifold(
+        position=np.zeros((0, 3), dtype=np.float64),
+        normal=np.zeros((0, 3), dtype=np.float64),
+        force=np.zeros((0, 3), dtype=np.float64),
+        body_a=(),
+        body_b=(),
     )
-    round_tripped = json.loads(json.dumps(dict(result.meta)))
-    assert round_tripped == {"stale": False, "labels": ["a", "b"], "count": 2}
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        frame.depth = np.zeros((1, 2, 2), dtype=np.float64)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        manifold.force = np.zeros((0, 3), dtype=np.float64)

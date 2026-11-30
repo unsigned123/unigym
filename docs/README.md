@@ -27,8 +27,8 @@ Process documents:
   JSON transport, writer ownership, checkpoint payload and observation
   publication.
 - [Backend contract (v1)](contracts/backend_contract.md) - the neutral,
-  engine-free `unigym.backend_contract` package: backend verb set, capability
-  bools, read/write kinds, dtype/frame/order/stale/reset rules and the
+  engine-free `unigym.backend_contract` package: explicit typed read/write
+  methods, capability bools, dtype/frame/order/stale/reset rules and the
   old-`EnvBackend` compatibility note.
 - [Report templates](templates/) - design brief, completion, review and blocked
   reports.

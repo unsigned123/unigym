@@ -21,7 +21,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 from unigym.backend_contract import (
-    ActuatorTargetWrite,
     Backend,
     BackendArticulation,
     BackendCapabilities,
@@ -30,25 +29,25 @@ from unigym.backend_contract import (
     BackendProp,
     BackendScene,
     BackendSettings,
+    CameraFrame,
     CapabilityNotSupported,
+    ContactManifold,
     EnvIds,
     InvalidBackendRequest,
-    JointStateWrite,
     PropDescription,
     PropKind,
-    ReadKind,
-    ReadRequest,
-    ReadResult,
-    RootStateWrite,
     SceneDescription,
     SceneEntity,
     UnknownEntityError,
-    WriteKind,
-    WriteReceipt,
-    WriteRequest,
     normalize_env_ids,
-    validate_read_result,
-    validate_write_request,
+)
+from unigym.backend_contract._validation import (
+    require_matrix,
+    require_model_fields,
+    require_name,
+    require_names,
+    require_optional_names,
+    require_quaternion_rows,
 )
 
 ARTICULATION_NAME = "arm"
@@ -279,16 +278,6 @@ class FakeScene(BackendScene):
         return SceneDescription(name="fake", entities=tuple(entities))
 
 
-_READ_CAPABILITY: Mapping[ReadKind, str] = MappingProxyType(
-    {
-        ReadKind.CAMERA_FRAME: "camera_read",
-        ReadKind.CONTACT_MANIFOLD: "contact_read",
-        ReadKind.JACOBIAN: "jacobian_read",
-        ReadKind.GEOMETRY: "geometry_read",
-    }
-)
-
-
 class FakeSceneBackend(Backend):
     """Pure-numpy deterministic backend used by the conformance suite."""
 
@@ -366,17 +355,25 @@ class FakeSceneBackend(Backend):
         """A monotonically increasing fake transient counter cleared by reset."""
         return self._contact_cache_epoch
 
+    def has_stale_state(self, env_ids: EnvIds | Sequence[int] | None = None) -> bool:
+        """Report whether any selected env has derived state older than a write."""
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        return bool(self._stale[ids].any())
+
     def _ensure_open(self) -> None:
         if self._closed:
             raise BackendClosedError(self._settings.name)
 
-    def _require_articulation(self, name: str | None) -> BackendArticulation:
-        if name is None:
-            raise InvalidBackendRequest(
-                field="target",
-                expected="an articulation name",
-                actual="None",
+    def _require_capability(self, enabled: bool, *, capability: str, kind: str) -> None:
+        if enabled is not True:
+            raise CapabilityNotSupported(
+                backend=self._settings.name,
+                capability=capability,
+                kind=kind,
             )
+
+    def _require_articulation(self, name: str) -> BackendArticulation:
+        require_name(name, field="articulation")
         if name not in self._articulations:
             raise UnknownEntityError(
                 entity_kind="articulation",
@@ -385,13 +382,8 @@ class FakeSceneBackend(Backend):
             )
         return self._articulations[name]
 
-    def _require_owner(self, name: str | None) -> tuple[str, str]:
-        if name is None:
-            raise InvalidBackendRequest(
-                field="target",
-                expected="an articulation or prop name",
-                actual="None",
-            )
+    def _require_owner(self, name: str) -> tuple[str, str]:
+        require_name(name, field="name")
         if name in self._articulations:
             return "articulation", name
         if name in self._props:
@@ -425,182 +417,292 @@ class FakeSceneBackend(Backend):
     def _body_quaternion(self, ids: EnvIds) -> NDArray[np.float64]:
         return np.array(self._root_quaternion[ids], dtype=np.float64, copy=True, order="C")
 
-    def _gate_read(self, kind: ReadKind) -> None:
-        capability = _READ_CAPABILITY.get(kind)
-        if capability is None:
-            return
-        if getattr(self._capabilities, capability) is not True:
-            raise CapabilityNotSupported(
-                backend=self._settings.name,
-                capability=capability,
-                kind=kind.value,
-            )
-
-    def read(self, request: ReadRequest) -> ReadResult:
+    def read_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str] | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         self._ensure_open()
-        if not isinstance(request, ReadRequest):
-            raise InvalidBackendRequest(
-                field="request",
-                expected="a ReadRequest",
-                actual=type(request).__name__,
-            )
-        kind = request.kind
-        if not isinstance(kind, ReadKind):
-            raise InvalidBackendRequest(
-                field="kind",
-                expected="a ReadKind",
-                actual=repr(kind),
-            )
-        ids = normalize_env_ids(request.env_ids, self._settings.num_envs)
-        self._gate_read(kind)
-        values: dict[str, NDArray[np.float64] | NDArray[np.uint8]]
-        meta: dict[str, bool]
-        if kind is ReadKind.JOINT_STATE:
-            articulation = self._require_articulation(request.target)
-            if request.fields:
-                columns = articulation.resolve_joint_indices(request.fields)
-            else:
-                columns = np.arange(len(articulation.joint_names), dtype=np.int64)
-            values = {
-                "position": np.ascontiguousarray(self._q[np.ix_(ids, columns)], dtype=np.float64),
-                "velocity": np.ascontiguousarray(self._qd[np.ix_(ids, columns)], dtype=np.float64),
-            }
-            meta = {"stale": False}
-        elif kind is ReadKind.ROOT_STATE:
-            owner_kind, owner = self._require_owner(request.target)
-            if request.fields:
-                raise InvalidBackendRequest(
-                    field="fields",
-                    expected="an empty tuple for root_state",
-                    actual=repr(request.fields),
-                )
-            if owner_kind == "prop" and not self._props[owner].is_free:
-                raise InvalidBackendRequest(
-                    field="target",
-                    expected="an articulation or free prop",
-                    actual=owner,
-                )
-            values = {
-                "position": np.array(self._root_position[ids], copy=True, order="C"),
-                "quaternion_wxyz": np.array(self._root_quaternion[ids], copy=True, order="C"),
-                "linear_velocity": np.array(self._root_linear[ids], copy=True, order="C"),
-                "angular_velocity": np.array(self._root_angular[ids], copy=True, order="C"),
-            }
-            meta = {"stale": False}
-        elif kind is ReadKind.BODY_POSE:
-            owner_kind, owner = self._require_owner(request.target)
-            if len(request.fields) != 1:
-                raise InvalidBackendRequest(
-                    field="fields",
-                    expected="exactly one body name",
-                    actual=repr(request.fields),
-                )
-            body = request.fields[0]
-            available = self._owner_bodies(owner_kind, owner)
-            if body not in available:
-                raise UnknownEntityError(
-                    entity_kind="body",
-                    name=body,
-                    available=available,
-                )
-            values = {
-                "position": self._body_position(ids, owner_kind, owner, body),
-                "quaternion_wxyz": self._body_quaternion(ids),
-            }
-            meta = {"stale": bool(self._stale[ids].any())}
-        elif kind is ReadKind.SITE_POSE:
-            owner_kind, owner = self._require_owner(request.target)
-            if len(request.fields) != 1:
-                raise InvalidBackendRequest(
-                    field="fields",
-                    expected="exactly one site name",
-                    actual=repr(request.fields),
-                )
-            site = request.fields[0]
-            available = self._owner_sites(owner_kind, owner)
-            if site not in available:
-                raise UnknownEntityError(
-                    entity_kind="site",
-                    name=site,
-                    available=available,
-                )
-            values = {
-                "position": self._body_position(ids, owner_kind, owner, "tip"),
-                "quaternion_wxyz": self._body_quaternion(ids),
-            }
-            meta = {"stale": bool(self._stale[ids].any())}
-        elif kind is ReadKind.COM_STATE:
-            owner_kind, owner = self._require_owner(request.target)
-            if request.fields:
-                raise InvalidBackendRequest(
-                    field="fields",
-                    expected="an empty tuple for com_state",
-                    actual=repr(request.fields),
-                )
-            bodies = self._owner_bodies(owner_kind, owner)
-            positions = np.stack(
-                [self._body_position(ids, owner_kind, owner, body) for body in bodies],
-                axis=0,
-            )
-            com = np.ascontiguousarray(positions.mean(axis=0), dtype=np.float64)
-            values = {
-                "position": com,
-                "linear_velocity": np.array(self._root_linear[ids], copy=True, order="C"),
-            }
-            meta = {"stale": bool(self._stale[ids].any())}
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        descriptor = self._require_articulation(articulation)
+        names = require_optional_names(joint_names, field="joint_names")
+        if names is None:
+            columns = np.arange(len(descriptor.joint_names), dtype=np.int64)
         else:
-            raise CapabilityNotSupported(
-                backend=self._settings.name,
-                capability=_READ_CAPABILITY.get(kind, "unknown"),
-                kind=kind.value,
-            )
-        result = ReadResult(
-            kind=kind,
-            env_ids=ids,
-            values=values,
-            meta=meta,
-        )
-        validate_read_result(result, expected_env_ids=ids)
-        return result
+            columns = descriptor.resolve_joint_indices(names)
+        position = np.ascontiguousarray(self._q[np.ix_(ids, columns)], dtype=np.float64)
+        velocity = np.ascontiguousarray(self._qd[np.ix_(ids, columns)], dtype=np.float64)
+        return position, velocity
 
-    def _gate_write(self, kind: WriteKind) -> None:
-        if kind is WriteKind.JOINT_STATE or kind is WriteKind.ROOT_STATE:
-            if self._capabilities.state_write is not True:
-                raise CapabilityNotSupported(
-                    backend=self._settings.name,
-                    capability="state_write",
-                    kind=kind.value,
-                )
-        if kind is WriteKind.MODEL_PARAMETER:
-            if self._capabilities.model_edit is not True:
-                raise CapabilityNotSupported(
-                    backend=self._settings.name,
-                    capability="model_edit",
-                    kind=kind.value,
-                )
-
-    def write(self, request: WriteRequest) -> WriteReceipt:
+    def read_root_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ]:
         self._ensure_open()
-        receipt = validate_write_request(request, num_envs=self._settings.num_envs)
-        self._gate_write(receipt.kind)
-        if isinstance(request, JointStateWrite):
-            for row, env in enumerate(receipt.env_ids.tolist()):
-                self._q[env] = request.position[row]
-                if request.velocity is not None:
-                    self._qd[env] = request.velocity[row]
-            self._stale[receipt.env_ids] = True
-        elif isinstance(request, RootStateWrite):
-            for row, env in enumerate(receipt.env_ids.tolist()):
-                self._root_position[env] = request.position[row]
-                quaternion = request.quaternion_wxyz[row]
-                self._root_quaternion[env] = quaternion / np.linalg.norm(quaternion)
-                self._root_linear[env] = request.linear_velocity[row]
-                self._root_angular[env] = request.angular_velocity[row]
-            self._stale[receipt.env_ids] = True
-        elif isinstance(request, ActuatorTargetWrite):
-            for row, env in enumerate(receipt.env_ids.tolist()):
-                self._actuator_target[env] = request.target[row]
-        return receipt
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        owner_kind, owner = self._require_owner(name)
+        if owner_kind == "prop" and not self._props[owner].is_free:
+            raise InvalidBackendRequest(
+                field="name",
+                expected="an articulation or free prop",
+                actual=owner,
+            )
+        return (
+            np.array(self._root_position[ids], copy=True, order="C"),
+            np.array(self._root_quaternion[ids], copy=True, order="C"),
+            np.array(self._root_linear[ids], copy=True, order="C"),
+            np.array(self._root_angular[ids], copy=True, order="C"),
+        )
+
+    def read_body_pose(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        body: str,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        self._ensure_open()
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        owner_kind, owner = self._require_owner(name)
+        body_name = require_name(body, field="body")
+        available = self._owner_bodies(owner_kind, owner)
+        if body_name not in available:
+            raise UnknownEntityError(
+                entity_kind="body",
+                name=body_name,
+                available=available,
+            )
+        return (
+            self._body_position(ids, owner_kind, owner, body_name),
+            self._body_quaternion(ids),
+        )
+
+    def read_site_pose(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        site: str,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        self._ensure_open()
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        owner_kind, owner = self._require_owner(name)
+        site_name = require_name(site, field="site")
+        available = self._owner_sites(owner_kind, owner)
+        if site_name not in available:
+            raise UnknownEntityError(
+                entity_kind="site",
+                name=site_name,
+                available=available,
+            )
+        return (
+            self._body_position(ids, owner_kind, owner, "tip"),
+            self._body_quaternion(ids),
+        )
+
+    def read_com_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        self._ensure_open()
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        owner_kind, owner = self._require_owner(name)
+        bodies = self._owner_bodies(owner_kind, owner)
+        positions = np.stack(
+            [self._body_position(ids, owner_kind, owner, body) for body in bodies],
+            axis=0,
+        )
+        com = np.ascontiguousarray(positions.mean(axis=0), dtype=np.float64)
+        return com, np.array(self._root_linear[ids], copy=True, order="C")
+
+    def read_camera_frame(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        camera: str,
+    ) -> CameraFrame:
+        self._ensure_open()
+        normalize_env_ids(env_ids, self._settings.num_envs)
+        require_name(camera, field="camera")
+        self._require_capability(
+            self._capabilities.camera_read,
+            capability="camera_read",
+            kind="camera_frame",
+        )
+        raise BackendInvariantError("fake backend does not implement camera frames")
+
+    def read_contact_manifold(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        group: str,
+    ) -> ContactManifold:
+        self._ensure_open()
+        normalize_env_ids(env_ids, self._settings.num_envs)
+        require_name(group, field="group")
+        self._require_capability(
+            self._capabilities.contact_read,
+            capability="contact_read",
+            kind="contact_manifold",
+        )
+        raise BackendInvariantError("fake backend does not implement contacts")
+
+    def read_jacobian(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        name: str,
+    ) -> NDArray[np.float64]:
+        self._ensure_open()
+        normalize_env_ids(env_ids, self._settings.num_envs)
+        require_name(articulation, field="articulation")
+        require_name(name, field="name")
+        self._require_capability(
+            self._capabilities.jacobian_read,
+            capability="jacobian_read",
+            kind="jacobian",
+        )
+        raise BackendInvariantError("fake backend does not implement jacobians")
+
+    def read_geometry(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        other: str | None = None,
+    ) -> NDArray[np.float64]:
+        self._ensure_open()
+        normalize_env_ids(env_ids, self._settings.num_envs)
+        require_name(name, field="name")
+        if other is not None:
+            require_name(other, field="other")
+        self._require_capability(
+            self._capabilities.geometry_read,
+            capability="geometry_read",
+            kind="geometry",
+        )
+        raise BackendInvariantError("fake backend does not implement geometry")
+
+    def write_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        joint_names: Sequence[str],
+        position: NDArray[np.float64],
+        velocity: NDArray[np.float64] | None = None,
+    ) -> None:
+        self._ensure_open()
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        descriptor = self._require_articulation(articulation)
+        names = require_names(joint_names, field="joint_names")
+        columns = descriptor.resolve_joint_indices(names)
+        rows = int(ids.shape[0])
+        require_matrix(position, field="position", rows=rows, columns=len(names))
+        if velocity is not None:
+            require_matrix(velocity, field="velocity", rows=rows, columns=len(names))
+        self._require_capability(
+            self._capabilities.state_write,
+            capability="state_write",
+            kind="joint_state",
+        )
+        for row, env in enumerate(ids.tolist()):
+            self._q[env, columns] = position[row]
+            if velocity is not None:
+                self._qd[env, columns] = velocity[row]
+        self._stale[ids] = True
+
+    def write_root_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        position: NDArray[np.float64],
+        quaternion_wxyz: NDArray[np.float64],
+        linear_velocity: NDArray[np.float64],
+        angular_velocity: NDArray[np.float64],
+    ) -> None:
+        self._ensure_open()
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        owner_kind, owner = self._require_owner(name)
+        if owner_kind == "prop" and not self._props[owner].is_free:
+            raise InvalidBackendRequest(
+                field="name",
+                expected="an articulation or free prop",
+                actual=owner,
+            )
+        rows = int(ids.shape[0])
+        require_matrix(position, field="position", rows=rows, columns=3)
+        require_matrix(
+            quaternion_wxyz,
+            field="quaternion_wxyz",
+            rows=rows,
+            columns=4,
+        )
+        require_quaternion_rows(quaternion_wxyz, field="quaternion_wxyz")
+        require_matrix(
+            linear_velocity,
+            field="linear_velocity",
+            rows=rows,
+            columns=3,
+        )
+        require_matrix(
+            angular_velocity,
+            field="angular_velocity",
+            rows=rows,
+            columns=3,
+        )
+        self._require_capability(
+            self._capabilities.state_write,
+            capability="state_write",
+            kind="root_state",
+        )
+        for row, env in enumerate(ids.tolist()):
+            self._root_position[env] = position[row]
+            quaternion = quaternion_wxyz[row]
+            self._root_quaternion[env] = quaternion / np.linalg.norm(quaternion)
+            self._root_linear[env] = linear_velocity[row]
+            self._root_angular[env] = angular_velocity[row]
+        self._stale[ids] = True
+
+    def write_actuator_target(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        articulation: str,
+        actuator_names: Sequence[str],
+        target: NDArray[np.float64],
+    ) -> None:
+        self._ensure_open()
+        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        descriptor = self._require_articulation(articulation)
+        names = require_names(actuator_names, field="actuator_names")
+        missing = [name for name in names if name not in descriptor.actuator_names]
+        if missing:
+            raise UnknownEntityError(
+                entity_kind="actuator",
+                name=missing[0],
+                available=descriptor.actuator_names,
+            )
+        rows = int(ids.shape[0])
+        require_matrix(target, field="target", rows=rows, columns=len(names))
+        for row, env in enumerate(ids.tolist()):
+            self._actuator_target[env] = target[row]
+
+    def write_model_parameter(
+        self,
+        name: str,
+        fields: Mapping[str, float | NDArray[np.float64]],
+    ) -> None:
+        self._ensure_open()
+        require_name(name, field="name")
+        require_model_fields(fields)
+        self._require_capability(
+            self._capabilities.model_edit,
+            capability="model_edit",
+            kind="model_parameter",
+        )
+        raise BackendInvariantError("fake backend does not implement model edits")
 
     def step(self, steps: int = 1) -> None:
         self._ensure_open()
