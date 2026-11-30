@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "WatcherEngine",
-    "WatchSpec",
+    "WatchConfig",
     "WatchError",
     "WatchResult",
     "WatchContext",
@@ -48,7 +48,7 @@ __all__ = [
 
 from .base import Level, WatchContext, WatchDebugSnapshot, WatchError, WatchResult
 from .engine import WatcherEngine
-from .spec import WatchSpec
+from .spec import WatchConfig
 from .templates import TEMPLATE_REGISTRY
 from .timeline import EventLog, TimelineSink, read_tail
 

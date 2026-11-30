@@ -12,11 +12,11 @@ contract graphs (same pattern as unigym/scripts/__init__.py).
 
 from unigym.initializers.base import (
     INITIALIZER_REGISTRY,
-    CollisionPairSpec,
+    CollisionPairConfig,
     InitializerBase,
     ProbeCapabilityError,
     ProbePose,
-    ProbeRequest,
+    ProbeConfig,
     ProbeResult,
     ResetOutcome,
     ResetPrimitives,
@@ -28,11 +28,11 @@ from unigym.initializers.base import (
 
 __all__ = [
     "INITIALIZER_REGISTRY",
-    "CollisionPairSpec",
+    "CollisionPairConfig",
     "InitializerBase",
     "ProbeCapabilityError",
     "ProbePose",
-    "ProbeRequest",
+    "ProbeConfig",
     "ProbeResult",
     "ResetOutcome",
     "ResetPrimitives",

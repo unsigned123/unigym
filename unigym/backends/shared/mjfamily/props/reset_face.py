@@ -45,7 +45,7 @@ from unigym.initializers import (
     InitializerBase,
     ProbeCapabilityError,
     ProbePose,
-    ProbeRequest,
+    ProbeConfig,
     ProbeResult,
     ResetPrimitives,
 )
@@ -137,9 +137,9 @@ def _state_write_row(env, array: np.ndarray):
     return tensor.reshape(1, -1).to(env.device)
 
 
-def _region_probe_request(env, rule, position, yaw, clearance) -> ProbeRequest:
+def _region_probe_request(env, rule, position, yaw, clearance) -> ProbeConfig:
     """Build the region placement request from the legacy call shape."""
-    from unigym.initializers import CollisionPairSpec
+    from unigym.initializers import CollisionPairConfig
     from unigym.initializers.placement import PlacementCapabilityError
     import mujoco
 
@@ -160,7 +160,7 @@ def _region_probe_request(env, rule, position, yaw, clearance) -> ProbeRequest:
     # are compiled contype=0/conaffinity=0 and are never collision
     # evidence
     blocking_geoms = [
-        CollisionPairSpec(
+        CollisionPairConfig(
             geom,
             mujoco.mj_id2name(env._model, mujoco.mjtObj.mjOBJ_GEOM, other),
             allow_support_contact=(
@@ -174,7 +174,7 @@ def _region_probe_request(env, rule, position, yaw, clearance) -> ProbeRequest:
             and (int(env._model.geom_contype[other]) or int(env._model.geom_conaffinity[other]))
         )
     ]
-    return ProbeRequest(
+    return ProbeConfig(
         overrides=(
             ProbePose(
                 owner=rule.object_name,
@@ -405,7 +405,7 @@ def build_reset_primitives(env) -> ResetPrimitives:
             height = max(height, float(size[2]) * 2)
         return ((-half_x, -half_y, 0.0), (half_x, half_y, height))
 
-    def probe(request: ProbeRequest) -> ProbeResult:
+    def probe(request: ProbeConfig) -> ProbeResult:
         """Evaluate candidate free-root poses on a private scratch ``MjData``.
 
         The live reset data is copied with ``mj_copyData``; the requested
@@ -417,9 +417,9 @@ def build_reset_primitives(env) -> ResetPrimitives:
         """
         from ..scene.placement_query import probe_free_poses
 
-        if not isinstance(request, ProbeRequest):
+        if not isinstance(request, ProbeConfig):
             raise TypeError(
-                "ResetPrimitives.probe: request must be a ProbeRequest, got "
+                "ResetPrimitives.probe: request must be a ProbeConfig, got "
                 f"{type(request).__name__}"
             )
 
@@ -476,7 +476,7 @@ def build_reset_primitives(env) -> ResetPrimitives:
     def probe_candidate(rule, position, yaw, clearance):
         warnings.warn(
             "ResetPrimitives.probe_candidate is deprecated; migrate to "
-            "ResetPrimitives.probe(ProbeRequest(...))",
+            "ResetPrimitives.probe(ProbeConfig(...))",
             DeprecationWarning,
             stacklevel=2,
         )

@@ -52,11 +52,11 @@ import numpy as np
 from unigym.provenance import OriginTable, ProviderOrigin, ProviderRef, RegistrySnapshot
 
 __all__ = [
-    "CollisionPairSpec",
+    "CollisionPairConfig",
     "InitializerBase",
     "ProbeCapabilityError",
     "ProbePose",
-    "ProbeRequest",
+    "ProbeConfig",
     "ProbeResult",
     "ResetOutcome",
     "ResetPrimitives",
@@ -139,7 +139,7 @@ class ProbePose:
 
 
 @dataclass(frozen=True)
-class CollisionPairSpec:
+class CollisionPairConfig:
     """One explicitly checked candidate geom / other geom pair.
 
     ``allow_support_contact`` permits a near-zero contact (within
@@ -157,31 +157,33 @@ class CollisionPairSpec:
         object.__setattr__(
             self,
             "candidate_geom",
-            _probe_name(self.candidate_geom, field="CollisionPairSpec.candidate_geom"),
+            _probe_name(self.candidate_geom, field="CollisionPairConfig.candidate_geom"),
         )
         object.__setattr__(
-            self, "other_geom", _probe_name(self.other_geom, field="CollisionPairSpec.other_geom")
+            self, "other_geom", _probe_name(self.other_geom, field="CollisionPairConfig.other_geom")
         )
         if not isinstance(self.allow_support_contact, bool):
             raise TypeError(
-                "CollisionPairSpec.allow_support_contact must be bool, got "
+                "CollisionPairConfig.allow_support_contact must be bool, got "
                 f"{type(self.allow_support_contact).__name__}"
             )
         try:
             tolerance = float(self.penetration_tolerance_m)
         except (TypeError, ValueError) as exc:
             raise ValueError(
-                "CollisionPairSpec.penetration_tolerance_m must be a finite " "non-negative number"
+                "CollisionPairConfig.penetration_tolerance_m must be a finite "
+                "non-negative number"
             ) from exc
         if not math.isfinite(tolerance) or tolerance < 0:
             raise ValueError(
-                "CollisionPairSpec.penetration_tolerance_m must be a finite " "non-negative number"
+                "CollisionPairConfig.penetration_tolerance_m must be a finite "
+                "non-negative number"
             )
         object.__setattr__(self, "penetration_tolerance_m", tolerance)
 
 
 @dataclass(frozen=True)
-class ProbeRequest:
+class ProbeConfig:
     """One backend-scratch collision/clearance probe request.
 
     ``overrides`` is a non-empty sequence of candidate free-root poses.
@@ -198,7 +200,7 @@ class ProbeRequest:
     """
 
     overrides: tuple[ProbePose, ...]
-    pairs: tuple[CollisionPairSpec, ...] | None = None
+    pairs: tuple[CollisionPairConfig, ...] | None = None
     min_clearance_m: float = 0.0
     support_body: str | None = None
 
@@ -206,19 +208,19 @@ class ProbeRequest:
         try:
             overrides = tuple(self.overrides)
         except TypeError as exc:
-            raise TypeError("ProbeRequest.overrides must be a sequence of ProbePose") from exc
+            raise TypeError("ProbeConfig.overrides must be a sequence of ProbePose") from exc
         if not overrides:
-            raise ValueError("ProbeRequest.overrides must be a non-empty sequence of ProbePose")
+            raise ValueError("ProbeConfig.overrides must be a non-empty sequence of ProbePose")
         seen: set[tuple[str, str | None]] = set()
         for index, pose in enumerate(overrides):
             if not isinstance(pose, ProbePose):
                 raise TypeError(
-                    f"ProbeRequest.overrides[{index}] must be a ProbePose, got "
+                    f"ProbeConfig.overrides[{index}] must be a ProbePose, got "
                     f"{type(pose).__name__}"
                 )
             key = (pose.owner, pose.body)
             if key in seen:
-                raise ValueError(f"ProbeRequest.overrides[{index}] duplicates owner/body {key!r}")
+                raise ValueError(f"ProbeConfig.overrides[{index}] duplicates owner/body {key!r}")
             seen.add(key)
         object.__setattr__(self, "overrides", overrides)
 
@@ -227,12 +229,12 @@ class ProbeRequest:
                 pairs = tuple(self.pairs)
             except TypeError as exc:
                 raise TypeError(
-                    "ProbeRequest.pairs must be None or a sequence of CollisionPairSpec"
+                    "ProbeConfig.pairs must be None or a sequence of CollisionPairConfig"
                 ) from exc
             for index, pair in enumerate(pairs):
-                if not isinstance(pair, CollisionPairSpec):
+                if not isinstance(pair, CollisionPairConfig):
                     raise TypeError(
-                        f"ProbeRequest.pairs[{index}] must be a CollisionPairSpec, got "
+                        f"ProbeConfig.pairs[{index}] must be a CollisionPairConfig, got "
                         f"{type(pair).__name__}"
                     )
             object.__setattr__(self, "pairs", pairs)
@@ -241,17 +243,17 @@ class ProbeRequest:
             clearance = float(self.min_clearance_m)
         except (TypeError, ValueError) as exc:
             raise ValueError(
-                "ProbeRequest.min_clearance_m must be a finite non-negative number"
+                "ProbeConfig.min_clearance_m must be a finite non-negative number"
             ) from exc
         if not math.isfinite(clearance) or clearance < 0:
-            raise ValueError("ProbeRequest.min_clearance_m must be a finite non-negative number")
+            raise ValueError("ProbeConfig.min_clearance_m must be a finite non-negative number")
         object.__setattr__(self, "min_clearance_m", clearance)
 
         if self.support_body is not None:
             object.__setattr__(
                 self,
                 "support_body",
-                _probe_name(self.support_body, field="ProbeRequest.support_body"),
+                _probe_name(self.support_body, field="ProbeConfig.support_body"),
             )
 
 
@@ -323,7 +325,7 @@ class ResetPrimitives:
     them outside ``initializer.apply()`` is an error.
     ``settle_fn(substeps)`` runs the backend's zero-action settle loop;
     ``forward()`` refreshes derived quantities; ``probe(request)`` evaluates
-    a :class:`ProbeRequest` on a private scratch data copy (never the live
+    a :class:`ProbeConfig` on a private scratch data copy (never the live
     reset data); ``prop_extents(name)`` yields the ``(half_xy, height)``
     z-stack inputs and ``prop_names`` is the declared prop-name set (the
     neutrality check's reference).
@@ -349,7 +351,7 @@ class ResetPrimitives:
     velocity unchanged)."""
     forward: Callable[[], None]
     """``mj_forward`` equivalent (derived-quantity refresh)."""
-    probe: Callable[[ProbeRequest], ProbeResult]
+    probe: Callable[[ProbeConfig], ProbeResult]
     """Evaluate candidate free-root poses on a private scratch data copy.
 
     Runs ``mj_copyData`` -> apply the request overrides -> ``mj_forward``
@@ -374,7 +376,7 @@ class ResetPrimitives:
     probe_candidate: Callable[..., Any] = None  # type: ignore[assignment]
     """Deprecated region candidate probe (behavior-preserving alias).
 
-    Emits ``DeprecationWarning``; migrate to ``probe(ProbeRequest(...))``.
+    Emits ``DeprecationWarning``; migrate to ``probe(ProbeConfig(...))``.
     Retained until zero-caller proof: the only remaining callers are this
     definition/wiring, the pack API docs and the backend regression test.
     Removal requires a separate owner-approved change."""

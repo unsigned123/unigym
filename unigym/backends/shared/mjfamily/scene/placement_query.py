@@ -15,9 +15,9 @@ from collections.abc import Sequence
 import numpy as np
 
 from unigym.initializers import (
-    CollisionPairSpec,
+    CollisionPairConfig,
     ProbeCapabilityError,
-    ProbeRequest,
+    ProbeConfig,
     ProbeResult,
 )
 
@@ -48,7 +48,7 @@ def _geom_id(model, name: str, *, field: str) -> int:
     assert mujoco is not None  # caller ran _require_mujoco
     value = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)
     if value < 0:
-        raise ProbeCapabilityError(f"ProbeRequest.{field} geom {name!r} was not found")
+        raise ProbeCapabilityError(f"ProbeConfig.{field} geom {name!r} was not found")
     return int(value)
 
 
@@ -57,7 +57,7 @@ def _geom_name(model, geom: int, *, field: str) -> str:
     name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, int(geom))
     if not name:
         raise ProbeCapabilityError(
-            f"ProbeRequest.{field}: collision geom id {int(geom)} has no name; "
+            f"ProbeConfig.{field}: collision geom id {int(geom)} has no name; "
             "automatic probe pairing needs named collision geoms"
         )
     return name
@@ -67,7 +67,7 @@ def _body_id(model, name: str, *, field: str) -> int:
     assert mujoco is not None  # caller ran _require_mujoco
     value = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)
     if value < 0:
-        raise ProbeCapabilityError(f"ProbeRequest.{field} body {name!r} was not found")
+        raise ProbeCapabilityError(f"ProbeConfig.{field} body {name!r} was not found")
     return int(value)
 
 
@@ -99,9 +99,9 @@ def _body_geoms(model, body_id: int, *, field: str) -> list[str]:
 
 def _automatic_pairs(
     model,
-    request: ProbeRequest,
+    request: ProbeConfig,
     roots: Sequence[tuple[int, int]],
-) -> tuple[CollisionPairSpec, ...]:
+) -> tuple[CollisionPairConfig, ...]:
     """Pair every overridden owner's full subtree against the collision world.
 
     Each owner contributes its root body and all descendant bodies as
@@ -123,7 +123,7 @@ def _automatic_pairs(
             name for body_id in sorted(subtree) for name in _body_geoms(model, body_id, field=field)
         ]
         if not geoms:
-            raise ProbeCapabilityError(f"ProbeRequest.{field} has no collision geoms to probe")
+            raise ProbeCapabilityError(f"ProbeConfig.{field} has no collision geoms to probe")
         owner_geoms.append(geoms)
 
     support_id: int | None = None
@@ -135,12 +135,12 @@ def _automatic_pairs(
         if _is_collision_geom(model, geom) and int(model.geom_bodyid[geom]) not in overridden_bodies
     ]
 
-    pairs: list[CollisionPairSpec] = []
+    pairs: list[CollisionPairConfig] = []
     for index, geoms in enumerate(owner_geoms):
         for candidate_geom in geoms:
             for other in world_geoms:
                 pairs.append(
-                    CollisionPairSpec(
+                    CollisionPairConfig(
                         candidate_geom,
                         _geom_name(model, other, field="automatic world pair"),
                         allow_support_contact=(
@@ -151,17 +151,17 @@ def _automatic_pairs(
         for other_index in range(index + 1, len(owner_geoms)):
             for candidate_geom in geoms:
                 for other in owner_geoms[other_index]:
-                    pairs.append(CollisionPairSpec(candidate_geom, other))
+                    pairs.append(CollisionPairConfig(candidate_geom, other))
     return tuple(pairs)
 
 
 def probe_free_poses(
     model,
     live_data,
-    request: ProbeRequest,
+    request: ProbeConfig,
     roots: Sequence[tuple[int, int]],
 ) -> ProbeResult:
-    """Evaluate one :class:`ProbeRequest` on a private ``MjData`` copy.
+    """Evaluate one :class:`ProbeConfig` on a private ``MjData`` copy.
 
     ``roots`` is ``(body_id, freejoint qpos address)`` for every override,
     in request order.  The live data is copied with ``mj_copyData``; the
@@ -184,7 +184,7 @@ def probe_free_poses(
         )
     clearance = float(request.min_clearance_m)
     if not math.isfinite(clearance) or clearance < 0:
-        raise ProbeError("ProbeRequest.min_clearance_m must be a finite non-negative number")
+        raise ProbeError("ProbeConfig.min_clearance_m must be a finite non-negative number")
 
     probe_data = mujoco.MjData(model)
     mujoco.mj_copyData(probe_data, model, live_data)
@@ -214,7 +214,7 @@ def probe_free_poses(
         tolerance = float(pair.penetration_tolerance_m)
         if not math.isfinite(tolerance) or tolerance < 0:
             raise ProbeError(
-                f"ProbeRequest.pairs[{index}].penetration_tolerance_m must be "
+                f"ProbeConfig.pairs[{index}].penetration_tolerance_m must be "
                 "finite and non-negative"
             )
         distance = float(

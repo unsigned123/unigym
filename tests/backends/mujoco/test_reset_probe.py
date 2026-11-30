@@ -10,17 +10,17 @@ import pytest
 from unigym.backends.shared.mjfamily.props.reset_face import build_reset_primitives
 from unigym.core.region import RegionDefinition
 from unigym.initializers import (
-    CollisionPairSpec,
+    CollisionPairConfig,
     ProbeCapabilityError,
     ProbePose,
-    ProbeRequest,
+    ProbeConfig,
 )
 from unigym.initializers.placement import PlacementRule
 from unigym.props import build_prop_manager
 
 
-def _request(owner: str, pos, *, body: str | None = None, **kwargs) -> ProbeRequest:
-    return ProbeRequest(
+def _request(owner: str, pos, *, body: str | None = None, **kwargs) -> ProbeConfig:
+    return ProbeConfig(
         overrides=(ProbePose(owner=owner, body=body, pos_w=pos, quat_wxyz=(1.0, 0.0, 0.0, 0.0)),),
         **kwargs,
     )
@@ -160,7 +160,7 @@ def test_explicit_pairs_keep_the_support_near_zero_contact_exception(
     """Support contact is allowed only near zero; overlap is never excused."""
     env = tiny_env_factory()
     primitives = build_reset_primitives(env)
-    pair = CollisionPairSpec(
+    pair = CollisionPairConfig(
         "base_geom",
         "floor",
         allow_support_contact=allow_support,
@@ -247,7 +247,7 @@ def test_automatic_pairs_reject_coincident_owner_overrides(tiny_env_factory):
     env = tiny_env_factory(prop_manager=_prop_manager(("crate", "block")))
     primitives = build_reset_primitives(env)
     pose = (0.5, 0.0, 0.5)
-    request = ProbeRequest(
+    request = ProbeConfig(
         overrides=(
             ProbePose("crate", None, pose, (1.0, 0.0, 0.0, 0.0)),
             ProbePose("block", None, pose, (1.0, 0.0, 0.0, 0.0)),
@@ -337,7 +337,7 @@ def test_probe_rejects_an_unknown_explicit_geom(tiny_env_factory):
     """An unknown explicit geom is a capability failure, not a value error."""
     env = tiny_env_factory()
     primitives = build_reset_primitives(env)
-    pair = CollisionPairSpec("base_geom", "ghost_geom")
+    pair = CollisionPairConfig("base_geom", "ghost_geom")
 
     with pytest.raises(
         ProbeCapabilityError,
@@ -393,10 +393,10 @@ def test_probe_applies_the_override_orientation(tiny_env_factory):
     pos = (0.0, 0.0, 0.9)
 
     identity = primitives.probe(
-        ProbeRequest(overrides=(ProbePose("tiny", None, pos, (1.0, 0.0, 0.0, 0.0)),))
+        ProbeConfig(overrides=(ProbePose("tiny", None, pos, (1.0, 0.0, 0.0, 0.0)),))
     )
     rotated = primitives.probe(
-        ProbeRequest(overrides=(ProbePose("tiny", None, pos, (1.0, 0.0, 1.0, 0.0)),))
+        ProbeConfig(overrides=(ProbePose("tiny", None, pos, (1.0, 0.0, 1.0, 0.0)),))
     )
 
     assert identity.accepted is True

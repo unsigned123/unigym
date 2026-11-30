@@ -1153,15 +1153,15 @@ from `unigym.initializers`:
 
 ```python
 from unigym.initializers import (
-    CollisionPairSpec,
+    CollisionPairConfig,
     ProbeCapabilityError,
     ProbePose,
-    ProbeRequest,
+    ProbeConfig,
     ProbeResult,
 )
 
 result = primitives.probe(
-    ProbeRequest(
+    ProbeConfig(
         overrides=(
             ProbePose(
                 owner="robot_a",
@@ -1188,7 +1188,7 @@ the collision geoms outside all overridden subtrees.  The world set is never
 silently reduced by `support_body`: its geoms stay in the query, and only
 pairs against that exact support body are allowed a near-zero contact.  On
 the explicit `pairs` path the request-level `support_body` does not alter the
-declared pairs; use `CollisionPairSpec.allow_support_contact` per pair
+declared pairs; use `CollisionPairConfig.allow_support_contact` per pair
 instead.  `min_clearance_m` is surface clearance in metres, not an
 owner-origin distance.  Distances are signed and capped by MuJoCo's query
 horizon: `max(1.0, min_clearance_m + penetration_tolerance_m)`.
@@ -1202,7 +1202,7 @@ raises the neutral, pack-catchable `ProbeCapabilityError` exported by
 Malformed shapes or types remain value errors.  The legacy
 `probe_candidate(rule, position, yaw, clearance)` region entry is deprecated:
 it emits a `DeprecationWarning` and delegates to `probe` with the same
-behavior.  New code must build a `ProbeRequest`.  The legacy entry is removed
+behavior.  New code must build a `ProbeConfig`.  The legacy entry is removed
 only after zero-caller proof; today its remaining references are its
 definition/wiring, the backend regression test and documentation (this document
 and the query contract's out-of-scope note).

@@ -52,7 +52,14 @@ from .base import (
     _CAPTURE_BUDGET,
     _DUMP_BUDGET,
 )
-from .spec import TIER2_CAP, WatchSpec, check_callable_path, compile_expr, exec_block, load_callable
+from .spec import (
+    TIER2_CAP,
+    WatchConfig,
+    check_callable_path,
+    compile_expr,
+    exec_block,
+    load_callable,
+)
 
 __all__ = ["WatcherEngine", "WatchState"]
 
@@ -144,7 +151,7 @@ class WatcherEngine:
         self.adapter = adapter
         self.event_log = event_log
         self.bridge = bridge
-        self._specs: dict[str, WatchSpec] = {}
+        self._specs: dict[str, WatchConfig] = {}
         self._states: dict[str, WatchState] = {}
         self._expr_code: dict[str, tuple] = {}  # name -> (code, is_exec)
         self._guard_code: dict[str, tuple] = {}
@@ -167,7 +174,7 @@ class WatcherEngine:
 
     def add(self, spec_dict: dict, persist: bool = True) -> dict:
         """Validate + compile + dry-run; persists and (re)arms."""
-        spec = WatchSpec.from_dict(spec_dict)
+        spec = WatchConfig.from_dict(spec_dict)
         if spec.kind == "template":
             errors = _tpl.validate_template_params(spec.template_name, spec.params, self._keys())
             if errors:
@@ -284,7 +291,7 @@ class WatcherEngine:
         if patch.get("enabled") is not None:
             d.pop("enabled", None)  # runtime flag, not declarative
         # re-validate the patched declaration (fresh state = state reset)
-        fresh = WatchSpec.from_dict(d)
+        fresh = WatchConfig.from_dict(d)
         if fresh.kind == "expr":
             self._expr_code[name] = compile_expr(fresh.expr)
         if fresh.guard:
@@ -333,7 +340,7 @@ class WatcherEngine:
 
     def test(self, spec_dict: dict) -> dict:
         """One dry-run evaluation of a not-necessarily-persisted spec."""
-        spec = WatchSpec.from_dict(spec_dict)
+        spec = WatchConfig.from_dict(spec_dict)
         if spec.kind == "template":
             errors = _tpl.validate_template_params(spec.template_name, spec.params, self._keys())
             if errors:
@@ -478,7 +485,7 @@ class WatcherEngine:
                 except Exception as e:  # noqa: BLE001
                     self._fail_safe(name, spec, e, ctx.t)
 
-    def _evaluate(self, spec: WatchSpec, st: WatchState, dry: bool) -> WatchResult:
+    def _evaluate(self, spec: WatchConfig, st: WatchState, dry: bool) -> WatchResult:
         ctx = self._last_ctx
         if ctx is None:
             raise WatchError("no tick evaluated yet")
@@ -508,7 +515,7 @@ class WatcherEngine:
             )
         return res
 
-    def _eval_guard(self, spec: WatchSpec, st: WatchState) -> bool:
+    def _eval_guard(self, spec: WatchConfig, st: WatchState) -> bool:
         try:
             code, is_exec = self._guard_code.get(spec.name) or compile_expr(spec.guard)
             ctx = self._last_ctx
@@ -524,7 +531,7 @@ class WatcherEngine:
     # trigger layer (§8.5 -- independent of the predicate)
     # ------------------------------------------------------------------ #
     @staticmethod
-    def _trigger(spec: WatchSpec, st: WatchState, fired: bool, t: int) -> bool:
+    def _trigger(spec: WatchConfig, st: WatchState, fired: bool, t: int) -> bool:
         if not fired:
             st.prev = False
             st.hold = 0
@@ -542,7 +549,7 @@ class WatcherEngine:
         st.cooldown_until = t + spec.cooldown
         return True
 
-    def _fire(self, spec: WatchSpec, st: WatchState, result: WatchResult, t: int) -> None:
+    def _fire(self, spec: WatchConfig, st: WatchState, result: WatchResult, t: int) -> None:
         st.fired += 1
         actions = result.actions or spec.on
         paused = False
@@ -571,7 +578,7 @@ class WatcherEngine:
             )
         self._persist()
 
-    def _fail_safe(self, name: str, spec: WatchSpec, err: Exception, t: int) -> None:
+    def _fail_safe(self, name: str, spec: WatchConfig, err: Exception, t: int) -> None:
         st = self._states[name]
         reason = f"{type(err).__name__}: {err}"
         if isinstance(err, WatchError):
@@ -615,7 +622,7 @@ class WatcherEngine:
     # ------------------------------------------------------------------ #
     # actions (all reuse existing pieces; budgeted, §2.5)
     # ------------------------------------------------------------------ #
-    def _capture(self, spec: WatchSpec, result: WatchResult, t: int) -> dict:
+    def _capture(self, spec: WatchConfig, result: WatchResult, t: int) -> dict:
         if self.out_dir is None:
             return {"skipped": "no output dir"}
         if self.captures >= _CAPTURE_BUDGET:
@@ -655,7 +662,7 @@ class WatcherEngine:
         self.captures += 1
         return {"path": str(path), "camera": cam}
 
-    def _dump(self, spec: WatchSpec, t: int) -> dict:
+    def _dump(self, spec: WatchConfig, t: int) -> dict:
         """One npz on the trace key face (obs/... record/... + tick)."""
         if self.out_dir is None:
             return {"skipped": "no output dir"}
@@ -681,7 +688,7 @@ class WatcherEngine:
         self.dumps += 1
         return {"path": str(path), "keys": sorted(arrays)}
 
-    def _direct(self, spec: WatchSpec) -> dict:
+    def _direct(self, spec: WatchConfig) -> dict:
         from ..runtime.bridge import CMD_DIRECT
 
         handler = getattr(self.bridge, "_handlers", {}) if self.bridge is not None else {}
@@ -741,7 +748,7 @@ class WatcherEngine:
         lifecycle before the next check.
         """
         specs, states, windows = self._checked_state(state)
-        new_specs: dict[str, WatchSpec] = {}
+        new_specs: dict[str, WatchConfig] = {}
         new_states: dict[str, WatchState] = {}
         expr_code: dict[str, tuple] = {}
         guard_code: dict[str, tuple] = {}
@@ -778,7 +785,7 @@ class WatcherEngine:
     def _checked_state(
         self, state: object
     ) -> tuple[
-        list[WatchSpec],
+        list[WatchConfig],
         dict[str, dict[str, object]],
         dict[tuple[str, int], dict[str, object]],
     ]:
@@ -799,7 +806,7 @@ class WatcherEngine:
         raw_windows = state.get("window_cache")
         if not isinstance(raw_specs, list):
             raise RewindGateError("watchers rewind state: 'specs' must be a list")
-        specs: list[WatchSpec] = []
+        specs: list[WatchConfig] = []
         for raw in raw_specs:
             if not isinstance(raw, Mapping):
                 raise RewindGateError(
@@ -807,7 +814,7 @@ class WatcherEngine:
                     f"got {type(raw).__name__}"
                 )
             try:
-                spec = WatchSpec.from_dict(dict(raw))
+                spec = WatchConfig.from_dict(dict(raw))
                 self._check_spec_definition(spec)
             except WatchError as e:
                 raise RewindGateError(f"watchers rewind state: invalid spec: {e}") from e
@@ -889,7 +896,7 @@ class WatcherEngine:
         return specs, states, windows
 
     @staticmethod
-    def _check_spec_definition(spec: WatchSpec) -> None:
+    def _check_spec_definition(spec: WatchConfig) -> None:
         """Compile an input spec's predicate/guard (same checks as add)."""
         if spec.kind == "template":
             errors = _tpl.validate_template_params(spec.template_name, spec.params, [])
@@ -1012,7 +1019,7 @@ class WatcherEngine:
             print(f"[watcher] persist failed: {e}", flush=True)
 
     # ------------------------------------------------------------------ #
-    def _instantiate(self, spec: WatchSpec) -> Any:
+    def _instantiate(self, spec: WatchConfig) -> Any:
         return load_callable(spec.callable_target)()
 
     def _episodes(self) -> int:

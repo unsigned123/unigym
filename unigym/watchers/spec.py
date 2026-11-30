@@ -2,7 +2,7 @@
 of §8.6's two entry points).
 
 Both entry points (yaml born-armed / CLI live add) converge on
-:class:`WatchSpec`: schema validation (unknown keys rejected fail-fast,
+:class:`WatchConfig`: schema validation (unknown keys rejected fail-fast,
 one predicate tier exactly), action/trigger field validation, and the
 tier-2 budget key (:meth:`effective_tier`).  Also home of the expr
 compilation helpers (console-eval pass-through semantics, incl. the
@@ -23,7 +23,7 @@ from pathlib import Path
 from .base import ACTIONS, DEFAULT_ON, DIRECT, WatchError
 
 __all__ = [
-    "WatchSpec",
+    "WatchConfig",
     "TIER2_CAP",
     "DEFAULT_COOLDOWN",
     "compile_expr",
@@ -58,7 +58,7 @@ _SPEC_KEYS = {
 # spec (declaration; both entry points converge here -- §8.6)
 # --------------------------------------------------------------------------- #
 @dataclass
-class WatchSpec:
+class WatchConfig:
     """One watcher declaration (name + predicate + trigger + actions)."""
 
     name: str
@@ -99,7 +99,7 @@ class WatchSpec:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> WatchSpec:
+    def from_dict(cls, d: dict) -> WatchConfig:
         if not isinstance(d, dict):
             raise WatchError(f"watch spec must be a mapping, got " f"{type(d).__name__}")
         # YAML 1.1 parses a bare `on:` key as boolean True (and `off:`/

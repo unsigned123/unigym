@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 
 from unigym.initializers import (
-    CollisionPairSpec,
+    CollisionPairConfig,
     ProbeCapabilityError,
     ProbePose,
-    ProbeRequest,
+    ProbeConfig,
     ProbeResult,
 )
 
@@ -63,7 +63,7 @@ def test_probe_names_are_stripped() -> None:
         pos_w=(0.0, 0.0, 0.0),
         quat_wxyz=(1, 0, 0, 0),
     )
-    pair = CollisionPairSpec(" crate_geom ", " floor ")
+    pair = CollisionPairConfig(" crate_geom ", " floor ")
 
     assert pose.owner == "crate"
     assert pose.body == "base"
@@ -100,7 +100,7 @@ def test_probe_pose_rejects_an_invalid_quaternion(quat_wxyz, match: str) -> None
 
 def test_collision_pair_spec_defaults_and_validation() -> None:
     """The pair defaults are the documented tolerance and no support exception."""
-    pair = CollisionPairSpec(candidate_geom="crate_geom", other_geom="floor")
+    pair = CollisionPairConfig(candidate_geom="crate_geom", other_geom="floor")
 
     assert pair.allow_support_contact is False
     assert pair.penetration_tolerance_m == pytest.approx(1e-7)
@@ -109,8 +109,8 @@ def test_collision_pair_spec_defaults_and_validation() -> None:
 @pytest.mark.parametrize(
     ("candidate_geom", "other_geom", "match"),
     [
-        ("", "floor", "CollisionPairSpec.candidate_geom"),
-        ("crate_geom", " ", "CollisionPairSpec.other_geom"),
+        ("", "floor", "CollisionPairConfig.candidate_geom"),
+        ("crate_geom", " ", "CollisionPairConfig.other_geom"),
     ],
 )
 def test_collision_pair_spec_rejects_empty_geom_names(
@@ -118,14 +118,14 @@ def test_collision_pair_spec_rejects_empty_geom_names(
 ) -> None:
     """Both geom references are non-empty names."""
     with pytest.raises(ValueError, match=match):
-        CollisionPairSpec(candidate_geom=candidate_geom, other_geom=other_geom)
+        CollisionPairConfig(candidate_geom=candidate_geom, other_geom=other_geom)
 
 
 @pytest.mark.parametrize("tolerance", [-1e-3, float("inf"), float("nan")])
 def test_collision_pair_spec_rejects_an_invalid_tolerance(tolerance) -> None:
     """The penetration tolerance is finite and non-negative."""
     with pytest.raises(ValueError, match="penetration_tolerance_m"):
-        CollisionPairSpec(
+        CollisionPairConfig(
             candidate_geom="crate_geom",
             other_geom="floor",
             penetration_tolerance_m=tolerance,
@@ -136,22 +136,22 @@ def test_collision_pair_spec_rejects_an_invalid_tolerance(tolerance) -> None:
 def test_collision_pair_spec_rejects_a_non_bool_support_flag(flag) -> None:
     """The support-contact flag is a real bool, not truthy filler."""
     with pytest.raises(TypeError, match="allow_support_contact must be bool"):
-        CollisionPairSpec(
+        CollisionPairConfig(
             candidate_geom="crate_geom", other_geom="floor", allow_support_contact=flag
         )
 
 
 def test_probe_request_accepts_minimal_and_full_shapes() -> None:
     """Defaults are no explicit pairs, zero clearance and no support body."""
-    request = ProbeRequest(overrides=(_pose(),))
+    request = ProbeConfig(overrides=(_pose(),))
 
     assert request.overrides == (_pose(),)
     assert request.pairs is None
     assert request.min_clearance_m == 0.0
     assert request.support_body is None
 
-    pair = CollisionPairSpec("crate_geom", "floor")
-    full = ProbeRequest(
+    pair = CollisionPairConfig("crate_geom", "floor")
+    full = ProbeConfig(
         overrides=(_pose(),),
         pairs=(pair,),
         min_clearance_m=0.02,
@@ -165,7 +165,7 @@ def test_probe_request_accepts_minimal_and_full_shapes() -> None:
 
 def test_probe_request_accepts_an_explicit_empty_pair_set() -> None:
     """An explicit empty pair set is a legal degenerate request."""
-    request = ProbeRequest(overrides=(_pose(),), pairs=())
+    request = ProbeConfig(overrides=(_pose(),), pairs=())
 
     assert request.pairs == ()
 
@@ -173,40 +173,40 @@ def test_probe_request_accepts_an_explicit_empty_pair_set() -> None:
 def test_probe_request_rejects_empty_overrides() -> None:
     """At least one candidate free-root pose is required."""
     with pytest.raises(ValueError, match="overrides must be a non-empty"):
-        ProbeRequest(overrides=())
+        ProbeConfig(overrides=())
 
 
 @pytest.mark.parametrize("wrong", [object()])
 def test_probe_request_rejects_a_non_pose_override(wrong) -> None:
     """Every override is a ProbePose, named by its index."""
     with pytest.raises(TypeError, match=r"overrides\[0\] must be a ProbePose"):
-        ProbeRequest(overrides=(wrong,))
+        ProbeConfig(overrides=(wrong,))
 
 
 def test_probe_request_rejects_duplicate_owner_body_overrides() -> None:
     """Two overrides for the same free root are ambiguous."""
     with pytest.raises(ValueError, match=r"overrides\[1\] duplicates owner/body"):
-        ProbeRequest(overrides=(_pose(), _pose()))
+        ProbeConfig(overrides=(_pose(), _pose()))
 
 
 @pytest.mark.parametrize("wrong", [object()])
 def test_probe_request_rejects_a_non_pair_pairs_entry(wrong) -> None:
-    """Every explicit pair is a CollisionPairSpec, named by its index."""
-    with pytest.raises(TypeError, match=r"pairs\[0\] must be a CollisionPairSpec"):
-        ProbeRequest(overrides=(_pose(),), pairs=(wrong,))
+    """Every explicit pair is a CollisionPairConfig, named by its index."""
+    with pytest.raises(TypeError, match=r"pairs\[0\] must be a CollisionPairConfig"):
+        ProbeConfig(overrides=(_pose(),), pairs=(wrong,))
 
 
 @pytest.mark.parametrize("clearance", [-0.1, float("nan"), float("inf")])
 def test_probe_request_rejects_an_invalid_clearance(clearance) -> None:
     """Surface clearance is finite and non-negative."""
     with pytest.raises(ValueError, match="min_clearance_m"):
-        ProbeRequest(overrides=(_pose(),), min_clearance_m=clearance)
+        ProbeConfig(overrides=(_pose(),), min_clearance_m=clearance)
 
 
 def test_probe_request_rejects_an_empty_support_body() -> None:
     """An ignored support body is either None or a non-empty name."""
-    with pytest.raises(ValueError, match="ProbeRequest.support_body"):
-        ProbeRequest(overrides=(_pose(),), support_body="")
+    with pytest.raises(ValueError, match="ProbeConfig.support_body"):
+        ProbeConfig(overrides=(_pose(),), support_body="")
 
 
 def test_probe_result_keeps_canonical_distances() -> None:
