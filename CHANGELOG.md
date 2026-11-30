@@ -205,6 +205,23 @@ Breaking: `ExternalRunner` is now a standalone env driver.
   runner and forwards `command`; the sync runner rejects `command`.
   `Run.steps()` stays sync-only.
 
+Breaking: the runner surface owns only execution resources.
+
+- `SyncRunner` no longer accepts `cfg`, `artifacts_dir` or `out_dir`; the
+  rollout length is the scalar `total_steps` argument and `Run` owns the
+  resolved paths.
+- The env is the single owner of `num_envs`, `controls` and `action_groups`.
+  The runner reads them from the env and no longer caches `_num_envs`,
+  `controls`, `action_groups` or `_action_spec`.
+- `Run` owns the immutable `RunIdentity`.  The build computes it once, exposes
+  it as `run.identity`, and passes the same object explicitly to `SyncRunner`
+  and every `SinkContext`.  `run.env` is never stamped with `run_identity`.
+- Adapter policy metadata (`adapter_groups`, the selected
+  `adapter_joint_targets`) is passed to `SyncRunner` by the build; a built env
+  no longer exposes `adapter_groups` or `adapter_joint_targets`.
+- The semi-public `SyncRunner` constructor changed accordingly; use
+  `SyncRunner.from_build` or `Run`, not the constructor.
+
 Breaking: the Gymnasium runners and `unigym.make` are removed from core.
 
 - Removed `unigym.runner.gym` (`GymEnvRunner`, `GymVectorRunner` and the

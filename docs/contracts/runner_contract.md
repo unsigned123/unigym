@@ -23,6 +23,36 @@ active runner object, not a selector method.
   reset or termination evaluation happens.  For `sync`, `command` is rejected
   and `actions=None` uses the adapter clock.  `Run.steps` is sync-only.
 
+## Runner surface ownership
+
+`SyncRunner` is control flow plus the resources it executes with; it does not
+own a run-config blob, output-path copies or duplicates of env facts.
+
+- The env owns the world facts `num_envs`, `controls` and `action_groups`.
+  The runner reads them from the env when it needs them and never caches a
+  second copy; there is no dynamic `getattr` fallback for them.
+- Adapter policy metadata is runner-owned.  The build computes
+  `adapter_groups` and the selected `adapter_joint_targets` partition and passes
+  them to `SyncRunner`; `env.adapter_groups` / `env.adapter_joint_targets` do
+  not exist on a built run.
+- `Run` owns the immutable `RunIdentity`.  The build computes it once and
+  passes the same object explicitly to `SyncRunner` and to every
+  `SinkContext`; `run.env` never carries a `run_identity` attribute.  The
+  bundle's `run_identity` and a custom sink's `ctx.run_identity` are that
+  object.
+- Output resources stay separate fields: `writer` is the NPZ dataset writer
+  and `recorder` is the MP4 video writer.  There is no `SyncOutput` aggregate;
+  `close()` closes only the recorder, and the sink finalizes the writer.
+- `stop_when` stays the assembled runner control-flow field.  Sink predicates
+  combine at build, the bridge predicate is added by the wiring, and the runner
+  polls the resulting callable.
+- `total_steps` is a scalar constructor input.  The runner accepts no
+  `cfg`, `artifacts_dir` or `out_dir`; the `Run` build owns those paths.
+
+The semi-public `SyncRunner` constructor changed accordingly.  It is an
+internal construction surface: callers should use `SyncRunner.from_build` or
+`Run`, not the constructor directly.
+
 The `SyncRunner` callback stream is the single source of episode facts.  The
 `bundle` handed to sinks carries:
 
@@ -40,7 +70,7 @@ step_index    (N,) int64 episode-local tick per env; each env advances once per
               policy tick and a reset env returns to 0 (frame 0 is tick 1)
 time_s        (N,) float32 episode-local time (step_index * policy_dt), or None
               when no policy period is known
-run_identity  RunIdentity (every run)
+run_identity  the Run-owned RunIdentity (every run)
 reset_facts   {env_id: {reset_index, reset_sample, reset_valid, reset_reason}}
               present on on_episode_end for the ending episode
 episode_results {env_id: (EpisodeResultView, ...)}
@@ -216,7 +246,10 @@ construction, and the factory is called exactly once as
 `factory(ctx: SinkContext) -> Sink`.  `SinkContext` is imported from
 `unigym.runner.sinks` and carries construction
 metadata: `spec`, `out_dir`, `num_envs`, `policy_dt`, `seed`, `action_groups`,
-`run_identity`, `options` and the run's write-only `values` face.  It deliberately contains no live env, writer, logger or bridge; a sink
+`run_identity`, `options` and the run's write-only `values` face.
+`run_identity` is the same immutable object `Run.identity` returns; the build
+passes it in instead of stamping the env.  It deliberately contains no live
+env, writer, logger or bridge; a sink
 receives runner-owned resources through the callback bundle, never at
 construction.  `values` is a `unigym.values.ValuePublisher` (never the read
 view); `None` means the build provided no publisher, so a sink that needs closed
