@@ -58,7 +58,7 @@ __all__ = [
     "DriveStrategy",
     "LEGAL_CONTROL_ROLES",
     "ResolvedControl",
-    "ResolvedControlPlan",
+    "ControlSet",
     "articulation_facts",
     "body_control_for",
     "body_controls",
@@ -546,7 +546,7 @@ class ResolvedControl:
 
 
 @dataclass(frozen=True)
-class ResolvedControlPlan:
+class ControlSet:
     """The frozen build-time control plan (derived from resolved controls)."""
 
     controls: tuple[ResolvedControl, ...] = ()
@@ -595,7 +595,7 @@ class ResolvedControlPlan:
 
 def build_control_plan(
     runtimes: Sequence[ControlRuntime] | None = None,
-) -> ResolvedControlPlan:
+) -> ControlSet:
     """Freeze the resolved-control result into a read-only plan.
 
     The joints/drive/target/q0/provenance are read from the already resolved
@@ -621,7 +621,7 @@ def build_control_plan(
                 role=runtime.role,
             )
         )
-    return ResolvedControlPlan(tuple(rows))
+    return ControlSet(tuple(rows))
 
 
 def _actuated_joints(art: ArticulationSpec, profile: RobotProfile | None) -> tuple[str, ...]:

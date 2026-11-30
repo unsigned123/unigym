@@ -53,7 +53,7 @@ __all__ = [
     "SinkContext",
     "SinkDeclaration",
     "SinkFactory",
-    "SinkPlan",
+    "SinkChain",
     "SinkSpec",
     "build_custom_sink",
     "effective_sink_name",
@@ -227,7 +227,7 @@ SinkFactory: TypeAlias = Callable[[SinkContext], Sink]
 
 
 @dataclass(frozen=True)
-class SinkPlan:
+class SinkChain:
     """The normalized sink chain and its resolved custom factories.
 
     Every custom factory is resolved here, before any engine allocation, so a
@@ -281,7 +281,7 @@ def resolve_sink_plan(
     custom_sink: SinkSpec | None,
     runner_kind: str,
     config_path: str,
-) -> SinkPlan:
+) -> SinkChain:
     """Normalize the sink selection and resolve every custom factory.
 
     An external run owns no sink chain (empty plan).  A sync run uses the
@@ -290,7 +290,7 @@ def resolve_sink_plan(
     existing fail-fast rule and happens here, before env allocation.
     """
     if runner_kind != "sync":
-        return SinkPlan(selections=(), factories=())
+        return SinkChain(selections=(), factories=())
     selections: tuple[CollectSinkSpec | SinkSpec, ...]
     if sinks is not None:
         selections = sinks
@@ -306,7 +306,7 @@ def resolve_sink_plan(
         )
         for declaration in selections
     )
-    return SinkPlan(selections=selections, factories=factories)
+    return SinkChain(selections=selections, factories=factories)
 
 
 def build_custom_sink(factory: SinkFactory, ctx: SinkContext) -> Sink:

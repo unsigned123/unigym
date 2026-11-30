@@ -100,7 +100,7 @@ if TYPE_CHECKING:
     from ...runtime.controllers import (
         ArticulationRuntime,
         ControlRuntime,
-        ResolvedControlPlan,
+        ControlSet,
     )
 
 
@@ -250,7 +250,7 @@ class EnvBackend(Protocol):
     profile: RobotProfile
     model_set: ModelSet
     action_groups: tuple[OrderedActionGroup, ...]
-    control_plan: ResolvedControlPlan | None
+    control_plan: ControlSet | None
     camera_manager: CameraManager | None
     prop_manager: PropManager | None
     contact_manager: ContactManager | None

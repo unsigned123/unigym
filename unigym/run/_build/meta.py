@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from unigym.recorder.config import RecorderConfig
     from unigym.run.spec import RunSpec
     from unigym.runner.base import Runner
-    from unigym.runner.sinks.declarations import SinkPlan
+    from unigym.runner.sinks.declarations import SinkChain
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import Bridge
@@ -144,7 +144,7 @@ class _BuildSections:
     recorder_config: RecorderConfig
     director_config: DirectorConfig | None
     events_config: EventsConfig | None
-    sink_plan: SinkPlan
+    sink_plan: SinkChain
 
 
 @dataclass(frozen=True)

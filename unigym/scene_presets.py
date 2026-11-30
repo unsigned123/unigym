@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 __all__ = [
     "SCHEMA_ID",
     "BackendBinding",
-    "ScenePlan",
+    "ScenePresetResolution",
     "ScenePreset",
     "ScenePresetError",
     "apply_scene_preset",
@@ -82,7 +82,7 @@ class BackendBinding:
 
 
 @dataclass(frozen=True)
-class ScenePlan:
+class ScenePresetResolution:
     """The fully merged, backend-selected preset resolution result."""
 
     preset_id: str | None
@@ -592,8 +592,8 @@ def resolve_scene_plan(
     runtime: PackLoader | None,
     binding: BackendBinding,
     source: str = "",
-) -> ScenePlan | None:
-    """Resolve ``cfg['scene_preset']`` into a backend-selected :class:`ScenePlan`."""
+) -> ScenePresetResolution | None:
+    """Resolve ``cfg['scene_preset']`` into a backend-selected :class:`ScenePresetResolution`."""
     from unigym.errors import ConfigError
 
     if cfg.get("scene_preset") is None:
@@ -709,7 +709,7 @@ def resolve_scene_plan(
             ) from err
         world_path = getattr(world_ref, world_format)
 
-    return ScenePlan(
+    return ScenePresetResolution(
         preset_id=preset_id,
         provider=provider,
         provider_params=_freeze_mapping(dict(provider_params)),

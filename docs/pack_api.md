@@ -103,7 +103,7 @@ from unigym.packs import (
 )
 from unigym.scene_presets import (
     BackendBinding,
-    ScenePlan,
+    ScenePresetResolution,
     ScenePreset,
     ScenePresetError,
     apply_scene_preset,

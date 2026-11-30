@@ -13,7 +13,7 @@ from unigym.core.identity import (
 from unigym.runner.sinks.collect import build_collect_sink
 from unigym.runner.sinks.declarations import (
     CollectSinkSpec,
-    SinkPlan,
+    SinkChain,
     effective_sink_name,
 )
 from unigym.runner.sinks.selection import (
@@ -76,13 +76,13 @@ def _build_sinks(
     contact_manager: ContactManager | None,
     director_config: DirectorConfig | None,
     values: ValuePublisher,
-    sink_plan: SinkPlan,
+    sink_plan: SinkChain,
     action_groups: Sequence[OrderedActionGroup] = (),
 ) -> _SinkBundle:
     """Step 5: director + timeline + explicit sink composition.
 
     The caller normalizes ``sinks:`` / ``sink:`` / the absent default into one
-    ordered :class:`SinkPlan`; this function builds exactly that chain.  The
+    ordered :class:`SinkChain`; this function builds exactly that chain.  The
     run identity is stamped on the env and handed to every custom sink,
     regardless of which sinks were selected.
     """
