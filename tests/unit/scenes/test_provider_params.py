@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from unigym.scenes.provider_params import (
-    ProviderParamSpec,
+    ProviderParamConfig,
     SceneProviderParamError,
     fill_and_validate,
     normalize_code_params,
@@ -28,9 +28,9 @@ def test_manifest_normalization_marks_required_and_optional_params() -> None:
         }
     )
 
-    assert schema["style"] == ProviderParamSpec(type="int", required=False, default=1)
-    assert schema["seed"] == ProviderParamSpec(type="int", required=True)
-    assert schema["layout"] == ProviderParamSpec(
+    assert schema["style"] == ProviderParamConfig(type="int", required=False, default=1)
+    assert schema["seed"] == ProviderParamConfig(type="int", required=True)
+    assert schema["layout"] == ProviderParamConfig(
         type="str",
         required=False,
         default="default",
@@ -75,13 +75,13 @@ def test_code_normalization_accepts_compact_and_mapping_forms() -> None:
     assert (
         schema["style"] == normalize_code_params({"style": {"type": "int", "default": 1}})["style"]
     )
-    assert schema["seed"] == ProviderParamSpec(type="int", required=True)
+    assert schema["seed"] == ProviderParamConfig(type="int", required=True)
     assert schema["layout"].choices == ("default", "dense")
     assert schema["flag"].default is False
     assert schema["scale"].type == "float"
-    assert schema["tare"] == ProviderParamSpec(type="list", required=False, default=[1, 2])
-    assert schema["table"] == ProviderParamSpec(type="dict", required=False, default={"a": 1})
-    assert schema["nothing"] == ProviderParamSpec(type="null", required=False, default=None)
+    assert schema["tare"] == ProviderParamConfig(type="list", required=False, default=[1, 2])
+    assert schema["table"] == ProviderParamConfig(type="dict", required=False, default={"a": 1})
+    assert schema["nothing"] == ProviderParamConfig(type="null", required=False, default=None)
 
 
 @pytest.mark.parametrize(

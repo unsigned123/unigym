@@ -1,4 +1,4 @@
-"""cameras package contract: key space, CameraSpec, CameraRig protocol.
+"""cameras package contract: key space, CameraRigConfig, CameraRig protocol.
 
 This module is **numpy/torch-only** (no isaaclab) so the key space and the
 spec parsing are unit-testable offline; isaaclab imports live exclusively in
@@ -134,7 +134,7 @@ def fold_declared_intervals(cameras_cfg, policy_hz: float | None) -> list:
     """
     declared = []
     for entry in cameras_cfg or []:
-        spec = CameraSpec.from_yaml(entry)
+        spec = CameraRigConfig.from_yaml(entry)
         if getattr(spec, "_interval_declared", False):
             folded = ""
             if policy_hz:
@@ -231,7 +231,7 @@ def rig_hide_geom_groups(rig, name: str) -> tuple[int, ...]:
 # camera spec (yaml-declarable, backend-agnostic)
 # --------------------------------------------------------------------------- #
 @dataclass
-class CameraSpec:
+class CameraRigConfig:
     """One declared camera rig (yaml ``cameras:`` list entry).
 
     Attributes:
@@ -483,7 +483,7 @@ class CameraSpec:
 
     # ---- parsing -------------------------------------------------------- #
     @classmethod
-    def from_yaml(cls, entry: dict) -> CameraSpec:
+    def from_yaml(cls, entry: dict) -> CameraRigConfig:
         """Build a spec from one yaml ``cameras:`` list entry.
 
         Unknown keys raise (fail-fast against typos).  ``rig.type`` is
@@ -553,7 +553,7 @@ class CameraSpec:
 # --------------------------------------------------------------------------- #
 # rig protocol
 # --------------------------------------------------------------------------- #
-def rig_type(spec: CameraSpec) -> str:
+def rig_type(spec: CameraRigConfig) -> str:
     """Normalized rig ``type`` of *spec* (``body|world|chase``).
 
     Pure spec classification — lives on the capability side so both
@@ -597,7 +597,7 @@ class CameraRig(Protocol):
     """
 
     name: str
-    spec: CameraSpec
+    spec: CameraRigConfig
 
     # Live render state (camera_contract §14): ``None`` means the plain
     # publish path.  Only capture-capable rigs (mujoco/mjwarp) set these, but

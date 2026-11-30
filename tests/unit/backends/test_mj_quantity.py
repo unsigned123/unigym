@@ -13,7 +13,7 @@ from unigym.backends.shared.mjfamily.quantity import (
     JacobianTarget,
     MjFamilyQuantity,
 )
-from unigym.contacts.base import ContactGroupSpec
+from unigym.contacts.base import ContactGroupConfig
 from unigym.contacts.inventory import ContactBodyAddress, ContactInventory
 from unigym.contacts.manager import ContactManager
 from unigym.contacts.points import ContactPoints
@@ -1021,17 +1021,17 @@ def _contact_inventory() -> ContactInventory:
     return ContactInventory("mujoco", rows=rows)
 
 
-def _contact_specs() -> list[ContactGroupSpec]:
+def _contact_specs() -> list[ContactGroupConfig]:
     ball = ContactBodyRef(owner="object", name="ball")
     return [
-        ContactGroupSpec(name="ball_any", sensor_refs=(ball,), frame="world"),
-        ContactGroupSpec(
+        ContactGroupConfig(name="ball_any", sensor_refs=(ball,), frame="world"),
+        ContactGroupConfig(
             name="ball_floor",
             sensor_refs=(ball,),
             filter_refs=(ContactBodyRef(owner="environment", body="world"),),
             frame="world",
         ),
-        ContactGroupSpec(
+        ContactGroupConfig(
             name="ball_decoy",
             sensor_refs=(ball,),
             filter_refs=(ContactBodyRef(owner="object", name="decoy"),),

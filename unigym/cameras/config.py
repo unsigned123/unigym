@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from unigym._typing import JsonValue, is_json_object
 
-from .base import CameraSpec, fold_declared_intervals
+from .base import CameraRigConfig, fold_declared_intervals
 
 if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
@@ -30,7 +30,7 @@ __all__ = [
 class CameraConfig:
     """The parsed camera request (declarations + selection + refs)."""
 
-    declared: tuple[CameraSpec, ...]
+    declared: tuple[CameraRigConfig, ...]
     obs_names: frozenset[str]
     enable_cameras: bool
     refs: frozenset[str]

@@ -1,8 +1,8 @@
-"""Closed registry for templates that construct standard PropSpec mappings.
+"""Closed registry for templates that construct standard PropConfig mappings.
 
 Templates run once while PropManager is constructed. They do not create
 handlers, backend objects, or run any per-step work; the returned spec
-mapping passes through the ordinary PropSpec and path-validation path.
+mapping passes through the ordinary PropConfig and path-validation path.
 
 A provider MAY additionally return a generated asset payload --
 :class:`PropTemplateResult` carrying a neutral
@@ -102,10 +102,10 @@ def _validate_template_metadata(name: str, tags: Any, uses: Any, variants: Any) 
 
 @dataclass(frozen=True)
 class PropTemplateResult:
-    """Provider result: the PropSpec mapping + an optional generated asset.
+    """Provider result: the PropConfig mapping + an optional generated asset.
 
     ``asset`` carries the neutral IR payload (:mod:`unigym.props.asset_ir`);
-    ``spec`` stays a plain PropSpec-compatible mapping (the same keys as
+    ``spec`` stays a plain PropConfig-compatible mapping (the same keys as
     the legacy form).
     """
 
@@ -122,7 +122,7 @@ def register_prop_template(
     variants: list[str] | None = None,
     origin: ProviderOrigin | None = None,
 ):
-    """Register a closed PropSpec builder, its params and asset metadata.
+    """Register a closed PropConfig builder, its params and asset metadata.
 
     ``tags`` and ``uses`` follow ``unigym.asset/1`` (R4/R7); ``variants`` is
     the sorted index of generated variant names (the facts stay in the
@@ -392,7 +392,7 @@ def resolve_prop_template(
     where: str,
     asset_plan: AssetPlan | None = None,
 ) -> tuple[dict, AssetDefinition | None]:
-    """Resolve a registered template to (PropSpec mapping, generated asset).
+    """Resolve a registered template to (PropConfig mapping, generated asset).
 
     The generated asset is ``None`` for the legacy plain-mapping form.  A
     present asset is resolved through *asset_plan* at this boundary, so
@@ -500,7 +500,7 @@ def resolve_prop_entries(
 def resolve_prop_declarations(
     config: Mapping[str, Any], asset_plan: AssetPlan | None = None
 ) -> list[dict]:
-    """Static and templated entries as plain PropSpec mappings.
+    """Static and templated entries as plain PropConfig mappings.
 
     Thin wrapper over :func:`resolve_prop_entries` (the stage-2 face);
     PropManager takes the pairs so generated payloads reach

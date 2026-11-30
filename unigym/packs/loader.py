@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from unigym.props.templates import PropTemplateRegistrySnapshot
     from unigym.robots import RobotProfile
     from unigym.scenes.pipeline import SceneContentFillerRegistrySnapshot
-    from unigym.scenes.provider_params import ProviderParamSpec
+    from unigym.scenes.provider_params import ProviderParamConfig
     from unigym.scenes.providers import SceneProvider, SceneProviderRegistrySnapshot
     from unigym.terminations import TerminationRegistrySnapshot
 
@@ -387,8 +387,8 @@ def _activate_robot_providers(manifest: Pack, runtime: PackLoader) -> tuple[str,
 
 
 def _provider_schema_diff(
-    left: Mapping[str, ProviderParamSpec] | None,
-    right: Mapping[str, ProviderParamSpec] | None,
+    left: Mapping[str, ProviderParamConfig] | None,
+    right: Mapping[str, ProviderParamConfig] | None,
 ) -> list[str]:
     """Return the parameter names whose normalized declarations differ."""
     left_map = dict(left or {})
@@ -629,7 +629,7 @@ def _activate_scene_provider_providers(
 
     snapshot = snapshot_scene_providers()
     validated: list[
-        tuple[PackItem, SceneProvider, Mapping[str, ProviderParamSpec] | None, bool]
+        tuple[PackItem, SceneProvider, Mapping[str, ProviderParamConfig] | None, bool]
     ] = []
     proposed: set[str] = set()
     for item in items:

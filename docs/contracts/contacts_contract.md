@@ -177,7 +177,7 @@ unit and the explicit sensor/filter refs.
 
 ## 6. Legacy rejection
 
-`ContactGroupSpec.from_yaml` rejects `sensor_bodies`, `filter_bodies`,
+`ContactGroupConfig.from_yaml` rejects `sensor_bodies`, `filter_bodies`,
 `articulation`, `mode` and `owner` with a message naming the explicit ref
 replacement. Mapping reference forms and raw string lists are rejected too.
 There is no dual syntax and no compatibility warning path.

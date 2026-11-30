@@ -37,7 +37,7 @@ import torch
 from unigym.backends.obs_schema import build_site_inventory
 from unigym.backends.shared.isaaclab3_common.contacts import ManifoldContact
 from unigym.backends.shared.isaaclab_bodies import body_binding_candidates
-from unigym.contacts.base import ContactGroupSpec
+from unigym.contacts.base import ContactGroupConfig
 from unigym.core import quat as quat_math
 from unigym.env.backends.base import normalize_state_env_ids
 from unigym.model import Actuator, Body, Geom, GeomContact, Joint, ModelIR, ModelSet, Site
@@ -196,7 +196,7 @@ class IsaacLabManifoldBackend(Protocol):
 
     def read_manifold(
         self,
-        spec: ContactGroupSpec,
+        spec: ContactGroupConfig,
         env_ids: torch.Tensor,
         *,
         dt: float,
@@ -209,7 +209,7 @@ class IsaacLabManifoldBackend(Protocol):
 class IsaacLabContactManagerFace(Protocol):
     """The run contact manager a query resolves groups against."""
 
-    specs: Sequence[ContactGroupSpec]
+    specs: Sequence[ContactGroupConfig]
     backend: object
 
 
@@ -1753,7 +1753,7 @@ class IsaacLabContactQuery(_UnsupportedContacts):
         points = tuple(_contact_point(record, group) for record in records)
         return ContactManifold(ids, group, points)
 
-    def _spec(self, group: str) -> ContactGroupSpec:
+    def _spec(self, group: str) -> ContactGroupConfig:
         """Resolve one declared contact group by name."""
         if not isinstance(group, str) or not group:
             raise QueryShapeError("group", "a non-empty group name", repr(group))
@@ -1780,7 +1780,7 @@ class IsaacLabContactQuery(_UnsupportedContacts):
             )
         return spec
 
-    def _backend(self, spec: ContactGroupSpec) -> IsaacLabManifoldBackend:
+    def _backend(self, spec: ContactGroupConfig) -> IsaacLabManifoldBackend:
         """Return the bound manifold backend for one declared group."""
         manager = getattr(self._query._env, "contact_manager", None)
         backend = getattr(manager, "backend", None)

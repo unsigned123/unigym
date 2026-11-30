@@ -27,7 +27,7 @@ import yaml
 
 from unigym._typing import JsonValue
 from unigym.assets.asset_ref import AssetRef, AssetRefError
-from unigym.sites import SiteSpec
+from unigym.sites import SiteConfig
 
 from .base import (
     BodyBinding,
@@ -204,8 +204,8 @@ def _site_numbers(
     return tuple(numbers)
 
 
-def _sites(path: Path, value: object) -> dict[str, SiteSpec]:
-    """Build the optional ``sites`` table (key = SiteSpec name)."""
+def _sites(path: Path, value: object) -> dict[str, SiteConfig]:
+    """Build the optional ``sites`` table (key = SiteConfig name)."""
     if value is None:
         return {}
     if not isinstance(value, Mapping):
@@ -214,7 +214,7 @@ def _sites(path: Path, value: object) -> dict[str, SiteSpec]:
             "sites",
             f"expected a mapping of site name -> pose mapping, got {type(value).__name__}",
         )
-    sites: dict[str, SiteSpec] = {}
+    sites: dict[str, SiteConfig] = {}
     # The isinstance check above establishes a mapping at the YAML boundary;
     # the cast only replaces the raw container's unknown key/value types.
     raw_sites = cast(Mapping[object, object], value)
@@ -248,7 +248,7 @@ def _sites(path: Path, value: object) -> dict[str, SiteSpec]:
             path, name, "quat_wxyz", raw_entry.get("quat_wxyz", (1.0, 0.0, 0.0, 0.0)), 4
         )
         try:
-            sites[name] = SiteSpec(
+            sites[name] = SiteConfig(
                 name=name,
                 body=body,
                 pos=(pos[0], pos[1], pos[2]),

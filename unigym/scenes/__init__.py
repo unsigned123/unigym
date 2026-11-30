@@ -5,7 +5,7 @@
 standard library plus the stdlib-light asset-reference leaf),
 :mod:`.primitives` is the built-in generators' neutral payload
 (``BoxShape`` / ``SphereShape`` / ``CylinderShape`` / ``CapsuleShape`` /
-``PlaneShape`` / ``ShapePayload`` / ``ContactSpec``), :mod:`.generators`
+``PlaneShape`` / ``ShapePayload`` / ``ContactIntentConfig``), :mod:`.generators`
 is the closed built-in generator registry (``room_shell`` / ``box`` /
 ``sphere`` / ``cylinder`` / ``capsule`` / ``plane`` -> payload),
 :mod:`.pipeline`
@@ -47,7 +47,7 @@ from .primitives import (
     SHAPE_CLASSES,
     BoxShape,
     CapsuleShape,
-    ContactSpec,
+    ContactIntentConfig,
     CylinderShape,
     PlaneShape,
     ShapePayload,
@@ -213,7 +213,7 @@ __all__ = [
     "CompiledScene",
     "ContactSensorGroup",
     "ContactSensorInventory",
-    "ContactSpec",
+    "ContactIntentConfig",
     "Draw",
     "FILLER_WHENS",
     "INSTANCE_ROLES",

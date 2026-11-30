@@ -1,6 +1,6 @@
 """Neutral asset-level site poses.
 
-A :class:`SiteSpec` is authoring data owned by a robot profile or a generated
+A :class:`SiteConfig` is authoring data owned by a robot profile or a generated
 prop asset; it is not a backend entity.  A :class:`SiteEntry` adds the runtime
 owner and kind for the observation inventory, so a selected site name resolves
 to exactly one asset-level declaration.
@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-__all__ = ["SiteEntry", "SiteSpec"]
+__all__ = ["SiteEntry", "SiteConfig"]
 
 
 def _require_name(value: object, what: str) -> str:
@@ -67,7 +67,7 @@ def _require_quat_wxyz(value: object, what: str) -> tuple[float, float, float, f
 
 
 @dataclass(frozen=True, slots=True)
-class SiteSpec:
+class SiteConfig:
     """One asset-owned site pose (body-local, metres, wxyz quaternion).
 
     Args:
@@ -84,8 +84,8 @@ class SiteSpec:
     quat_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "name", _require_name(self.name, "SiteSpec name"))
-        object.__setattr__(self, "body", _require_name(self.body, "SiteSpec body"))
+        object.__setattr__(self, "name", _require_name(self.name, "SiteConfig name"))
+        object.__setattr__(self, "body", _require_name(self.body, "SiteConfig body"))
         object.__setattr__(self, "pos", _require_vec3(self.pos, f"site {self.name!r} pos"))
         object.__setattr__(
             self,
@@ -100,12 +100,12 @@ class SiteEntry:
 
     owner: str
     kind: Literal["articulation", "prop"]
-    spec: SiteSpec
+    spec: SiteConfig
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "owner", _require_name(self.owner, "SiteEntry owner"))
-        if not isinstance(self.spec, SiteSpec):
-            raise ValueError(f"SiteEntry spec must be a SiteSpec, got {type(self.spec).__name__}")
+        if not isinstance(self.spec, SiteConfig):
+            raise ValueError(f"SiteEntry spec must be a SiteConfig, got {type(self.spec).__name__}")
         if self.kind not in ("articulation", "prop"):
             raise ValueError(
                 f"SiteEntry {self.spec.name!r} kind must be 'articulation' or "

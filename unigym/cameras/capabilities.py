@@ -1,6 +1,6 @@
 """Camera capability gate (v095): the single request-side trait check.
 
-``CameraSpec.count × state`` maps onto the flat ``Trait`` enum; the
+``CameraRigConfig.count × state`` maps onto the flat ``Trait`` enum; the
 backend's own declaration table
 is the only truth.  No second capability type, no second gate.
 """
@@ -16,7 +16,7 @@ _LEGAL_COMBINATIONS = "(global, shared), (per_env, shared), (per_env, per_instan
 
 
 def required_traits(spec) -> tuple[Trait, ...]:
-    """Traits a ``CameraSpec`` requests, in the doc §3 order."""
+    """Traits a ``CameraRigConfig`` requests, in the doc §3 order."""
     if spec.count == "global":
         return (Trait.CAMERAS_GLOBAL,)
     traits = [Trait.CAMERAS_PER_ENV]

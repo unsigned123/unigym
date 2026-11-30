@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from unigym.env.obs import ObservationConfig
-from unigym.sites import SiteSpec
+from unigym.sites import SiteConfig
 from unigym.runtime.actions import NamedAction
 
 _HALF = 2**-0.5
@@ -46,7 +46,7 @@ def test_native_site_publishes_position_and_orientation(tiny_env_factory, tiny_m
 
 
 def test_profile_site_uses_body_offset_without_a_native_site(tiny_env_factory, tiny_mjcf):
-    site = SiteSpec("tcp", "base", pos=(0.1, 0.2, 0.3), quat_wxyz=(_HALF, 0.0, 0.0, _HALF))
+    site = SiteConfig("tcp", "base", pos=(0.1, 0.2, 0.3), quat_wxyz=(_HALF, 0.0, 0.0, _HALF))
     env = tiny_env_factory(
         mjcf=tiny_mjcf,
         sites={"tcp": site},

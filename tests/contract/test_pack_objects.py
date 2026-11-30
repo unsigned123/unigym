@@ -33,7 +33,7 @@ from unigym.packs import (
 from unigym.packs.loader import PackLoader
 from unigym.robots.base import RobotProfile
 from unigym.scene_presets import ScenePresetError, load_scene_preset
-from unigym.scenes.provider_params import ProviderParamSpec
+from unigym.scenes.provider_params import ProviderParamConfig
 from unigym.world import World
 
 PACKS_ROOT = Path(__file__).resolve().parents[1] / "_support" / "packs"
@@ -150,8 +150,8 @@ def test_scene_provider_ref_carries_normalized_params(packs: PackSet) -> None:
     assert ref.origin.resource is None
 
     assert ref.params_schema is not None
-    assert ref.params_schema["style"] == ProviderParamSpec(type="int", required=False, default=1)
-    assert ref.params_schema["seed"] == ProviderParamSpec(type="int", required=True)
+    assert ref.params_schema["style"] == ProviderParamConfig(type="int", required=False, default=1)
+    assert ref.params_schema["seed"] == ProviderParamConfig(type="int", required=True)
     assert packs.scene_providers() == (ref,)
     assert ref == packs.scene_provider("acme_code.table_top")
     assert hash(ref) == hash(packs.scene_provider("acme_code.table_top"))

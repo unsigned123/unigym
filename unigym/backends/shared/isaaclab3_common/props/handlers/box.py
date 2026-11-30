@@ -13,7 +13,7 @@ Three registered kinds (props yaml ``type:``), one handler:
                     (relative to the prop origin) -- the FormulaTask
                     ``point_in_box_fraction`` parameter source.
 
-Geometry is generated, not authored: a PropSpec carries ``size`` (outer
+Geometry is generated, not authored: a PropConfig carries ``size`` (outer
 envelope ``[sx, sy, sz]``) and (for container) the declared ``aabb``;
 ``box_layout()`` turns them into axis-aligned box primitives
 ``[(center(3), half(3))]`` which feed either a minimal URDF (single link,
@@ -42,7 +42,7 @@ import torch
 
 from unigym.core.quat import to_isaaclab_cfg, to_wxyz
 from unigym.props.base import (
-    PropSpec,
+    PropConfig,
     _quat_mul,
     _yaw_quat,
     quat_rotate,
@@ -59,7 +59,7 @@ from unigym.props.primitive import resolve_mass
 from .generic import GenericProp
 
 
-def _build_cuboid_spawn(spec: PropSpec, c: dict):
+def _build_cuboid_spawn(spec: PropConfig, c: dict):
     """Native isaaclab ``CuboidCfg`` spawn for the single-box ``box`` kind.
 
     ``spawn.friction`` / ``spawn.restitution`` (when declared) become the
@@ -93,7 +93,7 @@ def _build_cuboid_spawn(spec: PropSpec, c: dict):
     return c["CuboidCfg"](**kwargs)
 
 
-def _box_origin_offset(spec: PropSpec, quat: torch.Tensor) -> torch.Tensor:
+def _box_origin_offset(spec: PropConfig, quat: torch.Tensor) -> torch.Tensor:
     """World offset from the logical bottom-face origin to the box centre.
 
     ``CuboidCfg`` roots the body at its geometric centre while the public
@@ -122,7 +122,7 @@ class BoxProp(GenericProp):
     ``<name>_pos_b`` / ``<name>_vel_b`` in the robot body frame.
     """
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         validate_box_spec(spec)
         if spec.type == "box":
             spec.urdf_path = None

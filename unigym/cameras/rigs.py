@@ -19,7 +19,7 @@ import numpy as np
 import torch
 
 from ..core import quat
-from .base import CameraRig, CameraSpec
+from .base import CameraRig, CameraRigConfig
 
 # recorder parity defaults for chase/world look-at
 DEFAULT_CHASE_OFFSET: dict = {
@@ -68,7 +68,7 @@ def _quat_mul_batch(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 
 
 def build_neutral_rig(
-    spec: CameraSpec,
+    spec: CameraRigConfig,
     backend: str,
     render_groups=None,
     *,
@@ -85,7 +85,7 @@ def build_neutral_rig(
 
 
 def build_rig(
-    spec: CameraSpec,
+    spec: CameraRigConfig,
     backend: str,
     render_groups=None,
     *,

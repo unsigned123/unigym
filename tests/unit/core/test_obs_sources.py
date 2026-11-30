@@ -9,11 +9,11 @@ import torch
 
 from unigym.backends.obs_schema import build_site_inventory
 from unigym.backends.shared.mjfamily.articulation_obs import refresh_obs_sources
-from unigym.cameras.base import CameraSpec, rgb_key
+from unigym.cameras.base import CameraRigConfig, rgb_key
 from unigym.cameras.manager import CameraManager
 from unigym.contacts.manager import ContactManager
 from unigym.env.obs import ObservationConfig, ObservationRegistry, build_observation_schema
-from unigym.sites import SiteSpec
+from unigym.sites import SiteConfig
 from unigym.props.asset_ir import AssetDefinition, Body, Site
 from unigym.robots.base import BodyBinding, RobotProfile
 
@@ -156,7 +156,7 @@ def test_camera_manager_obs_rig_split_ignores_video_only_cameras() -> None:
 
 def test_video_only_camera_renders_every_call() -> None:
     """Two video captures render twice and return distinct frames."""
-    spec = CameraSpec(name="video", types=("rgb",), state="per_instance", width=2, height=2)
+    spec = CameraRigConfig(name="video", types=("rgb",), state="per_instance", width=2, height=2)
 
     class _Rig:
         spec = None
@@ -185,7 +185,7 @@ def test_video_only_camera_renders_every_call() -> None:
     assert int(first.max()) == 1 and int(second.max()) == 2
 
 
-def _profile(name: str, site: SiteSpec) -> RobotProfile:
+def _profile(name: str, site: SiteConfig) -> RobotProfile:
     return RobotProfile(
         name=name,
         joint_sets={"body": ("j",)},
@@ -201,7 +201,7 @@ def _profile(name: str, site: SiteSpec) -> RobotProfile:
 
 
 def test_site_inventory_records_articulation_and_prop_owners() -> None:
-    profile = _profile("arm", SiteSpec("tcp", "base"))
+    profile = _profile("arm", SiteConfig("tcp", "base"))
     asset = AssetDefinition(
         name="cup",
         root=Body("cup", sites=(Site("handle", pos=(0.0, 0.0, 0.01)),)),
@@ -218,8 +218,8 @@ def test_site_inventory_records_articulation_and_prop_owners() -> None:
 
 
 def test_site_inventory_rejects_duplicate_names_across_owners() -> None:
-    left = _profile("left", SiteSpec("tcp", "base"))
-    right = _profile("right", SiteSpec("tcp", "base"))
+    left = _profile("left", SiteConfig("tcp", "base"))
+    right = _profile("right", SiteConfig("tcp", "base"))
 
     with pytest.raises(ValueError, match="duplicate site name 'tcp'.*'left'.*'right'"):
         build_site_inventory({"left": left, "right": right}, {})

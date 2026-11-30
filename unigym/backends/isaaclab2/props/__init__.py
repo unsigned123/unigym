@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from unigym.props.base import PropHandler, PropSpec
+from unigym.props.base import PropHandler, PropConfig
 
 from .handlers import (
     BallProp,
@@ -78,7 +78,7 @@ class IsaacLabPropBackend:
     injects_mjspec = False
     handler_registry = _REGISTRY
 
-    def handler_for(self, spec: PropSpec) -> type[PropHandler]:
+    def handler_for(self, spec: PropConfig) -> type[PropHandler]:
         """Return the handler class declared for ``spec.type`` (fail fast)."""
         try:
             return _REGISTRY[spec.type]
@@ -95,7 +95,7 @@ class IsaacLabPropBackend:
         return _CLASSES[name]
 
     def build_handler(
-        self, spec: PropSpec, *, num_envs: int, device: str, base_dir: str | None = None
+        self, spec: PropConfig, *, num_envs: int, device: str, base_dir: str | None = None
     ) -> PropHandler:
         """Instantiate the declared handler for one spec."""
         return self.handler_for(spec)(spec, num_envs=num_envs, device=device, base_dir=base_dir)

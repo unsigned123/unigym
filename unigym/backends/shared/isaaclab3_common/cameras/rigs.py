@@ -34,7 +34,7 @@ from typing import Protocol, runtime_checkable
 import torch
 from torch import Tensor
 
-from unigym.cameras.base import CameraSpec, CameraStateTable, rig_type
+from unigym.cameras.base import CameraRigConfig, CameraStateTable, rig_type
 from unigym.cameras.rigs import (
     DEFAULT_CHASE_OFFSET,
     _lookat_quat_batch,
@@ -99,7 +99,7 @@ def _require_robot(value: object) -> _RobotLike:
 
 
 def build_isaaclab_rig(
-    spec: CameraSpec, render_groups=None, renderer_cfg=None, depth_background=None
+    spec: CameraRigConfig, render_groups=None, renderer_cfg=None, depth_background=None
 ):
     """IsaacLab 3 rig factory: rig instance from the spec's ``rig.type``.
 
@@ -139,7 +139,7 @@ class _RigBase:
     the manager).  Zero-valued state keeps the reference math bit-identical.
     """
 
-    def __init__(self, spec: CameraSpec, renderer_cfg=None, depth_background=None):
+    def __init__(self, spec: CameraRigConfig, renderer_cfg=None, depth_background=None):
         self.spec = spec
         self.name = spec.name
         self._renderer_cfg = renderer_cfg
@@ -413,7 +413,7 @@ class BodyRig(_RigBase):
     axis DOWN).
     """
 
-    def __init__(self, spec: CameraSpec, renderer_cfg=None, depth_background=None):
+    def __init__(self, spec: CameraRigConfig, renderer_cfg=None, depth_background=None):
         super().__init__(spec, renderer_cfg=renderer_cfg, depth_background=depth_background)
         rig = spec.rig or {}
         self.attach = str(rig.get("attach", "") or "").strip()
@@ -489,7 +489,7 @@ class WorldRig(_RigBase):
     stays a no-op).
     """
 
-    def __init__(self, spec: CameraSpec, renderer_cfg=None, depth_background=None):
+    def __init__(self, spec: CameraRigConfig, renderer_cfg=None, depth_background=None):
         super().__init__(spec, renderer_cfg=renderer_cfg, depth_background=depth_background)
         rig = spec.rig or {}
         pos = [float(x) for x in rig.get("pos", (0.0, 0.0, 0.0))]
@@ -499,7 +499,7 @@ class WorldRig(_RigBase):
         else:
             lookat = rig.get("lookat", (1.0, 0.0, 0.25))
             self._base_rot = torch.tensor(lookat_quat(pos, lookat), dtype=torch.float32)
-        # per-env declared pose override (CameraSpec.env_poses); None = the
+        # per-env declared pose override (CameraRigConfig.env_poses); None = the
         # single base pose for every env
         self._declared_override: dict[int, tuple] | None = None
 
@@ -690,7 +690,7 @@ class ChaseRig(_RigBase):
     chased robot.
     """
 
-    def __init__(self, spec: CameraSpec, renderer_cfg=None, depth_background=None):
+    def __init__(self, spec: CameraRigConfig, renderer_cfg=None, depth_background=None):
         super().__init__(spec, renderer_cfg=renderer_cfg, depth_background=depth_background)
         rig = spec.rig or {}
         pos = rig.get("pos", DEFAULT_CHASE_OFFSET["pos"])

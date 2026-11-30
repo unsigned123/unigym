@@ -24,7 +24,7 @@ from unigym.backends.shared.isaaclab3_common.query import (
     ISAACLAB3_PHYSX_QUERY_CAPABILITIES,
     Isaaclab3Query,
 )
-from unigym.contacts.base import ContactGroupSpec
+from unigym.contacts.base import ContactGroupConfig
 from unigym.core.quat import to_xyzw
 from unigym.model import Actuator, Body, Joint, ModelIR, ModelSet, Table, UsdExt
 from unigym.query import (
@@ -39,7 +39,7 @@ from unigym.query import (
 )
 from unigym.query.errors import QueryStaleError
 from unigym.robots.base import BodyBinding, CanonicalBodyId, RobotProfile
-from unigym.sites import SiteSpec
+from unigym.sites import SiteConfig
 
 _QUAT_WXYZ = torch.tensor(
     [
@@ -106,7 +106,7 @@ def _profile() -> RobotProfile:
                 names={"usd": "base"},
             )
         },
-        sites={"ee": SiteSpec(name="ee", body="base", pos=(0.5, 0.0, 0.2))},
+        sites={"ee": SiteConfig(name="ee", body="base", pos=(0.5, 0.0, 0.2))},
     )
 
 
@@ -1090,10 +1090,10 @@ def test_isaaclab3_query_rejects_an_unknown_backend_identity() -> None:
         Isaaclab3Query(env)
 
 
-def _manifold_group(*, manifold: bool = True) -> ContactGroupSpec:
+def _manifold_group(*, manifold: bool = True) -> ContactGroupConfig:
     from unigym.contacts.refs import ContactBodyRef
 
-    return ContactGroupSpec(
+    return ContactGroupConfig(
         name="grip",
         sensor_refs=[ContactBodyRef(owner="robot", body="base")],
         filter_refs=[ContactBodyRef(owner="robot", body="link")],

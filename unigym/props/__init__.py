@@ -9,7 +9,7 @@ explicit canonical env backend (no alias and no default).
 The handler implementations are backend-owned: the concrete
 IsaacLab handlers live in ``unigym.backends.isaaclab2.props.handlers`` and
 the MuJoCo side in ``unigym.backends.shared.mjfamily.props.props``.  This package keeps the
-neutral vocabulary (:class:`PropSpec`, :class:`PropManager`, placement,
+neutral vocabulary (:class:`PropConfig`, :class:`PropManager`, placement,
 validation, geometry and the generated-URDF cache).
 """
 
@@ -24,7 +24,7 @@ from .base import (
     PropHandler,
     PropManager,
     PropPlacement,
-    PropSpec,
+    PropConfig,
     quat_rotate,
     quat_rotate_inverse,
 )
@@ -84,7 +84,7 @@ def build_prop_manager(
 
 __all__ = [
     "PropManager",
-    "PropSpec",
+    "PropConfig",
     "PropPlacement",
     "PropHandler",
     "build_prop_manager",

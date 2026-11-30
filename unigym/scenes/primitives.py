@@ -8,7 +8,7 @@ the instance frame -- so the scene IR keeps ONE geometry carrier
 (``Instance.generator`` + ``params``) and the built-in generators speak
 this small payload instead of engine elements.
 
-:class:`ContactSpec` mirrors the asset-IR contact-hint vocabulary
+:class:`ContactIntentConfig` mirrors the asset-IR contact-hint vocabulary
 (``friction`` / ``condim`` / ``priority`` / ``solver_ref`` /
 ``solver_impedance`` / ``margin`` / ``gap``) as NEUTRAL solver intent;
 the fields are redeclared here so this module imports nothing from the
@@ -70,7 +70,7 @@ def _require_positive(owner: str, name: str, value: object) -> float:
 
 
 @dataclass(frozen=True)
-class ContactSpec:
+class ContactIntentConfig:
     """Per-shape contact-solve intent (neutral field names, engine-mapped).
 
     Every field is optional; a silent field keeps the engine default.
@@ -130,7 +130,7 @@ class _ShapeLike(Protocol):
     def quat_wxyz(self) -> tuple[float, float, float, float]: ...
 
     @property
-    def contact(self) -> ContactSpec | None: ...
+    def contact(self) -> ContactIntentConfig | None: ...
 
     @property
     def layer(self) -> str: ...
@@ -156,9 +156,10 @@ def _validate_shape_fields(shape: _ShapeLike, kind: str) -> str:
     if sum(v * v for v in quat) < 1e-24:
         raise ValueError(f"{owner}: quat_wxyz must be non-zero, got {shape.quat_wxyz!r}")
     object.__setattr__(shape, "quat_wxyz", quat)
-    if shape.contact is not None and not isinstance(shape.contact, ContactSpec):
+    if shape.contact is not None and not isinstance(shape.contact, ContactIntentConfig):
         raise ValueError(
-            f"{owner}: contact must be a ContactSpec, got " f"{type(shape.contact).__name__}"
+            f"{owner}: contact must be a ContactIntentConfig, got "
+            f"{type(shape.contact).__name__}"
         )
     if shape.layer not in SHAPE_LAYERS:
         raise ValueError(f"{owner}: layer {shape.layer!r} must be one of {SHAPE_LAYERS}")
@@ -178,7 +179,7 @@ class SphereShape:
     material: str
     pos: tuple[float, float, float] = (0.0, 0.0, 0.0)
     quat_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
-    contact: ContactSpec | None = None
+    contact: ContactIntentConfig | None = None
     layer: str = "visual"
 
     def __post_init__(self):
@@ -197,7 +198,7 @@ class CylinderShape:
     material: str
     pos: tuple[float, float, float] = (0.0, 0.0, 0.0)
     quat_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
-    contact: ContactSpec | None = None
+    contact: ContactIntentConfig | None = None
     layer: str = "visual"
 
     def __post_init__(self):
@@ -219,7 +220,7 @@ class CapsuleShape:
     material: str
     pos: tuple[float, float, float] = (0.0, 0.0, 0.0)
     quat_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
-    contact: ContactSpec | None = None
+    contact: ContactIntentConfig | None = None
     layer: str = "visual"
 
     def __post_init__(self):
@@ -244,7 +245,7 @@ class PlaneShape:
     material: str
     pos: tuple[float, float, float] = (0.0, 0.0, 0.0)
     quat_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
-    contact: ContactSpec | None = None
+    contact: ContactIntentConfig | None = None
     layer: str = "visual"
 
     def __post_init__(self):
@@ -274,7 +275,7 @@ class BoxShape:
     material: str
     pos: tuple[float, float, float] = (0.0, 0.0, 0.0)
     quat_wxyz: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
-    contact: ContactSpec | None = None
+    contact: ContactIntentConfig | None = None
     layer: str = "visual"
 
     def __post_init__(self):
@@ -291,9 +292,10 @@ class BoxShape:
         if sum(v * v for v in quat) < 1e-24:
             raise ValueError(f"{owner}: quat_wxyz must be non-zero, got {self.quat_wxyz!r}")
         object.__setattr__(self, "quat_wxyz", quat)
-        if self.contact is not None and not isinstance(self.contact, ContactSpec):
+        if self.contact is not None and not isinstance(self.contact, ContactIntentConfig):
             raise ValueError(
-                f"{owner}: contact must be a ContactSpec, got " f"{type(self.contact).__name__}"
+                f"{owner}: contact must be a ContactIntentConfig, got "
+                f"{type(self.contact).__name__}"
             )
         if self.layer not in SHAPE_LAYERS:
             raise ValueError(f"{owner}: layer {self.layer!r} must be one of {SHAPE_LAYERS}")
@@ -334,7 +336,7 @@ __all__ = [
     "SHAPE_LAYERS",
     "BoxShape",
     "CapsuleShape",
-    "ContactSpec",
+    "ContactIntentConfig",
     "CylinderShape",
     "PlaneShape",
     "ShapePayload",

@@ -15,7 +15,7 @@ import math
 import numpy as np
 
 from unigym.core import quat
-from unigym.cameras.base import CameraSpec, rig_type
+from unigym.cameras.base import CameraRigConfig, rig_type
 from unigym.cameras.rigs import lookat_quat
 
 
@@ -107,7 +107,7 @@ def rotmat_to_quat(R: np.ndarray) -> np.ndarray:
     return q / np.linalg.norm(q)
 
 
-def fovy_from_spec(spec: CameraSpec) -> float:
+def fovy_from_spec(spec: CameraRigConfig) -> float:
     """The MuJoCo ``fovy`` (vertical FOV, deg) reproducing the spec's pinhole.
 
     The spec solves the focal length from the HORIZONTAL fov
@@ -119,7 +119,7 @@ def fovy_from_spec(spec: CameraSpec) -> float:
     return math.degrees(2.0 * math.atan(tan_v))
 
 
-def _rig_offset_quat(spec: CameraSpec) -> np.ndarray:
+def _rig_offset_quat(spec: CameraRigConfig) -> np.ndarray:
     """Isaac-convention mount quaternion (wxyz), standard resolution order.
 
     Same order as ``isaaclab_backend.build_sensor_cfg``: explicit
@@ -141,7 +141,7 @@ def _rig_offset_quat(spec: CameraSpec) -> np.ndarray:
 # --------------------------------------------------------------------------- #
 # MjSpec injection (pre-compile)
 # --------------------------------------------------------------------------- #
-def inject_spec_camera(spec: CameraSpec, mjspec, default_body: str | None = None) -> None:
+def inject_spec_camera(spec: CameraRigConfig, mjspec, default_body: str | None = None) -> None:
     """Add the rig's ``<camera>`` element to an ``mujoco.MjSpec``.
 
     Mounting (``attach`` = the BodyRig link mount):

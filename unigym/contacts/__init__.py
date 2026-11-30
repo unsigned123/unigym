@@ -9,7 +9,7 @@ Public surface:
 * :class:`ContactManager` — holds the specs, serves ``contact/<name>``
   record keys through the SHARED format/component/aggregate unified layer
   (``contacts.base.apply_format``); backends only produce raw arrays.
-* :class:`contacts.base.ContactGroupSpec` — yaml-declarable group spec
+* :class:`contacts.base.ContactGroupConfig` — yaml-declarable group spec
   (frame REQUIRED, no default; ``sensor_refs`` / ``filter_refs`` explicit).
 * :class:`contacts.refs.ContactBodyRef` — the only body reference: typed
   owner + address (no legacy string lists, no auto owner, no reference
@@ -36,7 +36,7 @@ from .base import (
     FORMATS,
     FRAMES,
     MODES,
-    ContactGroupSpec,
+    ContactGroupConfig,
     apply_format,
     contact_key,
 )
@@ -56,7 +56,7 @@ __all__ = [
     "OWNERS",
     "ContactBodyAddress",
     "ContactBodyRef",
-    "ContactGroupSpec",
+    "ContactGroupConfig",
     "ContactInventory",
     "ContactManager",
     "apply_format",

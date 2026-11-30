@@ -59,7 +59,7 @@ from unigym.backends.shared.isaaclab3_common.naming import (
     articulation_prim_leaf,
     articulation_scene_field,
 )
-from unigym.contacts.base import ENV_PREFIX_SENTINEL, ContactGroupSpec
+from unigym.contacts.base import ENV_PREFIX_SENTINEL, ContactGroupConfig
 from unigym.contacts.inventory import ContactBodyAddress, ContactInventory, resolve_refs
 from unigym.contacts.refs import ContactBodyRef, is_wildcard
 
@@ -115,7 +115,7 @@ class IsaacLabContactBackend:
 
     def __init__(
         self,
-        specs: list[ContactGroupSpec],
+        specs: list[ContactGroupConfig],
         *,
         articulation_names=None,
         articulation_body_sets=None,
@@ -228,7 +228,7 @@ class IsaacLabContactBackend:
             f"{sorted(self._articulation_body_sets)}"
         )
 
-    def _validate_declared_prop_refs(self, spec: ContactGroupSpec) -> None:
+    def _validate_declared_prop_refs(self, spec: ContactGroupConfig) -> None:
         """Object/fixture refs must name declared props (no synthesized rows)."""
         declared = set(self._prop_names)
         for ref in (*spec.sensor_refs, *spec.filter_refs):
@@ -439,7 +439,7 @@ class IsaacLabContactBackend:
         """Declared prop names only (inventories never synthesize ref rows)."""
         return list(self._prop_names)
 
-    def group_axes(self, spec: ContactGroupSpec) -> tuple[int, int]:
+    def group_axes(self, spec: ContactGroupConfig) -> tuple[int, int]:
         """Resolved ``(B, F)`` sensor/filter counts (post bind_env).
 
         Feeds the obs catalog's per-key shape resolution.  general: B =
@@ -454,7 +454,7 @@ class IsaacLabContactBackend:
     # ---------------------------------------------------------------- #
     # raw reading
     # ---------------------------------------------------------------- #
-    def read_raw(self, spec: ContactGroupSpec):
+    def read_raw(self, spec: ContactGroupConfig):
         """Raw forces in ``spec.frame`` (torch, env device, freshly cloned).
 
         Shapes: ``(N, B, 3)`` general, ``(N, B, F, 3)`` pairwise.
@@ -487,7 +487,7 @@ class IsaacLabContactBackend:
 
     def read_manifold(
         self,
-        spec: ContactGroupSpec,
+        spec: ContactGroupConfig,
         env_ids: torch.Tensor,
         *,
         dt: float,
@@ -668,7 +668,7 @@ class IsaacLabContactBackend:
         self._bound = False
 
 
-def spec_body_frame_unsupported(specs: list[ContactGroupSpec]) -> bool:
+def spec_body_frame_unsupported(specs: list[ContactGroupConfig]) -> bool:
     """True when any isaaclab spec asks for the v1-unsupported body frame."""
     return any(s.frame == "body" for s in specs)
 

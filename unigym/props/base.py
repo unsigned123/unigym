@@ -61,10 +61,10 @@ from .asset_ir import AssetDefinition, iter_asset_bodies, joint_names
 
 
 # --------------------------------------------------------------------------- #
-# PropSpec
+# PropConfig
 # --------------------------------------------------------------------------- #
 @dataclass
-class PropSpec:
+class PropConfig:
     """Configuration for a single interactive prop."""
 
     name: str
@@ -190,7 +190,7 @@ def _prop_shape(spec) -> str:
     """Coarse shape family for the curated scene tree (honest bucket).
 
     Declared-size box family -> box; usd asset -> usd; sphere -> sphere;
-    urdf/mjcf asset -> mesh.  Pure ``PropSpec`` read: both
+    urdf/mjcf asset -> mesh.  Pure ``PropConfig`` read: both
     backend scene faces import this one neutral definition.
     """
     if getattr(spec, "usd_path", None):
@@ -240,7 +240,7 @@ KNOWN_PROP_TYPES: tuple[str, ...] = (
 )
 
 
-def validate_prop_type(spec: PropSpec) -> None:
+def validate_prop_type(spec: PropConfig) -> None:
     """Fail fast when a dynamic prop declares an unknown ``type``.
 
     This is the neutral authoring vocabulary check (no backend construction
@@ -395,18 +395,18 @@ class PropPlacement:
 class PropHandler:
     """Per-type prop handler (door / ball / generic).
 
-    Each handler owns one :class:`PropSpec`, builds its scene cfg, binds the
+    Each handler owns one :class:`PropConfig`, builds its scene cfg, binds the
     spawned asset after scene init, re-places it on reset, and exposes per-step
     state tensors. Subclasses must set ``self.spec`` and implement the four
     runtime hooks.
     """
 
-    spec: PropSpec
+    spec: PropConfig
     num_envs: int
     device: str
 
     def __init__(
-        self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None
+        self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None
     ) -> None:
         """Store the handler's declaration context (subclass hooks extend)."""
         self.spec = spec
@@ -493,12 +493,12 @@ class PropBackendCap(Protocol):
         ...
 
     def build_handler(
-        self, spec: PropSpec, *, num_envs: int, device: str, base_dir: str | None = None
+        self, spec: PropConfig, *, num_envs: int, device: str, base_dir: str | None = None
     ) -> PropHandler:
         """Instantiate the declared handler for one spec."""
         ...
 
-    def handler_for(self, spec: PropSpec) -> type[PropHandler]:
+    def handler_for(self, spec: PropConfig) -> type[PropHandler]:
         """Return the handler class declared for ``spec.type`` (fail fast)."""
         ...
 
@@ -515,7 +515,7 @@ class PropBackendCap(Protocol):
 # PropManager: orchestrates a list of PropHandlers
 # --------------------------------------------------------------------------- #
 def _require_path(
-    path: str | None, kind: str, spec: PropSpec, base_dir: str | None, noun: str = "asset"
+    path: str | None, kind: str, spec: PropConfig, base_dir: str | None, noun: str = "asset"
 ) -> str:
     """Resolve + existence-check one declared asset path (fail-fast)."""
     if not path:
@@ -527,7 +527,7 @@ def _require_path(
 
 
 def _resolve_spec_paths(
-    spec: PropSpec, base_dir: str | None, asset: AssetDefinition | None = None
+    spec: PropConfig, base_dir: str | None, asset: AssetDefinition | None = None
 ) -> None:
     """Per-kind declaration validation + path resolution (fail-fast).
 
@@ -627,7 +627,7 @@ def _resolve_spec_paths(
 _PASSIVE_IR_JOINTS = frozenset({"hinge", "slide"})
 
 
-def _resolve_generated_spec(spec: PropSpec, asset: AssetDefinition) -> None:
+def _resolve_generated_spec(spec: PropConfig, asset: AssetDefinition) -> None:
     """Generated-payload branch.
 
     The asset lives in the IR: there is no path to resolve.  Two shapes
@@ -716,13 +716,13 @@ class PropManager:
         self.env_spacing = float(env_spacing)
         self.device = device
         self.base_dir = base_dir
-        self.specs: list[PropSpec] = []
+        self.specs: list[PropConfig] = []
         self.asset_definitions: dict[str, AssetDefinition] = {}
         """Generated payloads by prop name (empty = all-static)."""
         from .templates import resolve_prop_entries
 
         for entry, asset in resolve_prop_entries(config, asset_plan):
-            spec = PropSpec(**entry)
+            spec = PropConfig(**entry)
             _resolve_spec_paths(spec, base_dir, asset=asset)
             self.specs.append(spec)
             if asset is not None:

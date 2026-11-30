@@ -396,9 +396,9 @@ def test_frame_body_remains_unsupported():
 
 
 def test_general_read_concatenates_refs_and_permutes_body_axis():
-    from unigym.contacts.base import ContactGroupSpec
+    from unigym.contacts.base import ContactGroupConfig
 
-    spec = ContactGroupSpec(
+    spec = ContactGroupConfig(
         name="hands",
         sensor_refs=[
             {"owner": "robot", "body": "left_.*"},
@@ -424,9 +424,9 @@ def test_general_read_concatenates_refs_and_permutes_body_axis():
 
 
 def test_pairwise_read_concatenates_entries_and_clones():
-    from unigym.contacts.base import ContactGroupSpec
+    from unigym.contacts.base import ContactGroupConfig
 
-    spec = ContactGroupSpec(
+    spec = ContactGroupConfig(
         name="feet_props",
         sensor_refs=[
             {"owner": "robot", "body": "left_foot"},
@@ -460,9 +460,9 @@ def test_shared_backend_key_is_empty_and_caller_settable():
 
 def test_prop_activation_flag_flows_to_the_spawner_cfg():
     from unigym.backends.shared.isaaclab3_common.props.handlers.generic import GenericProp
-    from unigym.props.base import PropSpec
+    from unigym.props.base import PropConfig
 
-    spec = PropSpec(name="crate", type="rigid_object", urdf_path="/tmp/crate.urdf")
+    spec = PropConfig(name="crate", type="rigid_object", urdf_path="/tmp/crate.urdf")
     handler = GenericProp(spec, num_envs=1, device="cpu")
     classes = {
         "RigidObjectCfg": _RigidObjectCfg,
@@ -518,10 +518,10 @@ def _filter_row(body):
 
 
 def _manifold_spec():
-    from unigym.contacts.base import ContactGroupSpec
+    from unigym.contacts.base import ContactGroupConfig
     from unigym.contacts.refs import ContactBodyRef
 
-    return ContactGroupSpec(
+    return ContactGroupConfig(
         name="grip",
         sensor_refs=[ContactBodyRef(owner="robot", body="tip")],
         filter_refs=[ContactBodyRef(owner="robot", body="ball")],
@@ -634,10 +634,10 @@ def test_manifold_read_respects_the_selected_env_subset():
 
 def test_manifold_read_is_env_major_across_multiple_sensors():
     """Env is the outer axis: env0 sensor/filter order precedes env1."""
-    from unigym.contacts.base import ContactGroupSpec
+    from unigym.contacts.base import ContactGroupConfig
     from unigym.contacts.refs import ContactBodyRef
 
-    spec = ContactGroupSpec(
+    spec = ContactGroupConfig(
         name="both_feet",
         sensor_refs=[
             ContactBodyRef(owner="robot", body="left_foot"),

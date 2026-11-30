@@ -37,7 +37,7 @@ from typing import cast
 
 
 from .base import (
-    PropSpec,
+    PropConfig,
 )
 
 #: default total mass per primitive kind (kg); overridden by spawn.mass or
@@ -57,7 +57,7 @@ def _positive(value, what: str) -> float:
     return float(value)
 
 
-def primitive_volume(kind: str, spec: PropSpec) -> float:
+def primitive_volume(kind: str, spec: PropConfig) -> float:
     """Analytic volume (m^3) of one primitive declaration.
 
     Raises:
@@ -87,7 +87,7 @@ def primitive_volume(kind: str, spec: PropSpec) -> float:
     )
 
 
-def _dimension(spec: PropSpec, name: str) -> float:
+def _dimension(spec: PropConfig, name: str) -> float:
     """Read a radius/half_height from the spec, then spawn, then fail."""
     value = getattr(spec, name, None)
     if value is None:
@@ -99,7 +99,7 @@ def _dimension(spec: PropSpec, name: str) -> float:
     return _positive(value, f"prop {spec.name!r} {name}")
 
 
-def resolve_mass(spec: PropSpec, default: float | None = None) -> float:
+def resolve_mass(spec: PropConfig, default: float | None = None) -> float:
     """Resolve ``spawn.mass`` / ``spawn.density`` to one explicit mass.
 
     ``mass`` and ``density`` are mutually exclusive.  A declared mass is
@@ -133,7 +133,7 @@ def material_colors(spawn: dict) -> tuple[float, float, float]:
     return cast("tuple[float, float, float]", tuple(float(v) for v in list(raw)[:3]))
 
 
-def validate_primitive_spec(spec: PropSpec) -> None:
+def validate_primitive_spec(spec: PropConfig) -> None:
     """Fail-fast validation for the cylinder / capsule kinds."""
     if spec.type not in ("cylinder", "capsule"):
         return

@@ -51,7 +51,7 @@ from unigym.capabilities.traits import CANONICAL_BACKENDS
 from .base import (
     apply_rate_keys,
     CameraRig,
-    CameraSpec,
+    CameraRigConfig,
     depth_key,
     effective_target_fps,
     render_due,
@@ -143,7 +143,7 @@ class CameraManager:
 
     def __init__(
         self,
-        specs: list[CameraSpec],
+        specs: list[CameraRigConfig],
         rigs: list[CameraRig],
         obs_served: set[str] | None = None,
         policy_hz: float | None = None,
@@ -365,7 +365,7 @@ class CameraManager:
     # ------------------------------------------------------------------ #
     # viewer / live properties (future bridge-command call face)
     # ------------------------------------------------------------------ #
-    def _spec_and_rig(self, name: str) -> tuple[CameraSpec, CameraRig]:
+    def _spec_and_rig(self, name: str) -> tuple[CameraRigConfig, CameraRig]:
         for spec, rig in zip(self.specs, self.rigs):
             if spec.name == name:
                 return spec, rig
@@ -377,7 +377,7 @@ class CameraManager:
         unless ``rig.target_env`` says otherwise)."""
         return int(getattr(rig, "target_env", 0))
 
-    def _view_env(self, spec: CameraSpec, rig: CameraRig, env_id: int | None) -> int:
+    def _view_env(self, spec: CameraRigConfig, rig: CameraRig, env_id: int | None) -> int:
         """Resolve the get_view instance: shared -> target_env (env_id must
         agree or be omitted); per_instance -> env_id (default 0)."""
         te = self._target_env(rig)
@@ -692,7 +692,7 @@ class CameraManager:
             rig.apply_properties(env_ids=apply_env_ids, **pose_kwargs)
 
     def _apply_rate_keys(
-        self, name: str, spec: CameraSpec, params: Mapping[str, JsonValue]
+        self, name: str, spec: CameraRigConfig, params: Mapping[str, JsonValue]
     ) -> None:
         """The rate keys of one live write (§16; pure in base)."""
         apply_rate_keys(spec, name, dict(params), self.policy_hz)
@@ -700,7 +700,7 @@ class CameraManager:
     def _apply_absolute_pose(
         self,
         name: str,
-        spec: CameraSpec,
+        spec: CameraRigConfig,
         rig: CameraRig,
         params: Mapping[str, JsonValue],
         env_id: int | None,
@@ -791,7 +791,7 @@ def build_camera_manager(
     observed = set(config.obs_names)
     declared = list(config.declared)
     refs = set(config.refs)
-    included: list[CameraSpec] = []
+    included: list[CameraRigConfig] = []
     if backend_spec_obj.bind_all_declared_cameras:
         # declared-camera availability (camera unification): every
         # declared rig is bound -- an injected camera costs nothing

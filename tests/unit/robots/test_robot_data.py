@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from unigym.assets.asset_ref import AssetRef
-from unigym.sites import SiteSpec
+from unigym.sites import SiteConfig
 from unigym.robots.base import BodyBinding
 from unigym.robots.data import RobotDataError, load_robot_profile
 
@@ -277,7 +277,7 @@ def test_loader_parses_optional_sites(tmp_path: Path) -> None:
     profile = load_robot_profile(_write(tmp_path / "robot.yaml", document))
 
     assert profile.sites == {
-        "tcp": SiteSpec(
+        "tcp": SiteConfig(
             "tcp",
             "base",
             pos=(0.0, 0.0, 0.1),

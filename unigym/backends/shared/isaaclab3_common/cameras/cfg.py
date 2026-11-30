@@ -38,11 +38,11 @@ import math
 
 import torch
 
-from unigym.cameras.base import CameraSpec, depth_key, rgb_key, rig_type, rig_hide_geom_groups
+from unigym.cameras.base import CameraRigConfig, depth_key, rgb_key, rig_type, rig_hide_geom_groups
 from unigym.core.quat import to_isaaclab_cfg
 
 
-def build_sensor_cfg(spec: CameraSpec, renderer_cfg):
+def build_sensor_cfg(spec: CameraRigConfig, renderer_cfg):
     """Build the IsaacLab 3 sensor cfg (CameraCfg / TiledCameraCfg) for *spec*.
 
     ``renderer_cfg`` is REQUIRED and is the object returned by the backend's
@@ -228,7 +228,7 @@ def _proxy_torch(proxy):
 
 
 def read_frames(
-    sensor, spec: CameraSpec, num_envs: int, depth_background: float | None = None
+    sensor, spec: CameraRigConfig, num_envs: int, depth_background: float | None = None
 ) -> dict:
     """Read one sensor's annotator outputs; ``{key: tensor | None}``.
 
@@ -254,12 +254,12 @@ def read_frames(
                 num_envs,
                 depth_background=depth_background,
             )
-        else:  # pragma: no cover - CameraSpec.keys() is closed
+        else:  # pragma: no cover - CameraRigConfig.keys() is closed
             raise KeyError(key)
     return frames
 
 
-def _read_rgb(t, spec: CameraSpec, num_envs: int):
+def _read_rgb(t, spec: CameraRigConfig, num_envs: int):
     if t is None:
         return None
     h, w = int(spec.height), int(spec.width)
@@ -279,7 +279,7 @@ def _read_rgb(t, spec: CameraSpec, num_envs: int):
     return arr.clone()
 
 
-def _read_depth(t, spec: CameraSpec, num_envs: int, depth_background: float | None = None):
+def _read_depth(t, spec: CameraRigConfig, num_envs: int, depth_background: float | None = None):
     if t is None:
         return None
     h, w = int(spec.height), int(spec.width)

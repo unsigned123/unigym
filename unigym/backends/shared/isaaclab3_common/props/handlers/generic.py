@@ -30,7 +30,7 @@ from unigym.core.quat import to_isaaclab_cfg, to_wxyz
 from unigym.props.base import (
     PropHandler,
     PropPlacement,
-    PropSpec,
+    PropConfig,
     _quat_mul,
     _roll_quat,
     _yaw_quat,
@@ -61,7 +61,7 @@ def _static_init_state(
 class GenericProp(PropHandler):
     """Generic URDF prop handler (prop_pos_b / prop_vel_b in body frame)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         self.spec = spec
         self.num_envs = num_envs
         self.device = device

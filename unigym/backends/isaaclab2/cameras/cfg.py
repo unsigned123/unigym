@@ -28,10 +28,10 @@ import math
 
 import torch
 
-from unigym.cameras.base import CameraSpec, depth_key, rgb_key, rig_type, rig_hide_geom_groups
+from unigym.cameras.base import CameraRigConfig, depth_key, rgb_key, rig_type, rig_hide_geom_groups
 
 
-def build_sensor_cfg(spec: CameraSpec):
+def build_sensor_cfg(spec: CameraRigConfig):
     """Build the isaaclab sensor cfg (CameraCfg / TiledCameraCfg) for *spec*.
 
     Prim path by rig type: ``body`` requires an explicit mount -- either
@@ -189,7 +189,7 @@ def push_state_table_poses(
     return ids
 
 
-def read_frames(sensor, spec: CameraSpec, num_envs: int) -> dict:
+def read_frames(sensor, spec: CameraRigConfig, num_envs: int) -> dict:
     """Read one sensor's annotator outputs; ``{key: tensor | None}``.
 
     ``None`` means the annotator has not produced a full-resolution frame
@@ -203,12 +203,12 @@ def read_frames(sensor, spec: CameraSpec, num_envs: int) -> dict:
             frames[key] = _read_rgb(out.get("rgb"), spec, num_envs)
         elif key == depth_key(spec.name):
             frames[key] = _read_depth(out.get(spec.depth_type), spec, num_envs)
-        else:  # pragma: no cover - CameraSpec.keys() is closed
+        else:  # pragma: no cover - CameraRigConfig.keys() is closed
             raise KeyError(key)
     return frames
 
 
-def _read_rgb(t, spec: CameraSpec, num_envs: int):
+def _read_rgb(t, spec: CameraRigConfig, num_envs: int):
     if t is None:
         return None
     h, w = int(spec.height), int(spec.width)
@@ -228,7 +228,7 @@ def _read_rgb(t, spec: CameraSpec, num_envs: int):
     return arr.clone()
 
 
-def _read_depth(t, spec: CameraSpec, num_envs: int):
+def _read_depth(t, spec: CameraRigConfig, num_envs: int):
     if t is None:
         return None
     h, w = int(spec.height), int(spec.width)

@@ -1,4 +1,4 @@
-"""contacts package contract: key space, ContactGroupSpec, output shapes.
+"""contacts package contract: key space, ContactGroupConfig, output shapes.
 
 This module is **numpy/torch-only** (no isaaclab, no mujoco) so the spec
 parsing, the validation and the format/component/aggregate unified layer are
@@ -110,7 +110,7 @@ _REMOVED_KEYS = {
 
 
 @dataclass
-class ContactGroupSpec:
+class ContactGroupConfig:
     """One declared contact group (yaml ``contacts:`` list entry).
 
     Attributes:
@@ -273,7 +273,7 @@ class ContactGroupSpec:
 
     # ---- parsing -------------------------------------------------------- #
     @classmethod
-    def from_yaml(cls, entry: dict) -> ContactGroupSpec:
+    def from_yaml(cls, entry: dict) -> ContactGroupConfig:
         """Build a spec from one yaml ``contacts:`` list entry (Scheme A only).
 
         Unknown keys raise (fail-fast against typos).  Removed legacy keys
@@ -406,9 +406,9 @@ class _ContactBackendFace(Protocol):
 
     def bind_env(self, env) -> None: ...
 
-    def read_raw(self, spec: ContactGroupSpec): ...
+    def read_raw(self, spec: ContactGroupConfig): ...
 
-    def group_axes(self, spec: ContactGroupSpec) -> tuple[int, int]: ...
+    def group_axes(self, spec: ContactGroupConfig) -> tuple[int, int]: ...
 
     def close(self) -> None: ...
 
@@ -482,7 +482,7 @@ def _all_last(x, axis: int = -1):
     return x.all(dim=axis) if _is_torch(x) else x.all(axis=axis)
 
 
-def apply_format(raw, spec: ContactGroupSpec):
+def apply_format(raw, spec: ContactGroupConfig):
     """Unified layer: raw array -> ``contact/<name>`` value (numpy or torch).
 
     ``raw`` is the backend-produced array with shape ``spec.raw_shape``:
@@ -533,7 +533,7 @@ def apply_format(raw, spec: ContactGroupSpec):
     return mask
 
 
-def contact_force_facts(raw, spec: ContactGroupSpec):
+def contact_force_facts(raw, spec: ContactGroupConfig):
     """Derive ``(force, active_bodies)`` from ONE raw backend read.
 
     ``force`` is ``(N,)`` in newtons: the magnitude of the group's net force

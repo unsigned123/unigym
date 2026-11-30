@@ -44,7 +44,7 @@ from .ir import (
 from .set import ModelSet
 from .table import Table
 
-from unigym.sites import SiteEntry, SiteSpec
+from unigym.sites import SiteEntry, SiteConfig
 
 __all__ = [
     "Actuator",
@@ -73,7 +73,7 @@ __all__ = [
     "ModelSetError",
     "Site",
     "SiteEntry",
-    "SiteSpec",
+    "SiteConfig",
     "StaleModelError",
     "Table",
     "Texture",

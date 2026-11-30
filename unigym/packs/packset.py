@@ -30,7 +30,7 @@ from types import MappingProxyType
 
 from unigym.provenance import ProviderOrigin
 from unigym.scenes.provider_params import (
-    ProviderParamSpec,
+    ProviderParamConfig,
     SceneProviderParamError,
     normalize_manifest_params,
 )
@@ -98,7 +98,7 @@ def _validate_unique(packs: Iterable[Pack], origins: Mapping[str, str] | None = 
             seen_items[key] = (pack.name, pack)
 
 
-def _provider_schema(item: PackItem, *, pack: str) -> Mapping[str, ProviderParamSpec] | None:
+def _provider_schema(item: PackItem, *, pack: str) -> Mapping[str, ProviderParamConfig] | None:
     """Normalize one provider item's manifest parameter declaration."""
     if item.params is None:
         return None
@@ -205,7 +205,7 @@ class SceneProviderRef:
     pack_version: str
     id: str
     entrypoint: str
-    params_schema: Mapping[str, ProviderParamSpec] | None
+    params_schema: Mapping[str, ProviderParamConfig] | None
     origin: ProviderOrigin
 
     def __post_init__(self) -> None:

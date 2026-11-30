@@ -17,7 +17,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Protocol
 
-from unigym.props.base import PropHandler, PropSpec
+from unigym.props.base import PropHandler, PropConfig
 
 from .spawn import _build_actuators, _build_urdf_spawn, _build_usd_spawn, _resolve
 
@@ -157,7 +157,7 @@ class IsaacLabPropBackend:
         """Type -> handler class registry (materialized on first access)."""
         return _registry()
 
-    def handler_for(self, spec: PropSpec) -> type[PropHandler]:
+    def handler_for(self, spec: PropConfig) -> type[PropHandler]:
         """Return the handler class declared for ``spec.type`` (fail fast)."""
         registry = _registry()
         try:
@@ -175,7 +175,7 @@ class IsaacLabPropBackend:
         return _handler_classes()[name]
 
     def build_handler(
-        self, spec: PropSpec, *, num_envs: int, device: str, base_dir: str | None = None
+        self, spec: PropConfig, *, num_envs: int, device: str, base_dir: str | None = None
     ) -> PropHandler:
         """Instantiate the declared handler for one spec."""
         return self.handler_for(spec)(spec, num_envs=num_envs, device=device, base_dir=base_dir)

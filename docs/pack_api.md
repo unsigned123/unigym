@@ -627,9 +627,9 @@ cameras:
 ```
 
 `prim_path` and `attach` are optional: a body rig without `attach` uses the
-effective profile's `base_body`. The removed `CameraSpec.depth_body_default`
+effective profile's `base_body`. The removed `CameraRigConfig.depth_body_default`
 factory has no replacement; code that constructed it must declare the same
-`CameraSpec` explicitly under `cameras:`.
+`CameraRigConfig` explicitly under `cameras:`.
 
 Metric depth is read as `CameraObs.depth`; there is no legacy depth-image
 alias key.  Preprocessing stays with the adapter.
@@ -647,10 +647,10 @@ base_body / foot_bodies / body_sets   (canonical body ids)
 body_bindings                          (canonical id -> per-format native name)
 base_height                            (free-base spawn height, or None)
 actuation                              (ActuationGroup tuple; may be empty)
-sites                                  ({name: SiteSpec}; body-local poses)
+sites                                  ({name: SiteConfig}; body-local poses)
 ```
 
-`sites` declares asset-level site observations. Each `SiteSpec` names an
+`sites` declares asset-level site observations. Each `SiteConfig` names an
 owner-local body (a canonical id in `body_bindings`), a body-local `pos` in
 metres and a normalized `quat_wxyz`; the mapping key is the run-wide
 observation name selected by `observations.site`. There is no run-level

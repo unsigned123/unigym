@@ -38,7 +38,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from unigym.cameras.base import CameraSpec, depth_key, rgb_key, rig_type
+from unigym.cameras.base import CameraRigConfig, depth_key, rgb_key, rig_type
 from unigym.cameras.state import make_state_table
 from unigym.cameras.rigs import DEFAULT_CHASE_OFFSET, lookat_quat, yaw_pitch_roll_quat
 
@@ -88,7 +88,7 @@ class _WarpRigBase:
     _pitch: np.ndarray | None
     _roll: np.ndarray | None
 
-    def __init__(self, spec: CameraSpec):
+    def __init__(self, spec: CameraRigConfig):
         self.spec = spec
         self.name = spec.name
         self._mj_name = MJ_CAMERA_PREFIX + spec.name
@@ -276,7 +276,7 @@ class _WarpRigBase:
                 out[key] = torch.from_numpy(self._renderer.rgb(0))
             elif key == depth_key(self.name):
                 out[key] = torch.from_numpy(self._renderer.depth(0, float(self.spec.far_clip)))
-            else:  # pragma: no cover - CameraSpec.keys() is closed
+            else:  # pragma: no cover - CameraRigConfig.keys() is closed
                 raise KeyError(key)
         return out
 
@@ -303,7 +303,7 @@ class WarpBodyRig(_WarpRigBase):
 class WarpWorldRig(_WarpRigBase):
     """World-anchored tripod with the C2 ``(camera, env)`` pose table."""
 
-    def __init__(self, spec: CameraSpec):
+    def __init__(self, spec: CameraRigConfig):
         super().__init__(spec)
         rig = spec.rig or {}
         pos = [float(x) for x in rig.get("pos", (0.0, 0.0, 0.0))]
@@ -394,7 +394,7 @@ class WarpWorldRig(_WarpRigBase):
 class WarpChaseRig(_WarpRigBase):
     """Per-world chase: robot-yaw offsets around each mirror's root."""
 
-    def __init__(self, spec: CameraSpec):
+    def __init__(self, spec: CameraRigConfig):
         super().__init__(spec)
         rig = spec.rig or {}
         self._pos_off = np.asarray(
@@ -452,7 +452,7 @@ _WARP_RIGS = {"body": WarpBodyRig, "world": WarpWorldRig, "chase": WarpChaseRig}
 class MjwarpRig:
     """N-selecting facade: N=1 -> CPU-mirror rig, N>1 -> warp batch rig."""
 
-    def __init__(self, spec: CameraSpec, render_groups=None):
+    def __init__(self, spec: CameraRigConfig, render_groups=None):
         self.spec = spec
         self.name = spec.name
         self._cpu = _cpu_rig_factory()(spec, render_groups=render_groups)
@@ -483,6 +483,6 @@ class MjwarpRig:
         return getattr(impl, item)
 
 
-def build_mjwarp_rig(spec: CameraSpec, render_groups=None) -> MjwarpRig:
+def build_mjwarp_rig(spec: CameraRigConfig, render_groups=None) -> MjwarpRig:
     """Factory for the mjwarp backend's camera rigs."""
     return MjwarpRig(spec, render_groups=render_groups)

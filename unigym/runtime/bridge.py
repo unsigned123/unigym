@@ -116,7 +116,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing-only
     from numpy.typing import NDArray
 
     from unigym.cameras.manager import CameraManager
-    from unigym.cameras.base import CameraSpec
+    from unigym.cameras.base import CameraRigConfig
     from unigym.runtime.metrics import StepClock
 
 __all__ = [
@@ -1313,7 +1313,7 @@ class Bridge:
         self._frame_count += 1
         return self._frame_count
 
-    def _specs(self) -> Sequence[CameraSpec]:
+    def _specs(self) -> Sequence[CameraRigConfig]:
         """The instantiated camera specs (empty without a manager)."""
         manager = self.camera_manager
         return tuple(manager.specs) if manager is not None else ()

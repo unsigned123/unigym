@@ -42,7 +42,7 @@ from unigym.props.base import (
     _yaw_quat,
     PropHandler,
     PropPlacement,
-    PropSpec,
+    PropConfig,
 )
 from unigym.props.primitive import (
     material_colors,
@@ -51,7 +51,7 @@ from unigym.props.primitive import (
 )
 
 
-def _build_primitive_spawn(spec: PropSpec, c: dict):
+def _build_primitive_spawn(spec: PropConfig, c: dict):
     """Native isaaclab spawner cfg for a cylinder / capsule prop.
 
     IsaacLab's ``CylinderCfg``/``CapsuleCfg`` ``height`` is the AXIAL
@@ -101,7 +101,7 @@ class PrimitiveProp(PropHandler):
     request keys are published.
     """
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         validate_primitive_spec(spec)
         self.spec = spec
         self.num_envs = num_envs

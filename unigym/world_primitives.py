@@ -451,14 +451,14 @@ def _validate_dynamic_entry(entry: Mapping[str, JsonValue]) -> None:
     constructing a handler (no temp URDF side effect).  The heavy import is
     local so ``import unigym`` stays light.
     """
-    from unigym.props.base import PropPlacement, PropSpec, validate_prop_type
+    from unigym.props.base import PropPlacement, PropConfig, validate_prop_type
     from unigym.props.primitive import resolve_mass, validate_primitive_spec
 
     if not _is_dynamic_decl(entry):
         raise ValueError(
             f"dynamic declaration must carry a string 'name' and 'type', " f"got {entry!r}"
         )
-    spec = PropSpec(**entry)
+    spec = PropConfig(**entry)
     validate_prop_type(spec)  # unknown type -> teaching error
     PropPlacement(entry.get("placement"))  # malformed placement -> early error
     if spec.type in ("cylinder", "capsule"):

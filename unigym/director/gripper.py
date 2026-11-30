@@ -38,7 +38,7 @@ def normalize_gripper_cfg(cfg: dict | None) -> dict | None:
     """`director.gripper` yaml -> normalized table (None when absent).
 
     Unknown keys fail fast (typo protection, same discipline as
-    ContactGroupSpec.from_yaml).
+    ContactGroupConfig.from_yaml).
     """
     if cfg is None:
         return None

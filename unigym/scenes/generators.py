@@ -35,7 +35,7 @@ from .primitives import (
     SHAPE_LAYERS,
     BoxShape,
     CapsuleShape,
-    ContactSpec,
+    ContactIntentConfig,
     CylinderShape,
     PlaneShape,
     ShapePayload,
@@ -203,13 +203,13 @@ def _vec4_param(
 def _contact_param(
     params: Mapping[str, object],
     key: str,
-) -> ContactSpec | None:
-    """Read the normalized contact hint (a ContactSpec or None)."""
+) -> ContactIntentConfig | None:
+    """Read the normalized contact hint (a ContactIntentConfig or None)."""
     value = params.get(key)
-    if value is None or isinstance(value, ContactSpec):
+    if value is None or isinstance(value, ContactIntentConfig):
         return value
     raise ValueError(
-        f"generator normalized param {key!r} must be a ContactSpec or None, "
+        f"generator normalized param {key!r} must be a ContactIntentConfig or None, "
         f"got {type(value).__name__}"
     )
 
@@ -254,8 +254,10 @@ def _coerce(gen_name: str, key: str, rule: _Rule, value: ParamValue) -> object:
             raise ValueError(f"{where} must be a non-zero rotation, got {value!r}")
         return quat
     if kind == "contact":
-        if value is not None and not isinstance(value, ContactSpec):
-            raise ValueError(f"{where} must be a ContactSpec or None, got {type(value).__name__}")
+        if value is not None and not isinstance(value, ContactIntentConfig):
+            raise ValueError(
+                f"{where} must be a ContactIntentConfig or None, got {type(value).__name__}"
+            )
         return value
     if kind == "layer":
         if value not in SHAPE_LAYERS:

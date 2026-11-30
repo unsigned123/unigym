@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from unigym.props.base import PropSpec
+from unigym.props.base import PropConfig
 
 
 def _resolve(classes):
@@ -56,7 +56,7 @@ def _resolve(classes):
     }
 
 
-def _build_urdf_spawn(spec: PropSpec, c: dict):
+def _build_urdf_spawn(spec: PropConfig, c: dict):
     """Build the spawn cfg (UrdfFileCfg) for a rigid_object/articulation prop.
 
     ``articulation``  is always anchored: ``fix_base=True`` is
@@ -86,7 +86,7 @@ def _build_urdf_spawn(spec: PropSpec, c: dict):
     return UrdfFileCfg(**kwargs)
 
 
-def _build_usd_spawn(spec: PropSpec, c: dict):
+def _build_usd_spawn(spec: PropConfig, c: dict):
     """Build the spawn cfg (UsdFileCfg) for a ``type: usd`` prop .
 
     Native USD spawn -- the asset loads as authored, so materials/textures
@@ -126,7 +126,7 @@ def _build_usd_spawn(spec: PropSpec, c: dict):
     return UsdFileCfg(**kwargs)
 
 
-def _build_actuators(spec: PropSpec, c: dict) -> dict:
+def _build_actuators(spec: PropConfig, c: dict) -> dict:
     """Build implicit actuator cfgs for an articulated prop from spawn.joint_params."""
     ImplicitActuatorCfg = c["ImplicitActuatorCfg"]
     joint_params = dict(spec.spawn.get("joint_params", {}))

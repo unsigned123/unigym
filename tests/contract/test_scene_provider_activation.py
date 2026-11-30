@@ -38,7 +38,7 @@ from unigym.robots import (
     robot_origin,
     snapshot_robot_registry,
 )
-from unigym.scenes.provider_params import ProviderParamSpec, SceneProviderParamError
+from unigym.scenes.provider_params import ProviderParamConfig, SceneProviderParamError
 from unigym.scenes.providers import (
     ProviderOrigin,
     build_scene_from_provider,
@@ -167,8 +167,8 @@ def test_fixture_scene_provider_activation_records_exact_origin_and_schema() -> 
 
     ref = runtime.pack_set.scene_provider("acme_code.table_top")
     assert ref.params_schema == {
-        "style": ProviderParamSpec(type="int", required=False, default=1),
-        "seed": ProviderParamSpec(type="int", required=True),
+        "style": ProviderParamConfig(type="int", required=False, default=1),
+        "seed": ProviderParamConfig(type="int", required=True),
     }
 
     scene = build_scene_from_provider("acme_code.table_top", {"seed": 2})
@@ -409,7 +409,9 @@ def test_matching_pack_code_mirror_is_adopted_with_manifest_provenance(
     assert origin.kind == "manifest"
     assert origin.item_id == "acme.table_top"
     ref = runtime.pack_set.scene_provider("acme.table_top")
-    assert ref.params_schema == {"style": ProviderParamSpec(type="int", required=False, default=1)}
+    assert ref.params_schema == {
+        "style": ProviderParamConfig(type="int", required=False, default=1)
+    }
     assert build_scene_from_provider("acme.table_top", {}).name == "tabletop"
 
 

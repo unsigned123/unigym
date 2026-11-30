@@ -42,7 +42,7 @@ import numpy as np
 if TYPE_CHECKING:  # pragma: no cover - typing-only (mujoco is imported lazily)
     import mujoco
 
-from unigym.contacts.base import ContactGroupSpec
+from unigym.contacts.base import ContactGroupConfig
 from unigym.contacts.inventory import ContactBodyAddress, ContactInventory, resolve_refs
 
 # measured probe result (scripts/probe_contact_sign.py): the 6D force
@@ -104,7 +104,7 @@ class MujocoContactBackend:
 
     def __init__(
         self,
-        specs: list[ContactGroupSpec],
+        specs: list[ContactGroupConfig],
         *,
         articulation_names=None,
         articulation_body_sets=None,
@@ -356,12 +356,12 @@ class MujocoContactBackend:
                 triples.append((articulation, set_name, tuple(str(b) for b in bodies)))
         return ContactInventory(self.backend_key, tuple(rows), tuple(triples))
 
-    def group_axes(self, spec: ContactGroupSpec) -> tuple[int, int]:
+    def group_axes(self, spec: ContactGroupConfig) -> tuple[int, int]:
         """Resolved ``(B, F)`` sensor/filter counts (post bind_env)."""
         res = self._resolved[spec.name]
         return len(res["sensor_ids"]), len(res.get("filter_ids", ()))
 
-    def read_raw(self, spec: ContactGroupSpec) -> np.ndarray:
+    def read_raw(self, spec: ContactGroupConfig) -> np.ndarray:
         """Raw forces in ``spec.frame`` (float64 numpy, freshly allocated).
 
         Shapes: ``(N, B, 3)`` general, ``(N, B, F, 3)`` pairwise.
@@ -422,7 +422,7 @@ class MujocoContactBackend:
                     raw[e, s_idx, f_idx] += f_on_sensor
         return raw
 
-    def read_detail(self, spec: ContactGroupSpec) -> list[dict]:
+    def read_detail(self, spec: ContactGroupConfig) -> list[dict]:
         """Per-contact records for the decision package (design §2/§3).
 
         One dict per ACTIVE contact point matching the group, each with the

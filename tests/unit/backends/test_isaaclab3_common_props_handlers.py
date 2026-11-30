@@ -14,7 +14,7 @@ from unigym.backends.shared.isaaclab3_common.props.handlers import (
     PropArticulation,
     UsdArticulationProp,
 )
-from unigym.props.base import PropSpec
+from unigym.props.base import PropConfig
 
 
 class _Cfg:
@@ -74,7 +74,7 @@ def test_registry_maps_the_neutral_types_to_shared_handlers():
 def test_handler_for_and_build_handler_use_the_registry():
     """A cylinder spec resolves to the shared primitive handler."""
     backend = IsaacLabPropBackend()
-    spec = PropSpec(name="peg", type="cylinder", radius=0.03, half_height=0.05)
+    spec = PropConfig(name="peg", type="cylinder", radius=0.03, half_height=0.05)
 
     assert backend.handler_for(spec) is PrimitiveProp
     assert isinstance(backend.build_handler(spec, num_envs=1, device="cpu"), PrimitiveProp)
@@ -82,7 +82,7 @@ def test_handler_for_and_build_handler_use_the_registry():
 
 def test_primitive_spawn_requires_the_rigid_body_material_base_key():
     """The IsaacLab 3 material cfg name is ``RigidBodyMaterialBaseCfg``."""
-    spec = PropSpec(
+    spec = PropConfig(
         name="peg",
         type="cylinder",
         radius=0.03,
@@ -99,7 +99,7 @@ def test_primitive_spawn_requires_the_rigid_body_material_base_key():
 
 def test_primitive_spawn_uses_the_shared_material_cfg_for_friction():
     """The resolved material cfg is built through the shared key."""
-    spec = PropSpec(
+    spec = PropConfig(
         name="peg",
         type="cylinder",
         radius=0.03,
@@ -118,22 +118,22 @@ def test_primitive_spawn_uses_the_shared_material_cfg_for_friction():
     assert material.kwargs["dynamic_friction"] == 1.0
 
 
-def _contact_sensor_prop(kind: str) -> PropSpec:
+def _contact_sensor_prop(kind: str) -> PropConfig:
     if kind == "box":
-        return PropSpec(
+        return PropConfig(
             name="crate",
             type="box",
             size=[0.1, 0.1, 0.1],
             aabb={"center": [0.0, 0.0, 0.05], "half_extents": [0.05, 0.05, 0.05]},
         )
     if kind == "sphere":
-        return PropSpec(name="ball", type="sphere", radius=0.05)
+        return PropConfig(name="ball", type="sphere", radius=0.05)
     if kind == "cylinder":
-        return PropSpec(name="peg", type="cylinder", radius=0.03, half_height=0.05)
+        return PropConfig(name="peg", type="cylinder", radius=0.03, half_height=0.05)
     if kind == "rigid_object":
-        return PropSpec(name="crate", type="rigid_object", urdf_path="/tmp/crate.urdf")
+        return PropConfig(name="crate", type="rigid_object", urdf_path="/tmp/crate.urdf")
     if kind == "usd":
-        return PropSpec(name="crate", type="usd", usd_path="/tmp/crate.usda")
+        return PropConfig(name="crate", type="usd", usd_path="/tmp/crate.usda")
     raise AssertionError(f"unknown prop kind {kind!r}")
 
 
@@ -180,7 +180,7 @@ class _Env:
 
 
 def _ball() -> BallProp:
-    spec = PropSpec(name="ball", type="sphere", radius=0.05)
+    spec = PropConfig(name="ball", type="sphere", radius=0.05)
     return BallProp(spec, num_envs=1, device="cpu")
 
 

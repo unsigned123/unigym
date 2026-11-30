@@ -13,7 +13,7 @@ Three registered kinds (props yaml ``type:``), one handler:
                     (relative to the prop origin) -- the FormulaTask
                     ``point_in_box_fraction`` parameter source.
 
-Geometry is generated, not authored: a PropSpec carries ``size`` (outer
+Geometry is generated, not authored: a PropConfig carries ``size`` (outer
 envelope ``[sx, sy, sz]``) and (for container) the declared ``aabb``;
 ``box_layout()`` turns them into axis-aligned box primitives
 ``[(center(3), half(3))]`` which feed either a minimal URDF (single link,
@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 from .base import (
-    PropSpec,
+    PropConfig,
 )
 
 # kind -> default total mass (kg); overridable via spawn: {mass: ...}
@@ -57,7 +57,7 @@ _DEFAULT_COLOR = {
 # --------------------------------------------------------------------------- #
 # spec validation (fail-fast, kind-specific)
 # --------------------------------------------------------------------------- #
-def _positive_size(spec: PropSpec) -> np.ndarray:
+def _positive_size(spec: PropConfig) -> np.ndarray:
     size = np.asarray(spec.size, dtype=float) if spec.size is not None else None
     if size is None or size.shape != (3,) or not np.isfinite(size).all() or (size <= 0).any():
         raise ValueError(
@@ -68,7 +68,7 @@ def _positive_size(spec: PropSpec) -> np.ndarray:
     return size
 
 
-def _declared_aabb(spec: PropSpec) -> tuple[np.ndarray, np.ndarray]:
+def _declared_aabb(spec: PropConfig) -> tuple[np.ndarray, np.ndarray]:
     aabb = spec.aabb or {}
     try:
         center = np.asarray(aabb["center"], dtype=float)
@@ -93,8 +93,8 @@ def _declared_aabb(spec: PropSpec) -> tuple[np.ndarray, np.ndarray]:
     return center, half
 
 
-def validate_box_spec(spec: PropSpec) -> None:
-    """Kind-specific PropSpec validation (called by the handler ctor)."""
+def validate_box_spec(spec: PropConfig) -> None:
+    """Kind-specific PropConfig validation (called by the handler ctor)."""
     if spec.type not in _DEFAULT_MASS:
         return
     size = _positive_size(spec)
@@ -125,7 +125,7 @@ def validate_box_spec(spec: PropSpec) -> None:
 # --------------------------------------------------------------------------- #
 # geometry: one source for both backends
 # --------------------------------------------------------------------------- #
-def box_layout(spec: PropSpec) -> list[tuple[np.ndarray, np.ndarray]]:
+def box_layout(spec: PropConfig) -> list[tuple[np.ndarray, np.ndarray]]:
     """Axis-aligned box primitives ``[(center(3), half(3))]`` for a spec.
 
     ``table``/``box``: a single box spanning the whole envelope.  The origin
@@ -168,7 +168,7 @@ def box_layout(spec: PropSpec) -> list[tuple[np.ndarray, np.ndarray]]:
     return boxes
 
 
-def _box_urdf_xml(spec: PropSpec, boxes, mass: float, color) -> str:
+def _box_urdf_xml(spec: PropConfig, boxes, mass: float, color) -> str:
     """Minimal single-link URDF: one inertial + N visual/collision boxes."""
     size = np.asarray(spec.size, dtype=float)
     # envelope-approximate diagonal inertia (props are not precision bodies)
@@ -302,7 +302,7 @@ def _purge_legacy_urdfs() -> int:
     return removed
 
 
-def generate_box_urdf(spec: PropSpec) -> str:
+def generate_box_urdf(spec: PropConfig) -> str:
     """Return the content-addressed cache path for a generated box URDF.
 
     Used by the multi-box ``container``/``table`` kinds.  The ``box`` kind

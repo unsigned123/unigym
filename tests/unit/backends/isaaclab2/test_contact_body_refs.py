@@ -162,9 +162,9 @@ def test_static_support_and_environment_refs_are_refused(fake_isaaclab):
 
 def test_prop_manager_activates_contact_sensors_on_referenced_props():
     from unigym.backends.isaaclab2.props.handlers.generic import GenericProp
-    from unigym.props.base import PropSpec
+    from unigym.props.base import PropConfig
 
-    spec = PropSpec(name="crate", type="rigid_object", urdf_path="/tmp/crate.urdf")
+    spec = PropConfig(name="crate", type="rigid_object", urdf_path="/tmp/crate.urdf")
     handler = GenericProp(spec, num_envs=1, device="cpu")
     classes = {
         "RigidObjectCfg": _RigidObjectCfg,
@@ -393,9 +393,9 @@ def test_general_wildcard_fields_are_parent_scope_parts(fake_isaaclab, monkeypat
 
 def _general_backend(fields):
     from unigym.backends.isaaclab2.contacts import IsaacLabContactBackend
-    from unigym.contacts.base import ContactGroupSpec
+    from unigym.contacts.base import ContactGroupConfig
 
-    spec = ContactGroupSpec.from_yaml(
+    spec = ContactGroupConfig.from_yaml(
         {
             "name": "all",
             "sensor_refs": [{"owner": "robot", "articulation": "tiny", "body": "*"}],

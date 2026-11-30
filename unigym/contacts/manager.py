@@ -1,7 +1,7 @@
 """ContactManager: one manager per run, shared unified layer, two backends.
 
 Mirrors ``cameras/manager.py``: the yaml ``contacts:`` section is parsed into
-:class:`contacts.base.ContactGroupSpec` entries; a backend object (isaaclab
+:class:`contacts.base.ContactGroupConfig` entries; a backend object (isaaclab
 or mujoco) owns ALL simulator interaction and only produces RAW force arrays
 (``spec.raw_shape``); the format/component/aggregate semantics live ONCE in
 ``contacts.base.apply_format`` (two backends can never drift).
@@ -38,7 +38,7 @@ import torch
 from unigym._typing import JsonValue
 
 from .base import (
-    ContactGroupSpec,
+    ContactGroupConfig,
     apply_format,
     build_contact_backend,
     contact_force_facts,
@@ -65,9 +65,9 @@ class ContactBackend(Protocol):
 
     def bind_env(self, env) -> None: ...
 
-    def read_raw(self, spec: ContactGroupSpec): ...
+    def read_raw(self, spec: ContactGroupConfig): ...
 
-    def group_axes(self, spec: ContactGroupSpec) -> tuple[int, int]:
+    def group_axes(self, spec: ContactGroupConfig) -> tuple[int, int]:
         """Resolved (B, F) counts post bind_env (obs catalog shapes)."""
         ...
 
@@ -77,12 +77,12 @@ class ContactBackend(Protocol):
 class ContactManager:
     """Holds the group specs + the backend; serves ``contact/<name>`` keys."""
 
-    def __init__(self, specs: list[ContactGroupSpec], backend: ContactBackend, device="cpu"):
+    def __init__(self, specs: list[ContactGroupConfig], backend: ContactBackend, device="cpu"):
         names = [s.name for s in specs]
         if len(set(names)) != len(names):
             dupes = sorted({n for n in names if names.count(n) > 1})
             raise ValueError(f"duplicate contact group names: {dupes}")
-        self.specs: list[ContactGroupSpec] = list(specs)
+        self.specs: list[ContactGroupConfig] = list(specs)
         self.backend = backend
         self.device = device
         # director override table (sensor/record face ONLY --
@@ -227,10 +227,10 @@ class ContactManager:
                 f"contact backend {type(self.backend).__name__} has no "
                 f"per-contact detail face (contact_ops/{name})"
             )
-        detail = cast(Callable[[ContactGroupSpec], list[dict]], fn)
+        detail = cast(Callable[[ContactGroupConfig], list[dict]], fn)
         return detail(self._spec(name))
 
-    def _spec(self, name: str) -> ContactGroupSpec:
+    def _spec(self, name: str) -> ContactGroupConfig:
         for s in self.specs:
             if s.name == name:
                 return s
@@ -254,7 +254,7 @@ class ContactManager:
 
 
 def _validate_refs(
-    specs: list[ContactGroupSpec],
+    specs: list[ContactGroupConfig],
     articulation_names: Optional[Sequence[str]],
 ) -> Optional[tuple[str, ...]]:
     """Validate every robot ref's owner against the run articulations."""

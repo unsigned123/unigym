@@ -2,7 +2,7 @@
 
 ``Camera.world`` / ``Camera.attached`` / ``Camera.chase`` produce the
 **existing** ``cameras:`` list-entry schema (the same dict
-:meth:`unigym.cameras.base.CameraSpec.from_yaml` parses).  Nothing here
+:meth:`unigym.cameras.base.CameraRigConfig.from_yaml` parses).  Nothing here
 introduces a second camera config: a :class:`CameraSet` is a
 ``MutableMapping`` of declared entries that the run facade copies into the
 config before :func:`unigym.run.spec.build_spec`.
@@ -199,12 +199,12 @@ class CameraSet(MutableMapping):
         return copy.deepcopy(value)
 
     def lock(self) -> CameraSet:
-        """Validate every entry against CameraSpec, then freeze the set."""
+        """Validate every entry against CameraRigConfig, then freeze the set."""
         if not self._locked:
-            from unigym.cameras.base import CameraSpec
+            from unigym.cameras.base import CameraRigConfig
 
             for value in self._entries.values():
-                CameraSpec.from_yaml(value)
+                CameraRigConfig.from_yaml(value)
             self._locked = True
         return self
 

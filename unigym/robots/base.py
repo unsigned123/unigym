@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 from unigym._typing import JsonValue
 from unigym.assets.asset_ref import ASSET_FORMATS, AssetRef, AssetRefError
-from unigym.sites import SiteSpec
+from unigym.sites import SiteConfig
 
 __all__ = [
     "BodyBinding",
@@ -279,7 +279,7 @@ class RobotProfile:
             legal (a passive robot, or a run that declares explicit
             actuation); a non-empty tuple must address declared joints and
             cover every non-passive declared joint exactly once.
-        sites: named asset-level site poses (``{name: SiteSpec}``).  Every
+        sites: named asset-level site poses (``{name: SiteConfig}``).  Every
             spec body must be a canonical id declared in
             :attr:`body_bindings`; the site name is the run-wide observation
             name.
@@ -305,7 +305,7 @@ class RobotProfile:
     base_height: float | None = None
     full_joint_order: tuple[str, ...] | None = None
     actuation: tuple[ActuationGroup, ...] = ()
-    sites: Mapping[str, SiteSpec] = field(default_factory=dict)
+    sites: Mapping[str, SiteConfig] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -487,21 +487,21 @@ class RobotProfile:
             raise ValueError(
                 f"RobotProfile sites must be a mapping, got {type(self.sites).__name__}"
             )
-        sites: dict[str, SiteSpec] = {}
+        sites: dict[str, SiteConfig] = {}
         for site_name, site in dict(self.sites or {}).items():
             if not isinstance(site_name, str) or not site_name:
                 raise ValueError(
                     f"RobotProfile site name must be a non-empty string, got {site_name!r}"
                 )
-            if not isinstance(site, SiteSpec):
+            if not isinstance(site, SiteConfig):
                 raise ValueError(
-                    f"RobotProfile site {site_name!r} must be a SiteSpec, "
+                    f"RobotProfile site {site_name!r} must be a SiteConfig, "
                     f"got {type(site).__name__}"
                 )
             if site.name != site_name:
                 raise ValueError(
                     f"RobotProfile site key {site_name!r} does not match "
-                    f"SiteSpec name {site.name!r}"
+                    f"SiteConfig name {site.name!r}"
                 )
             if site.body not in bindings:
                 raise ValueError(

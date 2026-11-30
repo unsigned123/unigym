@@ -39,7 +39,7 @@ from unigym._typing import JsonValue
 from unigym.provenance import ProviderOrigin, ProviderRef
 
 from .provider_params import (
-    ProviderParamSpec,
+    ProviderParamConfig,
     fill_and_validate,
     normalize_code_params,
 )
@@ -69,7 +69,7 @@ SceneProvider = Callable[[Mapping[str, JsonValue], "SceneProviderContext"], Scen
 _SCENE_PROVIDERS: dict[str, SceneProvider] = {}
 _INLINE_SCENE_PROVIDERS: dict[str, SceneProvider] = {}
 _SCENE_PROVIDER_ORIGINS: dict[str, "ProviderOrigin"] = {}
-_SCENE_PROVIDER_PARAMS: dict[str, Mapping[str, ProviderParamSpec]] = {}
+_SCENE_PROVIDER_PARAMS: dict[str, Mapping[str, ProviderParamConfig]] = {}
 
 #: adapter/robot grammar: lowercase snake_case, optionally dot-namespaced.
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
@@ -96,7 +96,7 @@ class SceneProviderRegistrySnapshot:
     providers: Mapping[str, SceneProvider]
     inline: Mapping[str, SceneProvider]
     origins: Mapping[str, ProviderOrigin]
-    params: Mapping[str, Mapping[str, ProviderParamSpec]]
+    params: Mapping[str, Mapping[str, ProviderParamConfig]]
 
 
 def _factory_label(factory: object) -> str:
@@ -187,7 +187,7 @@ def attribute_scene_provider(
     name: str,
     origin: ProviderOrigin,
     *,
-    params: Mapping[str, ProviderParamSpec] | None = None,
+    params: Mapping[str, ProviderParamConfig] | None = None,
 ) -> None:
     """Attach runtime-owned provenance (and an authoritative schema) to a provider.
 

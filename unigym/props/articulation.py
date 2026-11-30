@@ -47,13 +47,13 @@ import math
 import numpy as np
 
 from .base import (
-    PropSpec,
+    PropConfig,
 )
 
 JOINT_MODES = ("passive", "actuated")
 
 
-def validate_joints(spec: PropSpec) -> dict[str, dict]:
+def validate_joints(spec: PropConfig) -> dict[str, dict]:
     """Normalize + validate ``spec.joints``; returns the declared table.
 
     Each entry becomes ``{mode, damping, stiffness, effort_limit, range,
@@ -150,7 +150,7 @@ def validate_joints(spec: PropSpec) -> dict[str, dict]:
     return out
 
 
-def validate_latch(spec: PropSpec, joints: dict[str, dict]) -> dict | None:
+def validate_latch(spec: PropConfig, joints: dict[str, dict]) -> dict | None:
     """Normalize + validate ``spec.latch``; ``None`` when not declared.
 
     Declared shape::

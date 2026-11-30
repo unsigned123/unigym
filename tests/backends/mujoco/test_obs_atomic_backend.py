@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from unigym.env.obs import ObservationConfig
-from unigym.sites import SiteSpec
+from unigym.sites import SiteConfig
 from unigym.props.asset_ir import AssetDefinition, Body, Geom, Site
 from unigym.props.templates import (
     PropTemplateResult,
@@ -59,7 +59,7 @@ def test_selected_native_site_is_published_as_a_full_pose(tiny_env_factory, tiny
 
 
 def test_robot_profile_site_uses_body_offset_without_a_native_site(tiny_env_factory, tiny_mjcf):
-    site = SiteSpec(
+    site = SiteConfig(
         "tcp",
         "base",
         pos=(0.1, 0.2, 0.3),
@@ -85,7 +85,7 @@ def test_robot_profile_site_uses_body_offset_without_a_native_site(tiny_env_fact
 
 
 def test_native_site_disagreeing_with_the_profile_spec_fails_at_build(tiny_env_factory, tiny_mjcf):
-    site = SiteSpec("grip", "base", pos=(0.0, 0.0, 0.0))
+    site = SiteConfig("grip", "base", pos=(0.0, 0.0, 0.0))
     with pytest.raises(ValueError, match="disagrees with articulation"):
         tiny_env_factory(
             mjcf=_site_mjcf(tiny_mjcf),

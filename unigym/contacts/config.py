@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from unigym._typing import JsonValue
 
-from .base import ContactGroupSpec
+from .base import ContactGroupConfig
 
 if TYPE_CHECKING:
     from unigym.props.base import PropManager
@@ -25,7 +25,7 @@ __all__ = ["ContactConfig", "fixture_prop_names", "parse_contact_config"]
 class ContactConfig:
     """The parsed contact declarations (list grammar, duplicate-checked)."""
 
-    groups: tuple[ContactGroupSpec, ...]
+    groups: tuple[ContactGroupConfig, ...]
 
 
 def parse_contact_config(
@@ -36,7 +36,7 @@ def parse_contact_config(
     """Parse the ``contacts:`` section into a :class:`ContactConfig`.
 
     A missing/empty section returns ``None`` (no manager, zero code paths).
-    Every entry is converted through :meth:`ContactGroupSpec.from_yaml`;
+    Every entry is converted through :meth:`ContactGroupConfig.from_yaml`;
     duplicate group names fail fast.
     """
     if not section:
@@ -46,7 +46,7 @@ def parse_contact_config(
             f"{config_path}: contacts must be a list of group mappings, "
             f"got {type(section).__name__}"
         )
-    specs = tuple(ContactGroupSpec.from_yaml(entry) for entry in section)
+    specs = tuple(ContactGroupConfig.from_yaml(entry) for entry in section)
     names = [spec.name for spec in specs]
     if len(set(names)) != len(names):
         duplicate = sorted({name for name in names if names.count(name) > 1})

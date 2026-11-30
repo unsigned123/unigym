@@ -66,7 +66,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing-only (mujoco imported lazily)
 
 from unigym.cameras import geomflags
 from unigym.cameras.appearance import appearance_plan
-from unigym.cameras.base import CameraSpec, depth_key, rgb_key, rig_hide_geom_groups
+from unigym.cameras.base import CameraRigConfig, depth_key, rgb_key, rig_hide_geom_groups
 from unigym.cameras.state import check_single_env, make_state_table
 from unigym.cameras.base import rig_type
 from unigym.cameras.decor import DecorContext, run_generators
@@ -108,7 +108,7 @@ class _MjRigBase:
     N=1: env_ids must be None/[0] and target_env must stay 0.
     """
 
-    def __init__(self, spec: CameraSpec, render_groups=None):
+    def __init__(self, spec: CameraRigConfig, render_groups=None):
         self.spec = spec
         self.name = spec.name
         self._mj_name = MJ_CAMERA_PREFIX + spec.name
@@ -441,7 +441,7 @@ class _MjRigBase:
                 out[key] = self._read_rgb()
             elif key == depth_key(self.name):
                 out[key] = self._read_depth()
-            else:  # pragma: no cover - CameraSpec.keys() is closed
+            else:  # pragma: no cover - CameraRigConfig.keys() is closed
                 raise KeyError(key)
         return out
 
@@ -984,7 +984,7 @@ class MjChaseRig(_MjRigBase):
     must be 0.
     """
 
-    def __init__(self, spec: CameraSpec, render_groups=None):
+    def __init__(self, spec: CameraRigConfig, render_groups=None):
         super().__init__(spec, render_groups=render_groups)
         rig = spec.rig or {}
         pos = rig.get("pos", DEFAULT_CHASE_OFFSET["pos"])
@@ -1056,7 +1056,7 @@ class MjChaseRig(_MjRigBase):
         m.cam_quat[self._cam_id] = mj_camera_quat(row.quat)
 
 
-def build_mj_rig(spec: CameraSpec, render_groups=None) -> _MjRigBase:
+def build_mj_rig(spec: CameraRigConfig, render_groups=None) -> _MjRigBase:
     """Factory: mujoco rig instance from the spec's ``rig.type``.
 
     ``render_groups``: optional capture-flags geom-class override

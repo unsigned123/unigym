@@ -171,7 +171,7 @@ class IsaacLabSceneOps:
     def _prop_joint_rows(handler, jnames) -> list[dict]:
         """Articulation prop joints as limit rows.
 
-        The asset's sim-provided face first, then the PropSpec declared
+        The asset's sim-provided face first, then the PropConfig declared
         ``range``
         (the props/base.py tier: "the isaaclab side keeps the asset
         limits"), else the honest null row.

@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 from unigym.env.obs import ObservationConfig, ObservationSchema, build_observation_schema
-from unigym.sites import SiteEntry, SiteSpec
+from unigym.sites import SiteEntry, SiteConfig
 
 if TYPE_CHECKING:
     from unigym.props.asset_ir import AssetDefinition
@@ -112,7 +112,7 @@ def build_site_inventory(
         )
     inventory: dict[str, SiteEntry] = {}
 
-    def add(owner: str, kind: Literal["articulation", "prop"], spec: SiteSpec) -> None:
+    def add(owner: str, kind: Literal["articulation", "prop"], spec: SiteConfig) -> None:
         entry = SiteEntry(owner=owner, kind=kind, spec=spec)
         previous = inventory.get(entry.spec.name)
         if previous is not None:

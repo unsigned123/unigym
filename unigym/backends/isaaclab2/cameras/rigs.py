@@ -32,7 +32,7 @@ import math
 
 import torch
 
-from unigym.cameras.base import CameraSpec, CameraStateTable, rig_type
+from unigym.cameras.base import CameraRigConfig, CameraStateTable, rig_type
 from unigym.cameras.rigs import (
     DEFAULT_CHASE_OFFSET,
     _lookat_quat_batch,
@@ -43,7 +43,7 @@ from unigym.cameras.rigs import (
 )
 
 
-def build_isaaclab_rig(spec: CameraSpec, render_groups=None):
+def build_isaaclab_rig(spec: CameraRigConfig, render_groups=None):
     """IsaacLab rig factory: rig instance from the spec's ``rig.type``.
 
     Resolved through :attr:`BackendBindings.camera_backend` for
@@ -78,7 +78,7 @@ class _RigBase:
     the manager).  Zero-valued state keeps the reference math bit-identical.
     """
 
-    def __init__(self, spec: CameraSpec):
+    def __init__(self, spec: CameraRigConfig):
         self.spec = spec
         self.name = spec.name
         self._env = None
@@ -317,7 +317,7 @@ class BodyRig(_RigBase):
     axis DOWN).
     """
 
-    def __init__(self, spec: CameraSpec):
+    def __init__(self, spec: CameraRigConfig):
         super().__init__(spec)
         rig = spec.rig or {}
         self.attach = str(rig.get("attach", "") or "").strip()
@@ -388,7 +388,7 @@ class WorldRig(_RigBase):
     stays a no-op).
     """
 
-    def __init__(self, spec: CameraSpec):
+    def __init__(self, spec: CameraRigConfig):
         super().__init__(spec)
         rig = spec.rig or {}
         pos = [float(x) for x in rig.get("pos", (0.0, 0.0, 0.0))]
@@ -398,7 +398,7 @@ class WorldRig(_RigBase):
         else:
             lookat = rig.get("lookat", (1.0, 0.0, 0.25))
             self._base_rot = torch.tensor(lookat_quat(pos, lookat), dtype=torch.float32)
-        # per-env declared pose override (CameraSpec.env_poses); None = the
+        # per-env declared pose override (CameraRigConfig.env_poses); None = the
         # single base pose for every env
         self._declared_override: dict[int, tuple] | None = None
 
@@ -583,7 +583,7 @@ class ChaseRig(_RigBase):
     chased robot.
     """
 
-    def __init__(self, spec: CameraSpec):
+    def __init__(self, spec: CameraRigConfig):
         super().__init__(spec)
         rig = spec.rig or {}
         pos = rig.get("pos", DEFAULT_CHASE_OFFSET["pos"])

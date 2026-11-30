@@ -35,7 +35,7 @@ import numpy as np
 import torch
 
 from unigym.props.articulation import validate_joints, validate_latch
-from unigym.props.base import PropHandler, PropPlacement, PropSpec
+from unigym.props.base import PropHandler, PropPlacement, PropConfig
 from unigym.props import container as container_mod
 from unigym.props.container import _declared_aabb, validate_box_spec
 from unigym.props.primitive import (
@@ -83,7 +83,7 @@ def _spawn_geom_kwargs(spec, material: str | None = None) -> dict:
 class MujocoPropHandler(PropHandler):
     """Declaration-only mujoco prop handler (no scene-cfg face)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         self.spec = spec
         self.num_envs = num_envs
         self.device = device
@@ -93,7 +93,7 @@ class MujocoPropHandler(PropHandler):
 class MujocoBallProp(MujocoPropHandler):
     """Sphere prop declaration (mujoco)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         radius = spec.radius if spec.radius is not None else spec.spawn.get("radius")
         if radius is None:
             raise ValueError(
@@ -107,7 +107,7 @@ class MujocoBallProp(MujocoPropHandler):
 class MujocoGenericProp(MujocoPropHandler):
     """URDF/USD rigid-object prop declaration (mujoco)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         super().__init__(spec, num_envs, device, base_dir)
         self.static = bool(spec.type == "usd" and spec.spawn.get("static", False))
 
@@ -115,7 +115,7 @@ class MujocoGenericProp(MujocoPropHandler):
 class MujocoPrimitiveProp(MujocoPropHandler):
     """Cylinder / capsule prop declaration (mujoco)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         validate_primitive_spec(spec)
         super().__init__(spec, num_envs, device, base_dir)
 
@@ -123,7 +123,7 @@ class MujocoPrimitiveProp(MujocoPropHandler):
 class MujocoBoxProp(MujocoGenericProp):
     """Container / table / box prop declaration (mujoco)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         validate_box_spec(spec)
         if spec.type == "box":
             spec.urdf_path = None
@@ -147,7 +147,7 @@ class MujocoBoxProp(MujocoGenericProp):
 class MujocoArticulationProp(MujocoPropHandler):
     """Anchored articulation prop declaration (mujoco)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         self.joints = validate_joints(spec)
         self.actuated_joints = [n for n, p in self.joints.items() if p["mode"] == "actuated"]
         self.latch = validate_latch(spec, self.joints)
@@ -189,7 +189,7 @@ class MujocoPropBackendFace:
     injects_mjspec = True
     handler_registry = _MUJOCO_REGISTRY
 
-    def handler_for(self, spec: PropSpec) -> type[PropHandler]:
+    def handler_for(self, spec: PropConfig) -> type[PropHandler]:
         """Return the handler class declared for ``spec.type`` (fail fast)."""
         try:
             return _MUJOCO_REGISTRY[spec.type]
@@ -206,7 +206,7 @@ class MujocoPropBackendFace:
         raise AttributeError(name)
 
     def build_handler(
-        self, spec: PropSpec, *, num_envs: int, device: str, base_dir: str | None = None
+        self, spec: PropConfig, *, num_envs: int, device: str, base_dir: str | None = None
     ) -> PropHandler:
         """Instantiate the declared handler for one spec."""
         return self.handler_for(spec)(spec, num_envs=num_envs, device=device, base_dir=base_dir)

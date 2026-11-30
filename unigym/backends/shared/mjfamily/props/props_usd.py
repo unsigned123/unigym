@@ -51,7 +51,7 @@ def add_usd_body(mjspec, spec, body) -> None:
     Reached for ``type: usd`` props and for ``type: rigid_object`` props
     carrying a ``mujoco:`` block (URDF-less mesh declaration -- the
     fragment carries its own mass/inertia).  Three DECLARED tiers
-    (PropSpec.mujoco; the declaration is mandatory for the usd kind, a
+    (PropConfig.mujoco; the declaration is mandatory for the usd kind, a
     missing/unknown one fails fast listing the options):
 
     * ``mjcf_file``  -- high-fidelity converted fragment (the equivalent of

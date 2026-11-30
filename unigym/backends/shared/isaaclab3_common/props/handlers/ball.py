@@ -27,7 +27,7 @@ from unigym.core.quat import to_isaaclab_cfg, to_wxyz
 from unigym.props.base import (
     PropHandler,
     PropPlacement,
-    PropSpec,
+    PropConfig,
     _quat_mul,
     _roll_quat,
     _yaw_quat,
@@ -35,7 +35,7 @@ from unigym.props.base import (
 from .. import _PropAssetLike
 
 
-def _build_sphere_spawn(spec: PropSpec, c: dict):
+def _build_sphere_spawn(spec: PropConfig, c: dict):
     """Build the SphereCfg spawn from spec.spawn (radius/mass/color/material).
 
     Applies the RigidBodyAPI (``rigid_props``) and collision (``collision_props``
@@ -88,7 +88,7 @@ def _build_sphere_spawn(spec: PropSpec, c: dict):
 class BallProp(PropHandler):
     """Sphere rigid-object handler (ball_pos_b / ball_vel_b in body frame)."""
 
-    def __init__(self, spec: PropSpec, num_envs: int, device: str, base_dir: str | None = None):
+    def __init__(self, spec: PropConfig, num_envs: int, device: str, base_dir: str | None = None):
         from unigym.props.primitive import resolve_mass
 
         radius = spec.radius if spec.radius is not None else spec.spawn.get("radius")

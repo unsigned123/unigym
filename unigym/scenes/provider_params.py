@@ -16,7 +16,7 @@ Choices are a non-empty list of distinct values compatible with the declared
 type, and an explicit default must be one of them.
 
 The normalizers are pure: they validate the declaration shape and return a
-fresh ``name -> ProviderParamSpec`` mapping.  Values are validated here only;
+fresh ``name -> ProviderParamConfig`` mapping.  Values are validated here only;
 the runtime fills defaults, rejects unknown supplied keys and checks
 types/choices BEFORE calling the provider.
 """
@@ -31,7 +31,7 @@ from unigym._typing import JsonValue
 
 __all__ = [
     "JSON_TYPES",
-    "ProviderParamSpec",
+    "ProviderParamConfig",
     "SceneProviderParamError",
     "fill_and_validate",
     "normalize_code_params",
@@ -69,7 +69,7 @@ class SceneProviderParamError(ValueError):
 
 
 @dataclass(frozen=True)
-class ProviderParamSpec:
+class ProviderParamConfig:
     """One normalized provider parameter declaration.
 
     ``required`` is true when no default was declared; ``default`` is then
@@ -184,7 +184,7 @@ def _check_parameter_name(name: object, *, where: str) -> str:
     return name
 
 
-def _normalize_mapping(raw: Mapping[object, object], *, where: str) -> ProviderParamSpec:
+def _normalize_mapping(raw: Mapping[object, object], *, where: str) -> ProviderParamConfig:
     """Normalize one full mapping declaration (manifest and code forms)."""
     unknown = [key for key in raw if key not in _DECLARATION_KEYS]
     if unknown:
@@ -199,16 +199,16 @@ def _normalize_mapping(raw: Mapping[object, object], *, where: str) -> ProviderP
         _normalize_choices(raw["choices"], type_name, where=where) if "choices" in raw else None
     )
     if "default" not in raw:
-        return ProviderParamSpec(type=type_name, required=True, choices=choices)
+        return ProviderParamConfig(type=type_name, required=True, choices=choices)
     default = _validate_value(type_name, "default", raw["default"], where=where)
     if choices is not None and not any(default == choice for choice in choices):
         raise SceneProviderParamError(
             f"{where}: default {default!r} must be one of the choices " f"{list(choices)}"
         )
-    return ProviderParamSpec(type=type_name, required=False, default=default, choices=choices)
+    return ProviderParamConfig(type=type_name, required=False, default=default, choices=choices)
 
 
-def _normalize_compact(raw: Sequence[object], *, where: str) -> ProviderParamSpec:
+def _normalize_compact(raw: Sequence[object], *, where: str) -> ProviderParamConfig:
     """Normalize the compact ``type`` / ``(type, default[, choices])`` form."""
     parts = list(raw)
     if not 1 <= len(parts) <= 3:
@@ -218,30 +218,30 @@ def _normalize_compact(raw: Sequence[object], *, where: str) -> ProviderParamSpe
         )
     type_name = _type_name(parts[0], where=f"{where}.type")
     if len(parts) == 1:
-        return ProviderParamSpec(type=type_name, required=True)
+        return ProviderParamConfig(type=type_name, required=True)
     default = _validate_value(type_name, "default", parts[1], where=where)
     if len(parts) == 2:
-        return ProviderParamSpec(type=type_name, required=False, default=default)
+        return ProviderParamConfig(type=type_name, required=False, default=default)
     choices = _normalize_choices(parts[2], type_name, where=where)
     if not any(default == choice for choice in choices):
         raise SceneProviderParamError(
             f"{where}: default {default!r} must be one of the choices " f"{list(choices)}"
         )
-    return ProviderParamSpec(type=type_name, required=False, default=default, choices=choices)
+    return ProviderParamConfig(type=type_name, required=False, default=default, choices=choices)
 
 
-def _normalize_declaration(raw: object, *, where: str) -> ProviderParamSpec:
+def _normalize_declaration(raw: object, *, where: str) -> ProviderParamConfig:
     """Normalize one code-form declaration."""
     if _is_mapping(raw):
         return _normalize_mapping(raw, where=where)
     if _is_sequence(raw):
         return _normalize_compact(raw, where=where)
-    return ProviderParamSpec(type=_type_name(raw, where=f"{where}.type"), required=True)
+    return ProviderParamConfig(type=_type_name(raw, where=f"{where}.type"), required=True)
 
 
 def normalize_manifest_params(
     raw: Mapping[str, Mapping[str, JsonValue]],
-) -> dict[str, ProviderParamSpec]:
+) -> dict[str, ProviderParamConfig]:
     """Normalize the manifest ``params:`` declaration mapping.
 
     Args:
@@ -249,7 +249,7 @@ def normalize_manifest_params(
             ``kind: scene`` manifest item.
 
     Returns:
-        A fresh ``{<parameter>: ProviderParamSpec}`` mapping.
+        A fresh ``{<parameter>: ProviderParamConfig}`` mapping.
 
     Raises:
         SceneProviderParamError: The mapping or one declaration is malformed.
@@ -258,7 +258,7 @@ def normalize_manifest_params(
         raise SceneProviderParamError(
             f"provider params must be a mapping, got {type(raw).__name__}"
         )
-    schema: dict[str, ProviderParamSpec] = {}
+    schema: dict[str, ProviderParamConfig] = {}
     for name, declaration in raw.items():
         parameter = _check_parameter_name(name, where="provider params")
         if not _is_mapping(declaration):
@@ -273,19 +273,19 @@ def normalize_manifest_params(
     return schema
 
 
-def normalize_code_params(raw: Mapping[str, object]) -> dict[str, ProviderParamSpec]:
+def normalize_code_params(raw: Mapping[str, object]) -> dict[str, ProviderParamConfig]:
     """Normalize the code-registration ``params=`` declaration mapping.
 
     The compact ``int`` / ``(int, 1)`` / ``(str, "default", ("a", "b"))`` forms
     and the full ``{"type": "int", "default": 1}`` mapping normalize to the
-    same :class:`ProviderParamSpec` mapping.
+    same :class:`ProviderParamConfig` mapping.
 
     Args:
         raw: ``{<parameter>: <declaration>}`` passed to
             :func:`register_scene_provider`.
 
     Returns:
-        A fresh ``{<parameter>: ProviderParamSpec}`` mapping.
+        A fresh ``{<parameter>: ProviderParamConfig}`` mapping.
 
     Raises:
         SceneProviderParamError: The mapping or one declaration is malformed.
@@ -294,7 +294,7 @@ def normalize_code_params(raw: Mapping[str, object]) -> dict[str, ProviderParamS
         raise SceneProviderParamError(
             f"provider params must be a mapping, got {type(raw).__name__}"
         )
-    schema: dict[str, ProviderParamSpec] = {}
+    schema: dict[str, ProviderParamConfig] = {}
     for name, declaration in raw.items():
         parameter = _check_parameter_name(name, where="provider params")
         schema[parameter] = _normalize_declaration(
@@ -311,7 +311,7 @@ def _where(provider: str, preset: str | None) -> str:
 
 
 def fill_and_validate(
-    schema: Mapping[str, ProviderParamSpec],
+    schema: Mapping[str, ProviderParamConfig],
     params: Mapping[str, JsonValue],
     *,
     provider: str,
@@ -382,8 +382,8 @@ def fill_and_validate(
 
 
 def schemas_equal(
-    left: Mapping[str, ProviderParamSpec] | None,
-    right: Mapping[str, ProviderParamSpec] | None,
+    left: Mapping[str, ProviderParamConfig] | None,
+    right: Mapping[str, ProviderParamConfig] | None,
 ) -> bool:
     """Whether two normalized provider schemas (including ``None``) match."""
     if left is None or right is None:

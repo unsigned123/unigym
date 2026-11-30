@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from unigym.contacts.base import (
-    ContactGroupSpec,
+    ContactGroupConfig,
     contact_force_facts,
 )
 from unigym.contacts.manager import ContactManager
@@ -19,7 +19,7 @@ def _spec(**kw):
         frame="world",
     )
     base.update(kw)
-    return ContactGroupSpec(**base)
+    return ContactGroupConfig(**base)
 
 
 class _RecordingBackend:

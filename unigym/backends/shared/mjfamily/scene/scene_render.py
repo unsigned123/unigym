@@ -20,7 +20,7 @@ here -- ONE loop over the instances, no engine-special scene branch:
 * SCENE OPTIONS are this module's SOLE interpretation face (the
   asset-IR ``solver_hints`` ruling): the neutral ``Scene.engine_hints``
   mapping transfers onto ``spec.option`` (enum fields resolve by member
-  name), and :class:`~unigym.scenes.primitives.ContactSpec` reuses the
+  name), and :class:`~unigym.scenes.primitives.ContactIntentConfig` reuses the
   shared contact-kwarg interpreter.
 
 Generated assets never touch disk (built + attached in memory, like
@@ -565,7 +565,7 @@ def _add_shape_payload(spec, instance, payload) -> None:
     material resolved against the declared material table, and the
     neutral ``layer`` hint mapped onto the engine's official visual
     class (1) or collision class (0).  A present
-    :class:`~unigym.scenes.primitives.ContactSpec` reuses the shared
+    :class:`~unigym.scenes.primitives.ContactIntentConfig` reuses the shared
     contact-kwarg interpreter.
 
     Args:

@@ -20,7 +20,7 @@ from ._guards import _require_unique
 
 if TYPE_CHECKING:
     from unigym.model import ModelIR
-    from unigym.sites import SiteSpec
+    from unigym.sites import SiteConfig
 
 
 def _fvec2(values) -> tuple[float, float]:
@@ -86,7 +86,7 @@ class AssetDefinition:
     """One generated prop asset: a body tree + declarations + solver hints.
 
     ``name`` is the prop identity the payload belongs to (the renderer
-    fail-fasts on a mismatch with the resolved PropSpec name).
+    fail-fasts on a mismatch with the resolved PropConfig name).
     ``meshes`` / ``textures`` / ``materials`` are the declaration tables
     (meshes S2.2, appearance S2.1): the renderer adds them to the child
     spec before the body tree, so the attach pass namespaces them (and
@@ -176,15 +176,15 @@ class AssetDefinition:
                     )
         validate_asset_definition(self)
 
-    def site_specs(self) -> dict[str, SiteSpec]:
-        """Return the asset's site poses as neutral ``{name: SiteSpec}``.
+    def site_specs(self) -> dict[str, SiteConfig]:
+        """Return the asset's site poses as neutral ``{name: SiteConfig}``.
 
         Body names are the payload tree names before the renderer's attach
         prefix; the MuJoCo inventory keeps them as owner-local facts.
         """
-        from unigym.sites import SiteSpec
+        from unigym.sites import SiteConfig
 
-        specs: dict[str, SiteSpec] = {}
+        specs: dict[str, SiteConfig] = {}
         for body in iter_asset_bodies(self):
             for site in body.sites:
                 if site.name in specs:
@@ -192,7 +192,7 @@ class AssetDefinition:
                         f"asset definition {self.name!r} declares duplicate site "
                         f"name {site.name!r}"
                     )
-                specs[site.name] = SiteSpec(
+                specs[site.name] = SiteConfig(
                     name=site.name,
                     body=body.name,
                     pos=_fvec3(site.pos),

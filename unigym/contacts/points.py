@@ -15,7 +15,7 @@ from typing import Protocol
 
 import numpy as np
 
-from unigym.contacts.base import ContactGroupSpec
+from unigym.contacts.base import ContactGroupConfig
 from unigym.contacts.inventory import ContactInventory, resolve_refs
 from unigym.model import ModelSet
 from unigym.query.errors import QueryCapabilityError, QueryReferenceError, QueryShapeError
@@ -76,7 +76,7 @@ class _ContactManagerFace(Protocol):
     """The contact manager surface the group resolver reads."""
 
     @property
-    def specs(self) -> Sequence[ContactGroupSpec]:
+    def specs(self) -> Sequence[ContactGroupConfig]:
         """Declared contact group specs in run order."""
         ...
 
@@ -245,7 +245,7 @@ def resolve_group(
     group: str,
     *,
     backend: str,
-) -> tuple[ContactGroupSpec, tuple[int, ...], tuple[int, ...]]:
+) -> tuple[ContactGroupConfig, tuple[int, ...], tuple[int, ...]]:
     """Resolve one declared group to ``(spec, sensor body ids, filter body ids)``."""
     if not isinstance(group, str) or not group:
         raise QueryShapeError("group", "a non-empty group name", repr(group))

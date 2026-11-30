@@ -7,14 +7,14 @@ import json
 import pytest
 
 from tests._support.backends import contact_factory
-from unigym.contacts.base import ContactGroupSpec
+from unigym.contacts.base import ContactGroupConfig
 from unigym.contacts.manager import build_contact_manager
 from unigym.contacts.refs import ContactBodyRef
 from unigym.contacts.config import parse_contact_config
 
 
 def _mixed_group():
-    return ContactGroupSpec(
+    return ContactGroupConfig(
         name="crate_hand",
         sensor_refs=[
             ContactBodyRef(owner="object", name="crate"),
@@ -49,10 +49,10 @@ def test_metadata_carries_refs_and_owners_and_is_json_safe():
 
 
 def test_mode_is_derived_from_filter_refs():
-    general = ContactGroupSpec(
+    general = ContactGroupConfig(
         name="g", sensor_refs=[{"owner": "object", "name": "crate"}], frame="world"
     )
-    pairwise = ContactGroupSpec(
+    pairwise = ContactGroupConfig(
         name="p",
         sensor_refs=[{"owner": "object", "name": "crate"}],
         filter_refs=[{"owner": "robot", "body": "tip"}],
@@ -74,7 +74,7 @@ def test_from_yaml_rejects_every_removed_key_with_a_teaching_error(key):
         key: ["legacy"],
     }
     with pytest.raises(ValueError, match="removed keys"):
-        ContactGroupSpec.from_yaml(entry)
+        ContactGroupConfig.from_yaml(entry)
 
 
 def test_from_yaml_rejects_the_legacy_reference_mappings():
@@ -86,19 +86,19 @@ def test_from_yaml_rejects_the_legacy_reference_mappings():
         }
         entry[field] = {"prop": "crate"}
         with pytest.raises(ValueError, match="legacy reference forms"):
-            ContactGroupSpec.from_yaml(entry)
+            ContactGroupConfig.from_yaml(entry)
 
 
 def test_from_yaml_rejects_string_body_lists():
     with pytest.raises(ValueError, match="must be a mapping"):
-        ContactGroupSpec.from_yaml({"name": "x", "sensor_refs": ["Prop_crate"], "frame": "world"})
+        ContactGroupConfig.from_yaml({"name": "x", "sensor_refs": ["Prop_crate"], "frame": "world"})
 
 
 def test_from_yaml_requires_sensor_refs_and_frame():
     with pytest.raises(ValueError, match="missing required keys"):
-        ContactGroupSpec.from_yaml({"name": "x", "frame": "world"})
+        ContactGroupConfig.from_yaml({"name": "x", "frame": "world"})
     with pytest.raises(ValueError, match="missing required keys"):
-        ContactGroupSpec.from_yaml(
+        ContactGroupConfig.from_yaml(
             {"name": "x", "sensor_refs": [{"owner": "object", "name": "crate"}]}
         )
 

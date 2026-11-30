@@ -9,7 +9,7 @@ from unigym.backends.shared.isaaclab3_common.cameras.cfg import (
     push_state_table_poses,
     read_frames,
 )
-from unigym.cameras.base import CameraSpec, depth_key, rgb_key
+from unigym.cameras.base import CameraRigConfig, depth_key, rgb_key
 from unigym.cameras.state import CameraStateTable
 
 
@@ -43,7 +43,7 @@ class _Sensor:
 
 def test_read_frames_normalizes_rgb_and_depth_layouts():
     """RGBA becomes (N,H,W,3) uint8 and (N,H,W) depth becomes (N,1,H,W) float32."""
-    spec = CameraSpec(name="cam", types=("rgb", "depth"), width=3, height=2)
+    spec = CameraRigConfig(name="cam", types=("rgb", "depth"), width=3, height=2)
     rgb = torch.arange(1 * 2 * 3 * 4, dtype=torch.uint8).reshape(1, 2, 3, 4)
     depth = torch.ones(1, 2, 3)
     sensor = _Sensor(
@@ -61,7 +61,7 @@ def test_read_frames_normalizes_rgb_and_depth_layouts():
 
 def test_read_frames_clones_the_annotator_buffer():
     """The returned frame owns its storage (annotator buffers are recycled)."""
-    spec = CameraSpec(name="cam", types=("rgb",), width=1, height=1)
+    spec = CameraRigConfig(name="cam", types=("rgb",), width=1, height=1)
     rgb = torch.tensor([[[[1, 2, 3]]]], dtype=torch.uint8)
     sensor = _Sensor({"rgb": _Proxy(rgb)})
 
@@ -73,7 +73,7 @@ def test_read_frames_clones_the_annotator_buffer():
 
 def test_read_frames_normalizes_the_declared_depth_background():
     """A finite no-hit sentinel becomes the manager's inf background."""
-    spec = CameraSpec(name="cam", types=("depth",), width=1, height=1)
+    spec = CameraRigConfig(name="cam", types=("depth",), width=1, height=1)
     depth = torch.tensor([[[0.0]]])
     sensor = _Sensor({"distance_to_camera": _Proxy(depth)})
 
