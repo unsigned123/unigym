@@ -91,7 +91,7 @@ def _build_env(
     from unigym.backends.isaaclab3_physx.env import Isaaclab3PhysxEnv
     from unigym.env.obs import ObservationConfig
     from unigym.robots.base import RobotProfile
-    from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
     from unigym.scenes.articulation import ArticulationSpec
 
@@ -133,7 +133,7 @@ def _build_env(
         )
     }
     controls = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (PolicyBinding(adapter="manual", groups=((ARTICULATION, ARTICULATION),)),),
         (articulation,),
         {ARTICULATION: profile},

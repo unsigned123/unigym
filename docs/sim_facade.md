@@ -182,7 +182,7 @@ This is config generation (visible before `build()` and carried in
 Actions use the ordered action template as an **authoring handle** at the
 facade. Each articulation handle carries a read-only `action_groups` mapping of
 `OrderedActionGroup` objects, and `Simulation` holds the global
-`OrderedActionSpec` built from those groups. A group fixes its authoring
+`OrderedActionConfig` built from those groups. A group fixes its authoring
 `(articulation, name)` identity, joint order, target kind and body/aux role; the
 same group name may appear on different articulations. The public facade
 behavior is unchanged: `act(group, ...)` still stages exactly one declared
@@ -214,7 +214,7 @@ the runtime value.
 - An `OrderedActionGroup` is an ownerless template: staging one that does not
   exactly equal a declared group is a `BindingError` (there is no
   `ForeignHandleError` ownership claim for action groups).
-- Every target is validated against the simulation's `OrderedActionSpec`: an
+- Every target is validated against the simulation's `OrderedActionConfig`: an
   unknown identity, a group whose joints/target differ from the template, a
   partial group, or a wrong value shape is a `BindingError` before staging.
 - At most one pending entry per `(articulation, group)` identity. `step()`

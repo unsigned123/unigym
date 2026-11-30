@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
     from unigym.run.api import Run
     from unigym.run.spec import RunSpec
-    from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec
+    from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig
     from unigym.world import World, _TerrainBuilder
 
 __all__ = ["SimulationBuilder"]
@@ -755,9 +755,9 @@ class SimulationBuilder:
         self,
         env: EnvBackend,
         spec: RunSpec,
-    ) -> tuple[tuple[ArticulationHandle, ...], OrderedActionSpec]:
+    ) -> tuple[tuple[ArticulationHandle, ...], OrderedActionConfig]:
         """Re-adopt config-mode handles and their action groups from the RunSpec."""
-        from unigym.runtime.actions import OrderedActionSpec
+        from unigym.runtime.actions import OrderedActionConfig
         from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
         articulations = getattr(env, "articulations", None)
@@ -841,7 +841,7 @@ class SimulationBuilder:
                 f"config-mode action groups name articulation(s) {unknown} that the "
                 f"live env does not publish; declared articulations: {sorted(declared_names)}"
             )
-        return tuple(handles), OrderedActionSpec(tuple(adopted))
+        return tuple(handles), OrderedActionConfig(tuple(adopted))
 
     def _adopt_config_cameras(self, spec: RunSpec) -> tuple[CameraHandle, ...]:
         """Re-adopt config-mode camera handles from the normalized config table."""
@@ -879,11 +879,11 @@ class SimulationBuilder:
             )
         return tuple(handles)
 
-    def _declared_action_spec(self) -> OrderedActionSpec:
+    def _declared_action_spec(self) -> OrderedActionConfig:
         """The global action template of the declared handles, in declaration order."""
-        from unigym.runtime.actions import OrderedActionSpec
+        from unigym.runtime.actions import OrderedActionConfig
 
-        return OrderedActionSpec(
+        return OrderedActionConfig(
             tuple(
                 group for handle in self._articulations for group in handle.action_groups.values()
             )

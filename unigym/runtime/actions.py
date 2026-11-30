@@ -28,17 +28,17 @@ This module must stay torch-only (importable by adapters/base.py without
 isaaclab/mujoco; the mujoco resolver imports mujoco lazily).
 
 The module also declares the ordered action templates
-(:class:`ActionDim` / :class:`OrderedActionGroup` / :class:`OrderedActionSpec`):
+(:class:`ActionDim` / :class:`OrderedActionGroup` / :class:`OrderedActionConfig`):
 a spec fixes the group order and each group's joint order, so a flattened
 action vector is stable and self-describing (``idx articulation group joint
-target``).  :meth:`OrderedActionSpec.unflatten` and
-:meth:`OrderedActionSpec.flatten` share the ``dim_table`` group-then-joint
+target``).  :meth:`OrderedActionConfig.unflatten` and
+:meth:`OrderedActionConfig.flatten` share the ``dim_table`` group-then-joint
 traversal and round-trip bit-identically (``flatten`` also accepts any
 NamedAction tuple order and any per-entry joint-name permutation).
 
 :class:`PolicyBinding` is the independent ownership/timing declaration, with
 the mapping parsers (:meth:`OrderedActionGroup.from_mapping`,
-:meth:`OrderedActionSpec.from_mapping`, :meth:`PolicyBinding.from_mapping`)
+:meth:`OrderedActionConfig.from_mapping`, :meth:`PolicyBinding.from_mapping`)
 for the authoring surface; the run layer consumes them at build time (control
 runtimes, adapter partition and :func:`resolve_control_dt`).
 """
@@ -74,7 +74,7 @@ __all__ = [
     "MujocoJointResolver",
     "NamedAction",
     "OrderedActionGroup",
-    "OrderedActionSpec",
+    "OrderedActionConfig",
     "PolicyBinding",
     "ResolvedJointTargets",
     "resolve_control_dt",
@@ -143,7 +143,7 @@ def _require_keys(
 # --------------------------------------------------------------------------- #
 @dataclass(frozen=True)
 class ActionDim:
-    """One flattened action dimension of an :class:`OrderedActionSpec`.
+    """One flattened action dimension of an :class:`OrderedActionConfig`.
 
     Attributes:
         index: zero-based position in the flattened action vector.
@@ -316,7 +316,7 @@ class ActionGroupValue:
 
 
 @dataclass(frozen=True)
-class OrderedActionSpec:
+class OrderedActionConfig:
     """A declaration-ordered sequence of action groups.
 
     Groups must be non-empty, their ``(articulation, name)`` identity unique,
@@ -330,24 +330,24 @@ class OrderedActionSpec:
     def __post_init__(self):
         if isinstance(self.groups, (str, bytes)) or not isinstance(self.groups, Sequence):
             raise ValueError(
-                "OrderedActionSpec.groups must be a sequence of OrderedActionGroup, "
+                "OrderedActionConfig.groups must be a sequence of OrderedActionGroup, "
                 f"got {type(self.groups).__name__}"
             )
         groups = tuple(self.groups)
         if not groups:
-            raise ValueError("OrderedActionSpec.groups must contain at least one group")
+            raise ValueError("OrderedActionConfig.groups must contain at least one group")
         identities: set[tuple[str, str]] = set()
         joint_owner: dict[tuple[str, str], str] = {}
         for group in groups:
             if not isinstance(group, OrderedActionGroup):
                 raise ValueError(
-                    "OrderedActionSpec.groups entries must be OrderedActionGroup, "
+                    "OrderedActionConfig.groups entries must be OrderedActionGroup, "
                     f"got {type(group).__name__}"
                 )
             identity = (group.articulation, group.name)
             if identity in identities:
                 raise ValueError(
-                    "OrderedActionSpec: duplicate group identity "
+                    "OrderedActionConfig: duplicate group identity "
                     f"(articulation, name)={identity!r}"
                 )
             identities.add(identity)
@@ -356,7 +356,7 @@ class OrderedActionSpec:
                 previous = joint_owner.get(key)
                 if previous is not None:
                     raise ValueError(
-                        f"OrderedActionSpec: articulation {group.articulation!r} has "
+                        f"OrderedActionConfig: articulation {group.articulation!r} has "
                         f"overlapping joints between groups {previous!r} and "
                         f"{group.name!r} (joint {joint!r})"
                     )
@@ -364,14 +364,14 @@ class OrderedActionSpec:
         object.__setattr__(self, "groups", groups)
 
     @classmethod
-    def from_mapping(cls, entries: Sequence[object]) -> OrderedActionSpec:
+    def from_mapping(cls, entries: Sequence[object]) -> OrderedActionConfig:
         """Build a spec from an ordered sequence of group declarations.
 
         Each entry may already be an :class:`OrderedActionGroup` or a mapping
         accepted by :meth:`OrderedActionGroup.from_mapping`.  Declared order
         is preserved.  Strings, bytes and mappings are rejected as the outer
         container (a spec is a sequence, not a single declaration), and
-        construction runs the regular :class:`OrderedActionSpec` validation.
+        construction runs the regular :class:`OrderedActionConfig` validation.
 
         Args:
             entries: Sequence of group declarations (mappings or groups).
@@ -387,7 +387,7 @@ class OrderedActionSpec:
         """
         if isinstance(entries, Mapping) or not _is_sequence(entries):
             raise TypeError(
-                "OrderedActionSpec.from_mapping expects a sequence of "
+                "OrderedActionConfig.from_mapping expects a sequence of "
                 "OrderedActionGroup or mapping entries, "
                 f"got {type(entries).__name__}"
             )
@@ -398,12 +398,12 @@ class OrderedActionSpec:
             elif _is_mapping(entry):
                 groups.append(
                     OrderedActionGroup.from_mapping(
-                        _require_mapping(entry, f"OrderedActionSpec.from_mapping entry {index}")
+                        _require_mapping(entry, f"OrderedActionConfig.from_mapping entry {index}")
                     )
                 )
             else:
                 raise TypeError(
-                    "OrderedActionSpec.from_mapping entry must be an "
+                    "OrderedActionConfig.from_mapping entry must be an "
                     f"OrderedActionGroup or mapping; entry {index} is "
                     f"{type(entry).__name__}"
                 )
@@ -466,16 +466,17 @@ class OrderedActionSpec:
         """
         if not isinstance(flat, torch.Tensor):
             raise TypeError(
-                "OrderedActionSpec.unflatten expects a torch tensor, " f"got {type(flat).__name__}"
+                "OrderedActionConfig.unflatten expects a torch tensor, "
+                f"got {type(flat).__name__}"
             )
         if flat.ndim != 2:
             raise ValueError(
-                "OrderedActionSpec.unflatten expects a (N, dim) tensor, "
+                "OrderedActionConfig.unflatten expects a (N, dim) tensor, "
                 f"got shape {tuple(flat.shape)}"
             )
         if flat.shape[1] != self.dim:
             raise ValueError(
-                f"OrderedActionSpec.unflatten expects {self.dim} action columns, "
+                f"OrderedActionConfig.unflatten expects {self.dim} action columns, "
                 f"got {flat.shape[1]} (shape {tuple(flat.shape)})"
             )
         return tuple(
@@ -514,7 +515,7 @@ class OrderedActionSpec:
         """
         if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
             raise TypeError(
-                "OrderedActionSpec.flatten expects a sequence of NamedAction, "
+                "OrderedActionConfig.flatten expects a sequence of NamedAction, "
                 f"got {type(actions).__name__}"
             )
         spans = self._group_spans()
@@ -523,7 +524,7 @@ class OrderedActionSpec:
             key = (group.articulation, frozenset(group.joints), group.target)
             if key in templates:
                 raise ValueError(
-                    "OrderedActionSpec.flatten: template identity "
+                    "OrderedActionConfig.flatten: template identity "
                     f"(articulation, joints, target)={key!r} is declared more "
                     "than once"
                 )
@@ -534,7 +535,7 @@ class OrderedActionSpec:
         for entry in actions:
             if not isinstance(entry, NamedAction):
                 raise TypeError(
-                    "OrderedActionSpec.flatten expects a sequence of NamedAction, "
+                    "OrderedActionConfig.flatten expects a sequence of NamedAction, "
                     f"got {type(entry).__name__} entry"
                 )
             joint_set = frozenset(entry.joint_names)
@@ -548,7 +549,7 @@ class OrderedActionSpec:
             ]
             if not candidates:
                 raise ValueError(
-                    "OrderedActionSpec.flatten: entry "
+                    "OrderedActionConfig.flatten: entry "
                     f"(articulation={entry.articulation!r}, "
                     f"joints={list(entry.joint_names)}, kind={entry.kind!r}) "
                     f"matches no spec template; accepted templates "
@@ -556,7 +557,7 @@ class OrderedActionSpec:
                 )
             if len(candidates) > 1:
                 raise ValueError(
-                    "OrderedActionSpec.flatten: entry "
+                    "OrderedActionConfig.flatten: entry "
                     f"(articulation={entry.articulation!r}, "
                     f"joints={list(entry.joint_names)}, kind={entry.kind!r}) "
                     "matches more than one spec template; the spec template "
@@ -566,7 +567,7 @@ class OrderedActionSpec:
             key = (group.articulation, frozenset(group.joints), group.target)
             if key in matched:
                 raise ValueError(
-                    "OrderedActionSpec.flatten: template "
+                    "OrderedActionConfig.flatten: template "
                     f"(articulation={group.articulation!r}, "
                     f"joints={list(group.joints)}) is matched by more than one "
                     "NamedAction entry"
@@ -580,7 +581,7 @@ class OrderedActionSpec:
         ]
         if missing:
             raise ValueError(
-                "OrderedActionSpec.flatten: NamedAction entries leave spec "
+                "OrderedActionConfig.flatten: NamedAction entries leave spec "
                 f"templates unaddressed: {missing}; accepted templates "
                 f"(articulation, joints, target): {accepted}"
             )
@@ -597,7 +598,7 @@ class OrderedActionSpec:
             entry = matched[key]
             if entry.num_envs != reference.num_envs:
                 raise ValueError(
-                    "OrderedActionSpec.flatten: template "
+                    "OrderedActionConfig.flatten: template "
                     f"(articulation={group.articulation!r}, "
                     f"joints={list(group.joints)}) has {entry.num_envs} env "
                     f"rows but the first template has {reference.num_envs}; "
@@ -605,7 +606,7 @@ class OrderedActionSpec:
                 )
             if entry.values.dtype != reference.values.dtype:
                 raise ValueError(
-                    "OrderedActionSpec.flatten: template "
+                    "OrderedActionConfig.flatten: template "
                     f"(articulation={group.articulation!r}, "
                     f"joints={list(group.joints)}) values dtype "
                     f"{entry.values.dtype} differs from the first template's "
@@ -613,7 +614,7 @@ class OrderedActionSpec:
                 )
             if entry.values.device != reference.values.device:
                 raise ValueError(
-                    "OrderedActionSpec.flatten: template "
+                    "OrderedActionConfig.flatten: template "
                     f"(articulation={group.articulation!r}, "
                     f"joints={list(group.joints)}) values device "
                     f"{entry.values.device} differs from the first template's "
@@ -662,21 +663,21 @@ class OrderedActionSpec:
         """
         if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
             raise TypeError(
-                "OrderedActionSpec.project_groups expects a sequence of NamedAction, "
+                "OrderedActionConfig.project_groups expects a sequence of NamedAction, "
                 f"got {type(actions).__name__}"
             )
         columns: dict[tuple[str, str], tuple[NamedAction, int]] = {}
         for entry in actions:
             if not isinstance(entry, NamedAction):
                 raise TypeError(
-                    "OrderedActionSpec.project_groups expects a sequence of "
+                    "OrderedActionConfig.project_groups expects a sequence of "
                     f"NamedAction, got {type(entry).__name__} entry"
                 )
             for column, joint in enumerate(entry.joint_names):
                 key = (entry.articulation, joint)
                 if key in columns:
                     raise ValueError(
-                        "OrderedActionSpec.project_groups: articulation "
+                        "OrderedActionConfig.project_groups: articulation "
                         f"{key[0]!r} joint {key[1]!r} is addressed by more than "
                         "one action column"
                     )
@@ -690,14 +691,14 @@ class OrderedActionSpec:
                 found = columns.get(key)
                 if found is None:
                     raise ValueError(
-                        "OrderedActionSpec.project_groups: articulation "
+                        "OrderedActionConfig.project_groups: articulation "
                         f"{key[0]!r} joint {key[1]!r} is not addressed by any "
                         "action entry"
                     )
                 entry, column = found
                 if entry.kind != group.target:
                     raise ValueError(
-                        "OrderedActionSpec.project_groups: articulation "
+                        "OrderedActionConfig.project_groups: articulation "
                         f"{key[0]!r} joint {key[1]!r} has action kind "
                         f"{entry.kind!r} but the template expects target "
                         f"{group.target!r}"
@@ -724,7 +725,7 @@ class OrderedActionSpec:
         groups = ", ".join(
             f"{group.articulation}/{group.name}:{len(group.joints)}" for group in self.groups
         )
-        return f"OrderedActionSpec(dim={self.dim}, groups=[{groups}])"
+        return f"OrderedActionConfig(dim={self.dim}, groups=[{groups}])"
 
 
 # --------------------------------------------------------------------------- #

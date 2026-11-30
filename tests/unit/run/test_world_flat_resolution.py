@@ -5,11 +5,11 @@ from __future__ import annotations
 from unigym.actuators.ir import ActuationGroup
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
+from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
 from unigym.world import World
 
 JOINTS = ("shoulder", "elbow")
-ACTION_SPEC = OrderedActionSpec.from_mapping(
+ACTION_SPEC = OrderedActionConfig.from_mapping(
     [
         {
             "name": "tiny",

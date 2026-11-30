@@ -19,10 +19,10 @@ from unigym.run.spec import require_backend_name
 
 if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
-    from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
     from unigym.world import World
 
-    ActionSpecInput: TypeAlias = OrderedActionSpec | Sequence[Mapping[str, JsonValue]]
+    ActionSpecInput: TypeAlias = OrderedActionConfig | Sequence[Mapping[str, JsonValue]]
     PolicyInput: TypeAlias = Sequence[PolicyBinding | Mapping[str, JsonValue]]
 
 
@@ -114,10 +114,10 @@ def _float_list(values: Iterable[object]) -> list[JsonValue]:
 
 
 def _action_spec_payload(value: ActionSpecInput) -> list[JsonValue]:
-    """Materialize an ``OrderedActionSpec`` or sequence as a JSON group list."""
-    from unigym.runtime.actions import OrderedActionSpec
+    """Materialize an ``OrderedActionConfig`` or sequence as a JSON group list."""
+    from unigym.runtime.actions import OrderedActionConfig
 
-    if isinstance(value, OrderedActionSpec):
+    if isinstance(value, OrderedActionConfig):
         return [
             {
                 "name": group.name,
@@ -173,7 +173,7 @@ def _explicit_action_authoring(
         raise NotImplementedError(
             "Run(robot=<RobotProfile>) requires explicit action_spec= and "
             "policies=; the profile path never derives an action layout from "
-            "the body joint set (declare an OrderedActionSpec and PolicyBinding "
+            "the body joint set (declare an OrderedActionConfig and PolicyBinding "
             "tuple, or use the legacy string/mapping robot form)"
         )
     return action_spec, policies

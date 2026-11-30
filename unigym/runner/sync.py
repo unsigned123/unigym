@@ -50,7 +50,7 @@ from unigym.runtime.actions import (
     LEGAL_ACTION_KINDS,
     NamedAction,
     OrderedActionGroup,
-    OrderedActionSpec,
+    OrderedActionConfig,
 )
 from unigym.runtime.bridge import RewindBoundary
 from unigym.values import StepValues, ValueStore, ValueView
@@ -405,7 +405,7 @@ class SyncRunner:
         # bundle data only -- never an action identity and never backend input.
         self.action_groups = None if not action_groups else tuple(action_groups)
         self._action_spec = (
-            None if self.action_groups is None else OrderedActionSpec(self.action_groups)
+            None if self.action_groups is None else OrderedActionConfig(self.action_groups)
         )
         self.total_steps = int(cfg["collect"]["steps"])
         # rewind seam: the resumable loop counter + the snapshot's

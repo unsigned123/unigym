@@ -78,11 +78,11 @@ if TYPE_CHECKING:
     from unigym.run._spec.inputs import _FromConfigKwargs
     from unigym.runner.base import Runner, StepResult
     from unigym.runner.sync_config import SyncConfig
-    from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import NamedAction, OrderedActionConfig, PolicyBinding
     from unigym.runtime.bridge import Bridge
     from unigym.world import World
 
-    ActionSpecInput: TypeAlias = OrderedActionSpec | Sequence[Mapping[str, JsonValue]]
+    ActionSpecInput: TypeAlias = OrderedActionConfig | Sequence[Mapping[str, JsonValue]]
     PolicyInput: TypeAlias = Sequence[PolicyBinding | Mapping[str, JsonValue]]
 
 
@@ -149,7 +149,7 @@ class Run:
             (w, x, y, z)}``) written on the robot articulation entry.  The
             world never owns a robot or its spawn.
         action_spec: Explicit action layout for the profile path (an
-            ``OrderedActionSpec`` or its group mappings).  Required with
+            ``OrderedActionConfig`` or its group mappings).  Required with
             ``robot=<RobotProfile>``; the profile path never derives it from
             the body joint set.
         policies: Explicit ``PolicyBinding`` sequence for the profile path.

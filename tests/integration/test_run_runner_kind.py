@@ -14,12 +14,12 @@ from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
 from unigym.run.spec import RunnerKind
 from unigym.runner.external import ExternalRunner
-from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
+from unigym.runtime.actions import NamedAction, OrderedActionConfig, PolicyBinding
 from unigym.world import World
 
 _JOINTS = ("shoulder", "elbow")
 _TINY_ARM = Path(__file__).resolve().parents[1] / "_support" / "data" / "tiny_arm.xml"
-_ACTION_SPEC = OrderedActionSpec.from_mapping(
+_ACTION_SPEC = OrderedActionConfig.from_mapping(
     [
         {
             "name": "tiny",

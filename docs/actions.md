@@ -2,7 +2,7 @@
 
 An action surface has two halves:
 
-- an **authoring template**: `OrderedActionGroup` / `OrderedActionSpec`, which
+- an **authoring template**: `OrderedActionGroup` / `OrderedActionConfig`, which
   fixes declaration order, per-group joint order and target kind;
 - **self-describing runtime values**: `NamedAction` /
   `tuple[NamedAction, ...]`, whose every column is addressed by its owning
@@ -45,7 +45,7 @@ The template types are unchanged and are authoring-only:
 | Type | Fields | Role |
 | --- | --- | --- |
 | `OrderedActionGroup` | `name`, `articulation`, `joints`, `target`, `role` | One named, declaration-ordered group. `role` is `body` or `aux` (default `aux`) and is never inferred from the name. |
-| `OrderedActionSpec` | `groups` | A declaration-ordered sequence of groups. |
+| `OrderedActionConfig` | `groups` | A declaration-ordered sequence of groups. |
 | `ActionDim` | `index`, `articulation`, `group`, `joint`, `target` | One flat-layout row. Its `group` is an authoring label. |
 
 A template group is still an **authoring handle**: it names a joint batch, its
@@ -59,7 +59,7 @@ is an *actuation* selector and `OrderedActionGroup.from_mapping` rejects it.
 
 ## Order semantics
 
-`OrderedActionSpec` preserves declaration order. Flattening walks:
+`OrderedActionConfig` preserves declaration order. Flattening walks:
 
 1. every group in `spec.groups` order, then
 2. every joint in that group's `joints` order.
@@ -93,7 +93,7 @@ Three independent rules follow:
 - The order of each `NamedAction.joint_names` **is** semantic: it is the
   column order of `values`, one-to-one. Reordering `joint_names` without
   reordering the matching value columns changes the commanded action.
-- `OrderedActionSpec.flatten` accepts any tuple order and any per-entry
+- `OrderedActionConfig.flatten` accepts any tuple order and any per-entry
   permutation of a template group's joint names, and restores template order.
 
 ## Converting: `unflatten` and `flatten`
@@ -104,10 +104,10 @@ in declaration order:
 ```python
 import torch
 
-from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionSpec
+from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionConfig
 
 JOINTS = ("hip_joint", "knee_joint", "ankle_joint")
-spec = OrderedActionSpec(
+spec = OrderedActionConfig(
     (
         OrderedActionGroup("legs", "go1", JOINTS, "position", role="body"),
         OrderedActionGroup("legs", "go2", JOINTS, "position", role="body"),
@@ -159,7 +159,7 @@ rows = spec.dim_table()          # tuple[ActionDim, ...]
 assert [row.index for row in rows] == list(range(spec.dim))
 assert (rows[0].articulation, rows[0].group, rows[0].joint) == ("go1", "legs", JOINTS[0])
 assert spec.dim == sum(len(group.joints) for group in spec.groups)
-assert repr(spec).startswith("OrderedActionSpec(dim=")
+assert repr(spec).startswith("OrderedActionConfig(dim=")
 print(spec)                      # the idx/articulation/group/joint/target table
 ```
 
@@ -175,12 +175,12 @@ group = OrderedActionGroup.from_mapping(
         "role": "body",
     }
 )
-spec = OrderedActionSpec.from_mapping([group])
+spec = OrderedActionConfig.from_mapping([group])
 ```
 
 ## Authoring projection: `project_groups`
 
-`OrderedActionSpec.project_groups(actions)` returns one `ActionGroupValue` per
+`OrderedActionConfig.project_groups(actions)` returns one `ActionGroupValue` per
 template group, in declaration order:
 
 ```python
@@ -265,7 +265,7 @@ GO_JOINTS = (
     "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint",
 )
 
-spec = OrderedActionSpec(
+spec = OrderedActionConfig(
     (
         OrderedActionGroup("legs", "go1", GO_JOINTS, "position", role="body"),
         OrderedActionGroup("legs", "go2", GO_JOINTS, "position", role="body"),
@@ -525,7 +525,7 @@ Construction checks the tensor shape, kind and name/column agreement; it does
 not clip, reorder or validate values against a spec. Coverage is checked by the
 consumer:
 
-- `OrderedActionSpec.flatten` requires every template group to be matched
+- `OrderedActionConfig.flatten` requires every template group to be matched
   exactly once by `(articulation, joint-name set, kind)`, any tuple order and a
   per-entry permutation.
 - `SyncRunner` requires exactly the adapter-owned `(articulation, joint)`
@@ -537,7 +537,7 @@ consumer:
   before `step()`.
 
 The safe way to change column order is to reorder the value columns together
-with `joint_names`, or to go through `OrderedActionSpec.flatten`, which restores
+with `joint_names`, or to go through `OrderedActionConfig.flatten`, which restores
 template order by name.
 
 ## Collect metadata and recorded columns

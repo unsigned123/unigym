@@ -17,9 +17,9 @@ from unigym._typing import JsonValue, is_json_object, is_object_sequence
 
 if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
-    from unigym.runtime.actions import OrderedActionSpec
+    from unigym.runtime.actions import OrderedActionConfig
 
-    ActionSpecInput: TypeAlias = OrderedActionSpec | Sequence[Mapping[str, JsonValue]]
+    ActionSpecInput: TypeAlias = OrderedActionConfig | Sequence[Mapping[str, JsonValue]]
 
 __all__ = ["declare_passive_joints"]
 
@@ -59,7 +59,7 @@ def declare_passive_joints(
     Args:
         entry: One ``articulations[]`` mapping (mutated in place).
         action_spec: The emitted top-level ``action_spec`` groups (a
-            sequence of mappings or a complete ``OrderedActionSpec``).
+            sequence of mappings or a complete ``OrderedActionConfig``).
         profile: An optional complete ``RobotProfile``; when absent the
             entry's registry declaration is resolved instead.
     """

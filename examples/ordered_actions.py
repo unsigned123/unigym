@@ -21,7 +21,7 @@ import torch
 from unigym.runtime.actions import (
     NamedAction,
     OrderedActionGroup,
-    OrderedActionSpec,
+    OrderedActionConfig,
     PolicyBinding,
     resolve_control_dt,
 )
@@ -44,7 +44,7 @@ GO_JOINTS = (
 
 def main() -> None:
     """Run the conversion and ownership examples."""
-    spec = OrderedActionSpec(
+    spec = OrderedActionConfig(
         (
             OrderedActionGroup("legs", "go1", GO_JOINTS, "position", role="body"),
             OrderedActionGroup("legs", "go2", GO_JOINTS, "position", role="body"),

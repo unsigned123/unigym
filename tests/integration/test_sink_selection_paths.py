@@ -61,7 +61,7 @@ def _run_declaration(
     from unigym.assets.asset_ref import AssetRef
     from unigym.robots.base import BodyBinding, RobotProfile
     from unigym.run.api import Run
-    from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
     from unigym.world import World
 
     world = world_dir / ("missing_world.xml" if missing_world else "world.xml")
@@ -86,7 +86,7 @@ def _run_declaration(
             ),
         ),
     )
-    action_spec = OrderedActionSpec.from_mapping(
+    action_spec = OrderedActionConfig.from_mapping(
         [
             {
                 "name": "tiny",

@@ -1,4 +1,4 @@
-"""OrderedActionSpec: declaration-ordered, overlap-free action templates."""
+"""OrderedActionConfig: declaration-ordered, overlap-free action templates."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from unigym.runtime.actions import (
     ActionGroupValue,
     NamedAction,
     OrderedActionGroup,
-    OrderedActionSpec,
+    OrderedActionConfig,
     PolicyBinding,
 )
 
@@ -22,7 +22,7 @@ def _group(name="body", articulation="g1", joints=("hip", "knee"), target="posit
 
 
 def _spec(*groups):
-    return OrderedActionSpec(groups=groups)
+    return OrderedActionConfig(groups=groups)
 
 
 def test_spec_preserves_group_and_joint_order():
@@ -111,7 +111,7 @@ def test_overlapping_joints_within_one_articulation_are_rejected():
 
 def test_spec_requires_at_least_one_group():
     with pytest.raises(ValueError, match="at least one group"):
-        OrderedActionSpec(groups=())
+        OrderedActionConfig(groups=())
 
 
 def test_action_dim_accepts_valid_row():
@@ -212,14 +212,14 @@ def test_repr_is_a_concise_summary():
     )
 
     text = repr(spec)
-    assert "OrderedActionSpec" in text
+    assert "OrderedActionConfig" in text
     assert "dim=3" in text
     assert "g1/body:2" in text
     assert "g1/hand:1" in text
 
 
 # --------------------------------------------------------------------------- #
-# OrderedActionSpec <-> NamedAction conversion
+# OrderedActionConfig <-> NamedAction conversion
 # --------------------------------------------------------------------------- #
 JOINTS = ("hip_joint", "knee_joint", "ankle_joint")
 
@@ -558,7 +558,7 @@ def test_group_from_mapping_requires_mapping():
 
 def test_spec_from_mapping_accepts_mappings_and_groups_in_declared_order():
     """Spec parsing preserves the declared group order across entry kinds."""
-    spec = OrderedActionSpec.from_mapping(
+    spec = OrderedActionConfig.from_mapping(
         [
             _group_mapping(name="body", articulation="g1", joints=["hip"]),
             OrderedActionGroup("hand", "g1", ("finger",), "effort"),
@@ -578,7 +578,7 @@ def test_spec_from_mapping_accepts_mappings_and_groups_in_declared_order():
 def test_spec_from_mapping_rejects_empty_sequence():
     """An empty group sequence fails spec construction."""
     with pytest.raises(ValueError, match="at least one group"):
-        OrderedActionSpec.from_mapping([])
+        OrderedActionConfig.from_mapping([])
 
 
 @pytest.mark.parametrize(
@@ -589,25 +589,25 @@ def test_spec_from_mapping_rejects_empty_sequence():
 def test_spec_from_mapping_rejects_strings_bytes_and_mappings(entries):
     """Strings, bytes and a single mapping are not valid spec containers."""
     with pytest.raises(TypeError, match="expects a sequence"):
-        OrderedActionSpec.from_mapping(entries)
+        OrderedActionConfig.from_mapping(entries)
 
 
 def test_spec_from_mapping_rejects_non_sequence():
     """A non-sequence spec container is rejected."""
     with pytest.raises(TypeError, match="expects a sequence"):
-        OrderedActionSpec.from_mapping(42)
+        OrderedActionConfig.from_mapping(42)
 
 
 def test_spec_from_mapping_rejects_unknown_entry_type():
     """An entry that is neither a group nor a mapping is rejected by index."""
     with pytest.raises(TypeError, match="OrderedActionGroup or mapping"):
-        OrderedActionSpec.from_mapping([_group_mapping(), object()])
+        OrderedActionConfig.from_mapping([_group_mapping(), object()])
 
 
 def test_spec_from_mapping_propagates_group_validation():
     """Duplicate identities are caught by the group validation."""
     with pytest.raises(ValueError, match="duplicate group identity"):
-        OrderedActionSpec.from_mapping([_group_mapping(), _group_mapping()])
+        OrderedActionConfig.from_mapping([_group_mapping(), _group_mapping()])
 
 
 def test_binding_from_mapping_normalizes_groups():
@@ -697,7 +697,7 @@ def test_binding_from_mapping_requires_mapping():
 
 def test_policy_binding_group_order_follows_declaration_not_spec_order():
     """Binding identities keep declaration order and are not aligned to spec order."""
-    spec = OrderedActionSpec.from_mapping(
+    spec = OrderedActionConfig.from_mapping(
         [
             _group_mapping(name="body", joints=["hip"]),
             _group_mapping(name="hand", joints=["finger"]),
@@ -713,14 +713,14 @@ def test_policy_binding_group_order_follows_declaration_not_spec_order():
 def test_policy_binding_declares_groups_without_a_run_or_spec():
     """A binding names identities independently of any spec or run object."""
     binding = PolicyBinding.from_mapping(_binding_mapping(groups=[["g1", "body"], ["g2", "hand"]]))
-    spec = OrderedActionSpec.from_mapping([_group_mapping()])
+    spec = OrderedActionConfig.from_mapping([_group_mapping()])
 
     assert binding.groups == (("g1", "body"), ("g2", "hand"))
     assert ("g2", "hand") not in {(group.articulation, group.name) for group in spec.groups}
 
 
 # --------------------------------------------------------------------------- #
-# OrderedActionSpec.project_groups (tolerant authoring projection)
+# OrderedActionConfig.project_groups (tolerant authoring projection)
 # --------------------------------------------------------------------------- #
 def _named(articulation, joint_names, values, *, kind="position"):
     return NamedAction(

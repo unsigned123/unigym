@@ -8,7 +8,7 @@ import torch
 from unigym.run.api import Run
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.runner.base import StepResult
-from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec
+from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig
 from unigym.sim import (
     ArticulationHandle,
     Control,
@@ -65,7 +65,7 @@ def _sim(*, runner: FakeRunner | None = None, num_envs: int = 2) -> Simulation:
         world=World.base(mjcf="world.xml"),
         articulations=(handle,),
         cameras=(),
-        action_spec=OrderedActionSpec(tuple(handle.action_groups.values())),
+        action_spec=OrderedActionConfig(tuple(handle.action_groups.values())),
         runner=live,
         env=live.env,
         run=run,

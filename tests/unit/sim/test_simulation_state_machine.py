@@ -11,7 +11,7 @@ from unigym.env.obs import ObsSnapshot, ObservationSchema
 from unigym.run.api import Run
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.runner.base import Runner, StepResult
-from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionSpec
+from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionConfig
 from unigym.sim import (
     ArticulationHandle,
     Control,
@@ -54,9 +54,9 @@ def _handle(owner: object, name: str = "arm", group: str = "arm") -> Articulatio
     )
 
 
-def _singleton_spec(handle: ArticulationHandle) -> OrderedActionSpec:
+def _singleton_spec(handle: ArticulationHandle) -> OrderedActionConfig:
     """The global template of one handle."""
-    return OrderedActionSpec(tuple(handle.action_groups.values()))
+    return OrderedActionConfig(tuple(handle.action_groups.values()))
 
 
 def _sim(
@@ -70,7 +70,7 @@ def _sim(
     token = object() if owner is None else owner
     declared = (_handle(token),) if handles is None else handles
     live = FakeRunner(num_envs=num_envs) if runner is None else runner
-    spec = OrderedActionSpec(
+    spec = OrderedActionConfig(
         tuple(group for handle in declared for group in handle.action_groups.values())
     )
     run = Run(
@@ -188,7 +188,7 @@ def test_same_group_name_on_two_articulations_is_distinct() -> None:
         world=World.base(mjcf="world.xml"),
         articulations=(left, right),
         cameras=(),
-        action_spec=OrderedActionSpec((left.action_groups["body"], right.action_groups["body"])),
+        action_spec=OrderedActionConfig((left.action_groups["body"], right.action_groups["body"])),
         runner=runner,
         env=runner.env,
         run=_run(),

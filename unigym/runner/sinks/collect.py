@@ -42,7 +42,7 @@ from unigym.runtime.actions import (
     ActionGroupValue,
     NamedAction,
     OrderedActionGroup,
-    OrderedActionSpec,
+    OrderedActionConfig,
 )
 from unigym.runtime.controllers import ControlKey, ResolvedControl
 
@@ -244,7 +244,7 @@ class CollectSink:
         # test doubles; the build path always supplies the effective groups.
         self._effective_groups = None if not action_groups else tuple(action_groups)
         self._action_spec = (
-            None if self._effective_groups is None else OrderedActionSpec(self._effective_groups)
+            None if self._effective_groups is None else OrderedActionConfig(self._effective_groups)
         )
         self._action_groups: list | None = (
             None
@@ -295,7 +295,7 @@ class CollectSink:
         """Freeze the contract from a runner-supplied projection (fallback path)."""
         groups = tuple(value.group for value in projection)
         self._effective_groups = groups
-        self._action_spec = OrderedActionSpec(groups) if groups else None
+        self._action_spec = OrderedActionConfig(groups) if groups else None
         self._action_groups = None if not groups else action_group_contract(groups)
         if self._action_groups is not None:
             self.writer.meta["action_groups"] = self._action_groups

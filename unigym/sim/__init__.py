@@ -9,7 +9,7 @@ records, published camera frames and ``contact/`` tensors).
 Actions are expressed with the ordered action template
 (:class:`~unigym.runtime.actions.OrderedActionGroup`): each articulation handle
 carries its action groups, and ``Simulation`` holds the global
-:class:`~unigym.runtime.actions.OrderedActionSpec` they must match.
+:class:`~unigym.runtime.actions.OrderedActionConfig` they must match.
 
 The tested coverage extends to ``num_envs`` in ``{1, 2, 3}`` on ``mujoco``
 and targeted ``{1, 2}`` on ``isaaclab2`` (full dog lane unverified): explicit

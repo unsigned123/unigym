@@ -33,7 +33,7 @@ from unigym.actuator_law import ACTUATOR_LAW_REGISTRY
 from unigym.actuators.ir import ResolvedActuationGroup
 
 from unigym.robots.base import CanonicalBodyId
-from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec, PolicyBinding
+from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
 from unigym.runtime.controls import (
     CONTROL_DRIVES,
     DRIVE_TARGET,
@@ -676,11 +676,11 @@ def validate_policy_bindings(
 def validate_action_coverage(
     articulations: Iterable[ArticulationSpec] | None,
     profiles: AbcMapping[str, RobotProfile] | None,
-    action_spec: OrderedActionSpec,
+    action_spec: OrderedActionConfig,
 ) -> None:
     """Validate the joint-authoritative action coverage of every articulation (§4).
 
-    Driven joints come from the authored :class:`OrderedActionSpec` groups,
+    Driven joints come from the authored :class:`OrderedActionConfig` groups,
     never from a control row label used as an action identity.  For EVERY
     declared articulation (including ones with no action group):
 
@@ -763,7 +763,7 @@ def validate_action_coverage(
 
 
 def build_control_runtimes(
-    action_spec: OrderedActionSpec,
+    action_spec: OrderedActionConfig,
     policies: Sequence[PolicyBinding],
     articulations: Sequence[ArticulationSpec] | None,
     profiles: Mapping[str, RobotProfile] | None,

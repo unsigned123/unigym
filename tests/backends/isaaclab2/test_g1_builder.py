@@ -255,7 +255,7 @@ def test_g1_contact_all_materializes_the_robot_inventory(g1_usd):
     from unigym.backends.isaaclab2.body_inventory import robot_body_inventory
     from unigym.contacts.manager import build_contact_manager
     from unigym.actuators.ir import resolve_actuation_groups
-    from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
 
     inventory = robot_body_inventory(g1_usd)
@@ -304,7 +304,7 @@ def test_g1_contact_all_materializes_the_robot_inventory(g1_usd):
         )
     }
     controls = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (PolicyBinding(adapter="manual", groups=((ARTICULATION, ARTICULATION),)),),
         (spec,),
         {ARTICULATION: profile},
@@ -370,7 +370,7 @@ def test_g1_builds_and_resets_a_real_isaaclab_env(g1_usd):
     from unigym.backends.isaaclab2.env import IsaaclabEnv
     from unigym.env.obs import ObservationConfig
     from unigym.actuators.ir import resolve_actuation_groups
-    from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
 
     profile = _profile()
@@ -390,7 +390,7 @@ def test_g1_builds_and_resets_a_real_isaaclab_env(g1_usd):
         )
     }
     controls = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (PolicyBinding(adapter="manual", groups=((ARTICULATION, ARTICULATION),)),),
         (spec,),
         {ARTICULATION: profile},

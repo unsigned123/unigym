@@ -8,7 +8,7 @@ from unigym.actuators import ActuationError, ActuationGroup
 from unigym.robots.base import RobotProfile
 from unigym.actuators.config import reject_removed_actuator_sources
 from unigym.run._spec.actuation import build_actuation_plans
-from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec
+from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig
 from unigym.scenes.articulation import ArticulationSpec, JointSpec
 
 
@@ -30,8 +30,8 @@ def _action(name: str, art: str, joints: tuple[str, ...], target: str = "positio
     return OrderedActionGroup(name=name, articulation=art, joints=joints, target=target)
 
 
-def _spec(*groups: OrderedActionGroup) -> OrderedActionSpec:
-    return OrderedActionSpec(tuple(groups))
+def _spec(*groups: OrderedActionGroup) -> OrderedActionConfig:
+    return OrderedActionConfig(tuple(groups))
 
 
 def _group(name: str = "body", joints=("shoulder", "elbow"), law="standard_pd") -> ActuationGroup:

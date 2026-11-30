@@ -186,7 +186,7 @@ def _two_articulation_env(
     from unigym.env.obs import ObservationConfig
     from unigym.backends.mujoco.env import MujocoEnv
     from unigym.robots.base import BodyBinding, RobotProfile
-    from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
     from unigym.scenes.articulation import ArticulationSpec
 
@@ -267,7 +267,7 @@ def _two_articulation_env(
         for spec in specs
     }
     controls = build_control_runtimes(
-        OrderedActionSpec(tuple(groups)),
+        OrderedActionConfig(tuple(groups)),
         (PolicyBinding(adapter="manual", groups=tuple((g.articulation, g.name) for g in groups)),),
         tuple(specs),
         profiles,

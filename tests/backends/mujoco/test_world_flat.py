@@ -16,7 +16,7 @@ from unigym.assets.asset_ref import AssetRef
 from unigym.errors import ConfigError
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
+from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
 from unigym.world import World
 
 ACTUATION = [
@@ -28,7 +28,7 @@ ACTUATION = [
     }
 ]
 
-ACTION_SPEC = OrderedActionSpec.from_mapping(
+ACTION_SPEC = OrderedActionConfig.from_mapping(
     [
         {
             "name": "legs",

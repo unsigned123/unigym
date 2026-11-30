@@ -130,7 +130,7 @@ def test_two_real_articulations_read_independent_per_articulation_contact_all(
     from unigym.backends.isaaclab2.body_inventory import robot_body_inventory
     from unigym.contacts.manager import build_contact_manager
     from unigym.actuators.ir import resolve_actuation_groups
-    from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
 
     cart_profile = _cartpole_profile()
@@ -194,7 +194,7 @@ def test_two_real_articulations_read_independent_per_articulation_contact_all(
         ),
     }
     controls = build_control_runtimes(
-        OrderedActionSpec((cart_action, g1_action)),
+        OrderedActionConfig((cart_action, g1_action)),
         (
             PolicyBinding(
                 adapter="manual",

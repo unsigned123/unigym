@@ -50,7 +50,7 @@ def build_tiny_env(
     from unigym.env.obs import ObservationConfig
     from unigym.backends.mjwarp.env import MjwarpEnv
     from unigym.robots.base import BodyBinding, RobotProfile
-    from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
     from unigym.scenes.articulation import ArticulationSpec
 
@@ -91,7 +91,7 @@ def build_tiny_env(
         joints=JOINT_ORDER,
     )
     controls = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (PolicyBinding(adapter="manual", groups=((ARTICULATION, CONTROL),)),),
         (articulation,),
         {ARTICULATION: profile},

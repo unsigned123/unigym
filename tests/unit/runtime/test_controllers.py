@@ -19,7 +19,7 @@ from unigym.registration import reset_registration
 from unigym.robots.base import RobotProfile
 from unigym.runtime.actions import (
     OrderedActionGroup,
-    OrderedActionSpec,
+    OrderedActionConfig,
     PolicyBinding,
     resolve_control_dt,
 )
@@ -84,7 +84,7 @@ def _build(groups, art, profile, *, policies=None, law="standard_pd"):
         policies = (_binding(groups=tuple((g.articulation, g.name) for g in groups)),)
     plans = _plans(groups[0], art, law=law) if groups else {}
     return build_control_runtimes(
-        OrderedActionSpec(groups),
+        OrderedActionConfig(groups),
         tuple(policies),
         (art,),
         {"arm": profile},
@@ -340,7 +340,7 @@ def test_build_control_runtimes_rejects_uncovered_joint():
 
     with pytest.raises(ControlError, match="no actuation group covers"):
         build_control_runtimes(
-            OrderedActionSpec((group,)),
+            OrderedActionConfig((group,)),
             (_binding(),),
             (arm,),
             {"arm": _profile({"body": ("a",)}, {"a": 0.0})},
@@ -350,7 +350,7 @@ def test_build_control_runtimes_rejects_uncovered_joint():
 
 def _unused_spec():
     """A spec with no group on the target articulation (zero driven joints)."""
-    return OrderedActionSpec((OrderedActionGroup("noop", "other", ("x",), "position"),))
+    return OrderedActionConfig((OrderedActionGroup("noop", "other", ("x",), "position"),))
 
 
 def _coverage_case(kind: str):
@@ -358,7 +358,7 @@ def _coverage_case(kind: str):
         arm = ArticulationSpec(name="arm", joints=(JointSpec("j"), JointSpec("k")))
         return (
             (arm,),
-            OrderedActionSpec((_group(joints=("j",)),)),
+            OrderedActionConfig((_group(joints=("j",)),)),
             "neither driven by an action group",
         )
     if kind == "passive-conflict":
@@ -369,14 +369,14 @@ def _coverage_case(kind: str):
         )
         return (
             (arm,),
-            OrderedActionSpec((_group(joints=("j",)),)),
+            OrderedActionConfig((_group(joints=("j",)),)),
             "both driven by an action group",
         )
     if kind == "unknown":
         arm = ArticulationSpec(name="arm", joints=(JointSpec("j"),))
         return (
             (arm,),
-            OrderedActionSpec((_group(joints=("j", "z")),)),
+            OrderedActionConfig((_group(joints=("j", "z")),)),
             "not in the articulation's actuated joint vocabulary",
         )
     raise AssertionError(f"unknown coverage case {kind!r}")
@@ -401,7 +401,7 @@ def test_build_control_runtimes_falls_back_to_the_adapter_control_dt():
     group = _group(joints=("a",), role="body")
 
     runtime = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (_binding(groups=(("arm", "body"),)),),
         (arm,),
         {"arm": profile},
@@ -419,7 +419,7 @@ def test_build_control_runtimes_binding_control_dt_wins_over_the_fallback():
     group = _group(joints=("a",), role="body")
 
     runtime = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (_binding(groups=(("arm", "body"),), control_dt=0.1),),
         (arm,),
         {"arm": profile},
@@ -523,7 +523,7 @@ def test_go1_go2_same_joint_names_share_one_adapter():
     }
 
     runtimes = build_control_runtimes(
-        OrderedActionSpec(groups),
+        OrderedActionConfig(groups),
         (PolicyBinding("dog_policy", (("go1", "legs"), ("go2", "legs"))),),
         (go1, go2),
         {"go1": _profile({"body": joints}, {}), "go2": _profile({"body": joints}, {})},
@@ -540,7 +540,7 @@ def test_go1_go2_same_joint_names_share_one_adapter():
 
 def test_composite_adapter_owns_both_go1_and_go2_groups():
     """The v0 composite-adapter path is one binding over both identities."""
-    action = OrderedActionSpec(
+    action = OrderedActionConfig(
         (
             _group(name="legs", articulation="go1", joints=("hip",), role="body"),
             _group(name="legs", articulation="go2", joints=("hip",), role="body"),
@@ -568,7 +568,7 @@ def test_build_copies_explicit_body_and_aux_roles():
     plans = {"arm": resolve_actuation_groups((actuation,), articulation="arm", joints=("a", "b"))}
 
     runtimes = build_control_runtimes(
-        OrderedActionSpec(groups),
+        OrderedActionConfig(groups),
         (PolicyBinding("manual", (("arm", "legs"), ("arm", "gripper"))),),
         (arm,),
         {"arm": profile},

@@ -17,7 +17,7 @@ from unigym.actuators.ir import (
     validate_actuation_group,
 )
 from unigym.robots.base import RobotProfile
-from unigym.runtime.actions import OrderedActionSpec
+from unigym.runtime.actions import OrderedActionConfig
 from unigym.scenes.articulation import ArticulationSpec
 
 __all__ = ["build_actuation_plans"]
@@ -26,7 +26,7 @@ __all__ = ["build_actuation_plans"]
 def build_actuation_plans(
     articulations: Sequence[ArticulationSpec],
     profiles: Mapping[str, RobotProfile],
-    action_spec: OrderedActionSpec,
+    action_spec: OrderedActionConfig,
     backend: str,
 ) -> dict[str, tuple[ResolvedActuationGroup, ...]]:
     """Resolve each driven articulation's actuation plan (exactly-once).

@@ -49,7 +49,7 @@ def build_tiny_env(
     from unigym.env.obs import ObservationConfig
     from unigym.backends.mujoco.env import MujocoEnv
     from unigym.robots.base import BodyBinding, RobotProfile
-    from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec, PolicyBinding
+    from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
     from unigym.scenes.articulation import ArticulationSpec
 
@@ -94,7 +94,7 @@ def build_tiny_env(
         passive_joints=tuple(j for j in JOINT_ORDER if j not in control_joints),
     )
     controls = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (PolicyBinding(adapter="manual", groups=((ARTICULATION, CONTROL),)),),
         (articulation,),
         {ARTICULATION: profile},

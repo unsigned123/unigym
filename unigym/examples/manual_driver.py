@@ -22,7 +22,12 @@ from unigym.env.obs import ObservationConfig
 from unigym.backends.mujoco.env import MujocoEnv
 from unigym.robots.base import BodyBinding, CanonicalBodyId, RobotProfile
 from unigym.runner import ExternalRunner
-from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionSpec, PolicyBinding
+from unigym.runtime.actions import (
+    NamedAction,
+    OrderedActionGroup,
+    OrderedActionConfig,
+    PolicyBinding,
+)
 from unigym.runtime.controllers import build_control_runtimes
 from unigym.scenes.articulation import ArticulationSpec
 
@@ -70,7 +75,7 @@ def make_env():
         role="body",
     )
     controls = build_control_runtimes(
-        OrderedActionSpec((group,)),
+        OrderedActionConfig((group,)),
         (PolicyBinding(adapter="manual", groups=(("tiny", "tiny"),)),),
         (articulation,),
         {"tiny": profile},

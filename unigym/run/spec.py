@@ -34,7 +34,7 @@ from unigym.capabilities.traits import CANONICAL_BACKENDS, known_backends
 from unigym.core.paths import expand_placeholders
 from unigym.env.obs import ObservationConfig, ObsConfigError
 from unigym.runtime.actions import (
-    OrderedActionSpec,
+    OrderedActionConfig,
     PolicyBinding,
 )
 from unigym.runtime.controllers import validate_policy_bindings
@@ -97,7 +97,7 @@ class RunSpec:
     articulations: tuple[ArticulationSpec, ...]
     #: the ordered action groups: every driven joint is covered by exactly
     #: one group; undriven joints are declared in passive_joints.
-    action_spec: OrderedActionSpec
+    action_spec: OrderedActionConfig
     #: the policy bindings: which adapter owns which ``(articulation, group)``
     #: action group, plus optional control_dt/agent metadata.
     policies: tuple[PolicyBinding, ...]
@@ -293,7 +293,7 @@ def _normalize_action_authoring(
     cfg: dict[str, JsonValue],
     articulations: tuple[ArticulationSpec, ...],
     source: str,
-) -> tuple[OrderedActionSpec, tuple[PolicyBinding, ...]]:
+) -> tuple[OrderedActionConfig, tuple[PolicyBinding, ...]]:
     """Normalize/validate ``cfg['action_spec']`` + ``cfg['policies']``.
 
     The split authoring surface is mandatory: ``action_spec`` declares every
@@ -313,7 +313,7 @@ def _normalize_action_authoring(
             f"agent]) instead -- there is no alias"
         )
     raw_spec = cfg.get("action_spec")
-    if isinstance(raw_spec, OrderedActionSpec):
+    if isinstance(raw_spec, OrderedActionConfig):
         action_spec = raw_spec
     else:
         if raw_spec is None or not isinstance(raw_spec, (list, tuple)) or not raw_spec:
@@ -324,7 +324,7 @@ def _normalize_action_authoring(
                 f"role: body}}]`"
             )
         try:
-            action_spec = OrderedActionSpec.from_mapping(raw_spec)
+            action_spec = OrderedActionConfig.from_mapping(raw_spec)
         except (TypeError, ValueError) as exc:
             raise ConfigError(f"{source}: action_spec: {exc}") from exc
     declared_articulations = {art.name for art in articulations}

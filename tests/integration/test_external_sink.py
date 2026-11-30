@@ -20,7 +20,7 @@ from unigym.core.episode_termination import EpisodeOutcome, Termination, Termina
 from unigym.pack_api import discover
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.runtime.actions import NamedAction, OrderedActionSpec, PolicyBinding
+from unigym.runtime.actions import NamedAction, OrderedActionConfig, PolicyBinding
 from unigym.world import World
 from tests._support.fakes.external_sink import (
     ExternalSink,
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 TINY_ARM = Path(__file__).resolve().parents[1] / "_support" / "data" / "tiny_arm.xml"
 JOINTS = ("shoulder", "elbow")
-ACTION_SPEC = OrderedActionSpec.from_mapping(
+ACTION_SPEC = OrderedActionConfig.from_mapping(
     [
         {
             "name": "tiny",

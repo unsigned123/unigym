@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from unigym.env.obs import ObsSnapshot
     from unigym.run.api import Run
     from unigym.runner.base import Runner, StepResult
-    from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionSpec
+    from unigym.runtime.actions import NamedAction, OrderedActionGroup, OrderedActionConfig
     from unigym.world import World
 
 __all__ = ["Simulation"]
@@ -163,7 +163,7 @@ class Simulation:
         world: World,
         articulations: Sequence[ArticulationHandle],
         cameras: Sequence[CameraHandle],
-        action_spec: OrderedActionSpec,
+        action_spec: OrderedActionConfig,
         runner: Runner,
         env: EnvBackend,
         run: Run,
@@ -174,7 +174,7 @@ class Simulation:
     ) -> None:
         import torch
 
-        from unigym.runtime.actions import OrderedActionSpec
+        from unigym.runtime.actions import OrderedActionConfig
 
         if not isinstance(runner, _StepRunner):
             raise SimulationConfigError(
@@ -187,9 +187,9 @@ class Simulation:
             )
         if isinstance(t, bool) or not isinstance(t, int) or t < 0:
             raise SimulationConfigError(f"Simulation t must be an int >= 0, got {t!r}")
-        if not isinstance(action_spec, OrderedActionSpec):
+        if not isinstance(action_spec, OrderedActionConfig):
             raise SimulationConfigError(
-                "Simulation action_spec must be an OrderedActionSpec, "
+                "Simulation action_spec must be an OrderedActionConfig, "
                 f"got {type(action_spec).__name__}"
             )
         env_num_envs = getattr(env, "num_envs", num_envs)
@@ -340,7 +340,7 @@ class Simulation:
           floating ``(N,)`` tensor.  A tensor is accepted in group joint order.
 
         The target must name exactly one group of this simulation's
-        :class:`OrderedActionSpec`; an unknown or mismatched group is refused.
+        :class:`OrderedActionConfig`; an unknown or mismatched group is refused.
         """
         self._ensure_operable()
         self._check_clock()

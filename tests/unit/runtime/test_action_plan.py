@@ -14,7 +14,7 @@ from unigym.runtime.action_plan import (
 )
 from unigym.runtime.actions import (
     OrderedActionGroup,
-    OrderedActionSpec,
+    OrderedActionConfig,
     PolicyBinding,
 )
 from unigym.runtime.controllers import ControlRuntime, body_controls
@@ -52,7 +52,7 @@ def _prop_control(name="door", joints=("hinge",), articulation="arm"):
 
 def _spec(*groups):
     return SimpleNamespace(
-        action_spec=OrderedActionSpec(tuple(groups)),
+        action_spec=OrderedActionConfig(tuple(groups)),
         policies=tuple(
             _binding(((group.articulation, group.name),), adapter="a") for group in groups
         ),
@@ -105,7 +105,7 @@ def test_build_adapter_joint_targets_derives_joint_kind_partition():
 def test_build_adapter_joint_targets_rejects_an_undeclared_group():
     """A policy binding naming a missing action group fails loudly."""
     group = OrderedActionGroup("body", "arm", ("shoulder",), "position")
-    action_spec = OrderedActionSpec((group,))
+    action_spec = OrderedActionConfig((group,))
     policies = (_binding((("arm", "missing"),), adapter="a"),)
 
     with pytest.raises(ValueError, match="undeclared action group"):
@@ -115,7 +115,7 @@ def test_build_adapter_joint_targets_rejects_an_undeclared_group():
 def test_build_adapter_joint_targets_includes_prop_controls():
     """Prop control joints join the emitting adapter's partition."""
     group = OrderedActionGroup("body", "arm", ("shoulder",), "position")
-    action_spec = OrderedActionSpec((group,))
+    action_spec = OrderedActionConfig((group,))
     policies = (_binding((("arm", "body"),), adapter="a"),)
 
     targets = build_adapter_joint_targets(
@@ -131,7 +131,7 @@ def test_build_adapter_joint_targets_includes_prop_controls():
 def test_build_adapter_joint_targets_rejects_a_prop_robot_joint_collision():
     """A prop joint may not shadow a robot joint of the same articulation."""
     group = OrderedActionGroup("body", "arm", ("shoulder",), "position")
-    action_spec = OrderedActionSpec((group,))
+    action_spec = OrderedActionConfig((group,))
     policies = (_binding((("arm", "body"),), adapter="a"),)
 
     with pytest.raises(ValueError, match="already owns"):
@@ -146,7 +146,7 @@ def test_build_adapter_joint_targets_rejects_a_prop_robot_joint_collision():
 def test_build_effective_action_groups_appends_prop_groups_as_aux():
     """The consumer table is authored groups first, then prop groups as aux."""
     group = OrderedActionGroup("body", "arm", ("shoulder",), "position", role="body")
-    action_spec = OrderedActionSpec((group,))
+    action_spec = OrderedActionConfig((group,))
 
     groups = build_effective_action_groups(action_spec, controls=[_prop_control()])
 
@@ -160,7 +160,7 @@ def test_build_effective_action_groups_appends_prop_groups_as_aux():
 def test_build_effective_action_groups_rejects_a_name_collision():
     """A prop control reusing an authored identity is ambiguous."""
     group = OrderedActionGroup("door", "arm", ("shoulder",), "position")
-    action_spec = OrderedActionSpec((group,))
+    action_spec = OrderedActionConfig((group,))
 
     with pytest.raises(ValueError, match="declared twice"):
         build_effective_action_groups(action_spec, controls=[_prop_control(name="door")])

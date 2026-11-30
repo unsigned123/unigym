@@ -9,7 +9,7 @@ import torch
 
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.runtime.actions import OrderedActionGroup, OrderedActionSpec
+from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig
 from unigym.sim import (
     ArticulationHandle,
     BindingError,
@@ -73,9 +73,9 @@ def _handle(
     )
 
 
-def _spec(handle: ArticulationHandle) -> OrderedActionSpec:
+def _spec(handle: ArticulationHandle) -> OrderedActionConfig:
     """The global action template of one handle."""
-    return OrderedActionSpec(tuple(handle.action_groups.values()))
+    return OrderedActionConfig(tuple(handle.action_groups.values()))
 
 
 def _sim(handle: ArticulationHandle, runner: FakeRunner) -> Simulation:

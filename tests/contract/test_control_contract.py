@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from unigym.runtime.actions import OrderedActionSpec, OrderedActionGroup, PolicyBinding
+from unigym.runtime.actions import OrderedActionConfig, OrderedActionGroup, PolicyBinding
 from unigym.runtime.controllers import validate_action_coverage, validate_policy_bindings
 from unigym.runtime.controls import ControlError, target_for_drive
 from unigym.scenes.articulation import ArticulationSpec, JointSpec
@@ -58,9 +58,9 @@ def test_action_spec_rejects_overlap_and_duplicate_identity():
     """Groups are disjoint inside one articulation and unique by identity."""
     shoulder = OrderedActionGroup("body", "arm", ("shoulder",), "position")
     with pytest.raises(ValueError, match="overlapping joints"):
-        OrderedActionSpec((shoulder, OrderedActionGroup("aux", "arm", ("shoulder",), "position")))
+        OrderedActionConfig((shoulder, OrderedActionGroup("aux", "arm", ("shoulder",), "position")))
     with pytest.raises(ValueError, match="duplicate group identity"):
-        OrderedActionSpec((shoulder, OrderedActionGroup("body", "arm", ("elbow",), "position")))
+        OrderedActionConfig((shoulder, OrderedActionGroup("body", "arm", ("elbow",), "position")))
 
 
 def test_policy_binding_references_declared_groups_only():
@@ -86,7 +86,7 @@ def test_action_coverage_requires_driven_plus_passive_to_equal_actuated():
         name="arm",
         joints=(JointSpec("shoulder"), JointSpec("elbow")),
     )
-    partial = OrderedActionSpec((OrderedActionGroup("body", "arm", ("shoulder",), "position"),))
+    partial = OrderedActionConfig((OrderedActionGroup("body", "arm", ("shoulder",), "position"),))
     with pytest.raises(ControlError, match="neither driven by an action group"):
         validate_action_coverage((arm,), {}, partial)
 
@@ -101,7 +101,7 @@ def test_action_coverage_requires_driven_plus_passive_to_equal_actuated():
 def test_action_coverage_rejects_unknown_joints():
     """Joints outside the articulation's actuated vocabulary are rejected."""
     arm = ArticulationSpec(name="arm", joints=(JointSpec("shoulder"),))
-    unknown = OrderedActionSpec(
+    unknown = OrderedActionConfig(
         (OrderedActionGroup("body", "arm", ("shoulder", "wrist"), "position"),)
     )
     with pytest.raises(ControlError, match="not in the articulation"):

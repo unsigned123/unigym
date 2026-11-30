@@ -18,7 +18,7 @@ from unigym.assets.asset_ref import select_asset_format
 from unigym.robots import build_robot_profile
 from unigym.robots.assets import select_robot_asset
 from unigym.robots.base import validate_body_bindings
-from unigym.runtime.actions import OrderedActionSpec
+from unigym.runtime.actions import OrderedActionConfig
 
 if TYPE_CHECKING:
     from unigym.assets.plan import AssetPlan
@@ -114,7 +114,7 @@ def build_profile(
     )
 
 
-def _control_articulations(action_spec: OrderedActionSpec) -> list[str]:
+def _control_articulations(action_spec: OrderedActionConfig) -> list[str]:
     """The articulation names named by the run's action groups (declaration order)."""
     names: list[str] = []
     for group in action_spec.groups:
@@ -361,7 +361,7 @@ def contact_declarations(
 
 def control_profiles(
     articulations: Sequence[ArticulationSpec],
-    action_spec: OrderedActionSpec,
+    action_spec: OrderedActionConfig,
     backend: BackendSpec,
     injected: Mapping[str, RobotProfile] | None = None,
 ) -> dict[str, ProfileBuild]:

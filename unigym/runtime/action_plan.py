@@ -1,6 +1,6 @@
 """Action-authoring partitions derived from the declared action groups.
 
-These helpers turn an :class:`~unigym.runtime.actions.OrderedActionSpec` and
+These helpers turn an :class:`~unigym.runtime.actions.OrderedActionConfig` and
 its :class:`~unigym.runtime.actions.PolicyBinding` tuple into the adapter
 ownership/target tables and the consumer-side action-group table.  Every input
 is explicit: the run build extracts the spec fields before calling, so this
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from unigym.runtime.actions import (
     OrderedActionGroup,
-    OrderedActionSpec,
+    OrderedActionConfig,
     PolicyBinding,
     resolve_control_dt,
 )
@@ -75,7 +75,7 @@ def build_adapter_groups(
 
 
 def build_adapter_joint_targets(
-    action_spec: OrderedActionSpec,
+    action_spec: OrderedActionConfig,
     policies: Sequence[PolicyBinding],
     *,
     adapter_name: str | None,
@@ -128,7 +128,7 @@ def build_adapter_joint_targets(
 
 
 def build_effective_action_groups(
-    action_spec: OrderedActionSpec,
+    action_spec: OrderedActionConfig,
     controls: Mapping[tuple[str, str], ControlRuntime] | Sequence[ControlRuntime] | None = None,
 ) -> tuple[OrderedActionGroup, ...]:
     """The consumer-side action table: authored groups + declared prop groups.

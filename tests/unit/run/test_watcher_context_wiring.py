@@ -10,13 +10,13 @@ from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
-from unigym.runtime.actions import OrderedActionSpec, PolicyBinding
+from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
 from unigym.watchers import attach as attach_watchers
 from unigym.world import World
 
 TINY_ARM = Path(__file__).resolve().parents[2] / "_support" / "data" / "tiny_arm.xml"
 JOINTS = ("shoulder", "elbow")
-ACTION_SPEC = OrderedActionSpec.from_mapping(
+ACTION_SPEC = OrderedActionConfig.from_mapping(
     [
         {
             "name": "tiny",
