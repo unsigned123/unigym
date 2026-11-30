@@ -131,7 +131,11 @@ def test_conformance_imports_no_private_production_names():
 
 
 def test_conformance_imports_the_fake_only_from_support_backend():
-    """The conformance fake is imported from tests._support.fakes.backend only."""
+    """Conformance imports fakes only from the declared support fake modules."""
+    allowed = {
+        "tests._support.fakes.backend",
+        "tests._support.fakes.backend_contract",
+    }
     offenders = []
     for path in _python_files(_CONFORMANCE_ROOT):
         for node in ast.walk(_parse(path)):
@@ -141,9 +145,7 @@ def test_conformance_imports_the_fake_only_from_support_backend():
             elif isinstance(node, ast.ImportFrom):
                 modules = [node.module or ""]
             for module in modules:
-                if module.startswith("tests._support.fakes") and (
-                    module != "tests._support.fakes.backend"
-                ):
+                if module.startswith("tests._support.fakes") and module not in allowed:
                     offenders.append(f"{path}: {module}")
                 if module == "tests._support" and isinstance(node, ast.ImportFrom):
                     if any(alias.name == "fakes" for alias in node.names):
