@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from unigym.backends.shared.isaaclab3_common.cfg_classes import IsaacLabCfgClasses, cfg_class
 
 if TYPE_CHECKING:
-    from .engine import AssetFieldSpec
+    from .engine import AssetFieldConfig
 
 __all__ = ["build_field"]
 
@@ -65,7 +65,7 @@ def _resolve(classes: IsaacLabCfgClasses | None) -> IsaacLabCfgClasses:
     return table
 
 
-def _require_classes(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> None:
+def _require_classes(spec: AssetFieldConfig, c: IsaacLabCfgClasses) -> None:
     """Reject a class table that cannot build the spec's cfg form."""
     missing = sorted(key for key in _REQUIRED_CLASSES[spec.cfg_kind] if key not in c)
     if missing:
@@ -76,7 +76,7 @@ def _require_classes(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> None:
         )
 
 
-def _build_static_usd(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> object:
+def _build_static_usd(spec: AssetFieldConfig, c: IsaacLabCfgClasses) -> object:
     """Build the static USD ``AssetBaseCfg`` field (no ``rigid_props``)."""
     from unigym.core.quat import to_isaaclab_cfg
 
@@ -92,7 +92,7 @@ def _build_static_usd(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> object:
     )
 
 
-def _build_dynamic_usd(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> object:
+def _build_dynamic_usd(spec: AssetFieldConfig, c: IsaacLabCfgClasses) -> object:
     """Build the dynamic USD ``RigidObjectCfg`` field.
 
     ``rigid_props`` is always passed: SIMPLE-authored USDs carry their rigid
@@ -118,7 +118,7 @@ def _build_dynamic_usd(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> object:
     )
 
 
-def _build_dynamic_urdf(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> object:
+def _build_dynamic_urdf(spec: AssetFieldConfig, c: IsaacLabCfgClasses) -> object:
     """Build the jointless-URDF ``RigidObjectCfg`` field.
 
     The explicit builder mirrors the prop spawner's non-anchored URDF form
@@ -147,14 +147,14 @@ def _build_dynamic_urdf(spec: AssetFieldSpec, c: IsaacLabCfgClasses) -> object:
     )
 
 
-_BUILDERS: Mapping[str, Callable[[AssetFieldSpec, IsaacLabCfgClasses], object]] = {
+_BUILDERS: Mapping[str, Callable[[AssetFieldConfig, IsaacLabCfgClasses], object]] = {
     "static_usd": _build_static_usd,
     "dynamic_usd": _build_dynamic_usd,
     "dynamic_urdf": _build_dynamic_urdf,
 }
 
 
-def build_field(spec: AssetFieldSpec, classes: IsaacLabCfgClasses | None = None) -> object:
+def build_field(spec: AssetFieldConfig, classes: IsaacLabCfgClasses | None = None) -> object:
     """Build the IsaacLab scene field for one composed asset-field spec.
 
     Dispatches on ``spec.cfg_kind``:

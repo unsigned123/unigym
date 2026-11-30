@@ -14,7 +14,7 @@ from unigym.backends.shared.isaaclab3_common.asset_scene.artifacts import (
     write_asset_scene_artifacts,
 )
 from unigym.backends.shared.isaaclab3_common.asset_scene.engine import (
-    AssetFieldSpec,
+    AssetFieldConfig,
     AssetSceneEngine,
 )
 from unigym.backends.shared.isaaclab3_common.asset_scene.inspect import (
@@ -176,8 +176,8 @@ def _asset_scene(
 
 
 def test_asset_field_spec_keeps_the_plan_fields():
-    """AssetFieldSpec carries exactly the declared field contract."""
-    names = {entry.name for entry in dataclass_fields(AssetFieldSpec)}
+    """AssetFieldConfig carries exactly the declared field contract."""
+    names = {entry.name for entry in dataclass_fields(AssetFieldConfig)}
 
     assert names == {
         "field",

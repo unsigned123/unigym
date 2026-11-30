@@ -12,7 +12,7 @@ from unigym.assets.asset_ref import AssetRef, AssetRefError
 from unigym.assets.plan import AssetPlan
 from unigym.backends.isaaclab2.asset_scene.artifacts import write_asset_scene_artifacts
 from unigym.backends.isaaclab2.asset_scene.engine import (
-    AssetFieldSpec,
+    AssetFieldConfig,
     AssetSceneEngine,
 )
 from unigym.backends.isaaclab2.asset_scene.inspect import UsdAuthoring, urdf_joint_names
@@ -160,8 +160,8 @@ def _asset_scene(
 
 
 def test_asset_field_spec_keeps_the_plan_fields():
-    """AssetFieldSpec carries exactly the declared field contract."""
-    names = {entry.name for entry in dataclass_fields(AssetFieldSpec)}
+    """AssetFieldConfig carries exactly the declared field contract."""
+    names = {entry.name for entry in dataclass_fields(AssetFieldConfig)}
 
     assert names == {
         "field",

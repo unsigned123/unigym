@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING
 NAME = "isaaclab2"
 
 if TYPE_CHECKING:
-    from .engine import AssetFieldSpec, AssetSceneEngine, ComposedAssetScene
+    from .engine import AssetFieldConfig, AssetSceneEngine, ComposedAssetScene
 
 _LAZY = {
-    "AssetFieldSpec": ("engine", "AssetFieldSpec"),
+    "AssetFieldConfig": ("engine", "AssetFieldConfig"),
     "AssetSceneEngine": ("engine", "AssetSceneEngine"),
     "ComposedAssetScene": ("engine", "ComposedAssetScene"),
 }
@@ -50,4 +50,4 @@ def __dir__() -> list[str]:
     return sorted(set(globals()) | set(_LAZY))
 
 
-__all__ = ["AssetFieldSpec", "AssetSceneEngine", "ComposedAssetScene", "NAME"]
+__all__ = ["AssetFieldConfig", "AssetSceneEngine", "ComposedAssetScene", "NAME"]

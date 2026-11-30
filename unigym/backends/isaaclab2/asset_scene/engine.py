@@ -44,7 +44,7 @@ _RESERVED_SCENE_FIELDS = frozenset(
 
 
 @dataclass(frozen=True)
-class AssetFieldSpec:
+class AssetFieldConfig:
     """One composed file-backed asset field.
 
     Attributes:
@@ -80,7 +80,7 @@ class ComposedAssetScene:
     """The IsaacLab composed product: asset fields, neutral rows and scene."""
 
     scene_name: str
-    fields: tuple[AssetFieldSpec, ...]
+    fields: tuple[AssetFieldConfig, ...]
     rows: tuple[Mapping[str, object], ...]
     scene: Scene
 
@@ -203,7 +203,7 @@ class AssetSceneEngine:
 
         formats = tuple(backend_spec("isaaclab2").asset_formats)
         selected: dict[str, str] = {}
-        fields: list[AssetFieldSpec] = []
+        fields: list[AssetFieldConfig] = []
         if scene.asset_instances:
             if asset_plan is None:
                 raise ValueError(
@@ -216,7 +216,7 @@ class AssetSceneEngine:
                 cfg_kind = _asset_cfg_kind(entry, asset_format, resolved_path)
                 selected[entry.id] = asset_format
                 fields.append(
-                    AssetFieldSpec(
+                    AssetFieldConfig(
                         field=asset_field(scene.name, entry.id),
                         prim_path=asset_prim_path(scene.name, entry.id),
                         cfg_kind=cfg_kind,
@@ -425,7 +425,7 @@ class AssetSceneEngine:
         seen.add(field)
 
     @staticmethod
-    def _require_authored_static(spec: AssetFieldSpec, authored: UsdAuthoring) -> None:
+    def _require_authored_static(spec: AssetFieldConfig, authored: UsdAuthoring) -> None:
         """Reject a static USD that authors rigid-body/articulation schemas."""
         authored_schemas: list[str] = []
         if authored.rigid_body_paths:
@@ -443,7 +443,7 @@ class AssetSceneEngine:
             )
 
     @staticmethod
-    def _require_no_articulation(spec: AssetFieldSpec, authored: UsdAuthoring) -> None:
+    def _require_no_articulation(spec: AssetFieldConfig, authored: UsdAuthoring) -> None:
         """Reject a dynamic USD that authors an articulation root.
 
         A ``RigidBodyAPI`` is expected on a passive rigid-body USD and is
@@ -462,4 +462,4 @@ class AssetSceneEngine:
 
 register_scene_engine("isaaclab2", AssetSceneEngine)
 
-__all__ = ["AssetFieldSpec", "AssetSceneEngine", "ComposedAssetScene"]
+__all__ = ["AssetFieldConfig", "AssetSceneEngine", "ComposedAssetScene"]

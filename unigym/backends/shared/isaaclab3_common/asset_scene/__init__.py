@@ -26,10 +26,10 @@ from .names import (
 )
 
 if TYPE_CHECKING:
-    from .engine import AssetFieldSpec, AssetSceneEngine, ComposedAssetScene
+    from .engine import AssetFieldConfig, AssetSceneEngine, ComposedAssetScene
 
 _LAZY = {
-    "AssetFieldSpec": ("engine", "AssetFieldSpec"),
+    "AssetFieldConfig": ("engine", "AssetFieldConfig"),
     "AssetSceneEngine": ("engine", "AssetSceneEngine"),
     "ComposedAssetScene": ("engine", "ComposedAssetScene"),
 }
@@ -62,7 +62,7 @@ def __dir__() -> list[str]:
 
 
 __all__ = [
-    "AssetFieldSpec",
+    "AssetFieldConfig",
     "AssetSceneEngine",
     "ComposedAssetScene",
     "UsdAuthoring",
