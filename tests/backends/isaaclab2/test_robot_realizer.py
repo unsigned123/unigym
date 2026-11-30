@@ -11,24 +11,24 @@ def test_isaaclab_realizer_rejects_a_profile_without_an_effective_asset():
     """A profile without any asset format is rejected by asset, not by name."""
     from unigym.assets.asset_ref import AssetRefError
     from unigym.backends.isaaclab2.robots import build_robot_realization
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
     from tests._support.profiles import fixture_profile
 
     profile = fixture_profile(name="arm")
 
     with pytest.raises(AssetRefError, match="no asset reference is declared"):
-        build_robot_realization(profile, spec=ArticulationSpec(name="arm"), params={})
+        build_robot_realization(profile, spec=ArticulationConfig(name="arm"), params={})
 
 
 def test_isaaclab_realizer_does_not_fall_back_from_a_model_without_a_format():
     """An explicit spec.model without USD/URDF never falls back to the profile."""
     from unigym.assets.asset_ref import AssetRef, AssetRefError
     from unigym.backends.isaaclab2.robots import build_robot_realization
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
     from tests._support.profiles import fixture_profile
 
     profile = fixture_profile(name="arm", usd_path="/profile/arm.usd")
-    spec = ArticulationSpec(name="arm", model=AssetRef(mjcf="model.xml"))
+    spec = ArticulationConfig(name="arm", model=AssetRef(mjcf="model.xml"))
 
     with pytest.raises(AssetRefError, match="no compatible format"):
         build_robot_realization(profile, spec=spec, params={})
@@ -42,11 +42,11 @@ def test_isaaclab_realizer_builds_a_urdf_articulation_cfg(tiny_urdf):
     from unigym.actuators import ActuationGroup
     from unigym.assets.asset_ref import AssetRef
     from unigym.backends.isaaclab2.robots import build_robot_realization
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
     from tests._support.profiles import fixture_profile
 
     profile = fixture_profile(name="arm", usd_path="/profile/arm.usd")
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="arm",
         model=AssetRef(urdf=str(tiny_urdf)),
         root="fixed",

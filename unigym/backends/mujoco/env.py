@@ -200,7 +200,7 @@ def _reject_removed_gain_params(params: dict, *, source: str) -> None:
     if removed:
         raise ValueError(
             f"{source} declares removed actuator/gain keys {removed}; declare "
-            f"explicit ArticulationSpec.actuation groups (actuation is the "
+            f"explicit ArticulationConfig.actuation groups (actuation is the "
             f"only physical gain source)"
         )
 
@@ -295,7 +295,7 @@ class MujocoEnv:
             actuation: the resolved per-articulation actuation plan
                 (``actuation_plans`` kwarg from the run layer).  Every
                 driven joint must be covered by exactly one
-                ``ArticulationSpec.actuation`` group; the seam translates
+                ``ArticulationConfig.actuation`` group; the seam translates
                 neutral joint/gain/parts names to compiled names.  The
                 removed ``env.params.actuators`` / ``kp`` / ``kd`` /
                 ``hand_kp`` / ``hand_kd`` keys fail fast.

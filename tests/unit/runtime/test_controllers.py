@@ -32,7 +32,7 @@ from unigym.runtime.controllers import (
     validate_policy_bindings,
 )
 from unigym.runtime.controls import ControlError
-from unigym.scenes.articulation import ArticulationSpec, JointSpec
+from unigym.scenes.articulation import ArticulationConfig, JointConfig
 
 
 @pytest.fixture(autouse=True)
@@ -177,7 +177,7 @@ def test_control_runtime_requires_q0_aligned_with_joint_names(q0):
 
 def test_build_derives_drive_from_action_target_and_actuation_law():
     """The runtime drive is target + law, never an authored control field."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"),))
     profile = _profile({"body": ("a",)}, {"a": 0.0})
     group = _group(joints=("a",))
 
@@ -190,7 +190,7 @@ def test_build_derives_drive_from_action_target_and_actuation_law():
 
 def test_build_derives_torque_drive_for_direct_torque():
     """A torque target requires (and resolves to) the direct_torque drive."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"),))
     group = _group(joints=("a",), target="torque")
 
     runtime = _build((group,), arm, _profile({"body": ("a",)}, {"a": 0.0}), law="direct_torque")[0]
@@ -200,7 +200,7 @@ def test_build_derives_torque_drive_for_direct_torque():
 
 def test_build_rejects_incompatible_target_and_law():
     """An action target whose law cannot serve it fails teachingly."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"),))
     group = _group(joints=("a",), target="torque")
 
     with pytest.raises(ControlError, match="requires the direct_torque"):
@@ -239,7 +239,7 @@ def test_drive_for_target_laws_accepts_a_registered_law_for_an_existing_drive():
 def test_build_derives_position_drive_from_a_registered_pack_law():
     """A pack-registered position_pd law builds a position control runtime."""
     _register_law("acme.pd", frozenset({"position_pd"}))
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"),))
 
     runtime = _build(
         (_group(joints=("a",)),),
@@ -290,9 +290,9 @@ def test_drive_for_target_laws_rejects_a_drive_outside_the_closed_vocabulary():
 
 def test_build_control_runtimes_uses_joint_and_profile_q0_defaults():
     """q0 comes from explicit joint inits, profile defaults, then position zero."""
-    arm = ArticulationSpec(
+    arm = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("b", init=0.4),),
+        joints=(JointConfig("b", init=0.4),),
     )
     profile = _profile({"body": ("a", "b", "c")}, {"a": 0.1})
     group = _group(joints=("a", "b", "c"))
@@ -307,7 +307,7 @@ def test_build_control_runtimes_uses_joint_and_profile_q0_defaults():
 
 def test_explicit_joint_init_wins_over_the_profile_default():
     """A declared joint init is the explicit q0 fact; the profile is the fallback."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a", init=0.9),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a", init=0.9),))
     profile = _profile({"body": ("a",)}, {"a": 0.1})
     group = _group(joints=("a",))
 
@@ -318,7 +318,7 @@ def test_explicit_joint_init_wins_over_the_profile_default():
 
 def test_build_control_runtimes_copies_role_and_policy_metadata():
     """The action group role and policy control_dt flow into the runtime."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"),))
     profile = _profile({"body": ("a",)}, {"a": 0.0})
     group = _group(joints=("a",), role="body")
 
@@ -335,7 +335,7 @@ def test_build_control_runtimes_copies_role_and_policy_metadata():
 
 def test_build_control_runtimes_rejects_uncovered_joint():
     """An action joint with no resolved actuation law is rejected."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"), JointSpec("b")))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"), JointConfig("b")))
     group = _group(joints=("a",))
 
     with pytest.raises(ControlError, match="no actuation group covers"):
@@ -355,16 +355,16 @@ def _unused_spec():
 
 def _coverage_case(kind: str):
     if kind == "missing":
-        arm = ArticulationSpec(name="arm", joints=(JointSpec("j"), JointSpec("k")))
+        arm = ArticulationConfig(name="arm", joints=(JointConfig("j"), JointConfig("k")))
         return (
             (arm,),
             OrderedActionConfig((_group(joints=("j",)),)),
             "neither driven by an action group",
         )
     if kind == "passive-conflict":
-        arm = ArticulationSpec(
+        arm = ArticulationConfig(
             name="arm",
-            joints=(JointSpec("j"),),
+            joints=(JointConfig("j"),),
             passive_joints=("j",),
         )
         return (
@@ -373,7 +373,7 @@ def _coverage_case(kind: str):
             "both driven by an action group",
         )
     if kind == "unknown":
-        arm = ArticulationSpec(name="arm", joints=(JointSpec("j"),))
+        arm = ArticulationConfig(name="arm", joints=(JointConfig("j"),))
         return (
             (arm,),
             OrderedActionConfig((_group(joints=("j", "z")),)),
@@ -396,7 +396,7 @@ def test_validate_action_coverage_rejects_incomplete_or_conflicting(kind):
 
 def test_build_control_runtimes_falls_back_to_the_adapter_control_dt():
     """A binding that declares no period mirrors the explicit adapter fallback."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"),))
     profile = _profile({"body": ("a",)}, {"a": 0.0})
     group = _group(joints=("a",), role="body")
 
@@ -414,7 +414,7 @@ def test_build_control_runtimes_falls_back_to_the_adapter_control_dt():
 
 def test_build_control_runtimes_binding_control_dt_wins_over_the_fallback():
     """The policy binding's period is authoritative over the adapter fallback."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"),))
     profile = _profile({"body": ("a",)}, {"a": 0.0})
     group = _group(joints=("a",), role="body")
 
@@ -432,7 +432,7 @@ def test_build_control_runtimes_binding_control_dt_wins_over_the_fallback():
 
 def test_validate_action_coverage_rejects_an_undriven_profile_articulation():
     """An omitted profile-backed articulation cannot build silently unactuated."""
-    arm = ArticulationSpec(name="arm")
+    arm = ArticulationConfig(name="arm")
     profile = _profile({"body": ("a", "b")}, {"a": 0.0, "b": 0.0})
 
     with pytest.raises(ControlError, match="declares no action group"):
@@ -441,7 +441,7 @@ def test_validate_action_coverage_rejects_an_undriven_profile_articulation():
 
 def test_validate_action_coverage_allows_a_fully_passive_profile_articulation():
     """A zero-action articulation is legal when every actuated joint is passive."""
-    arm = ArticulationSpec(name="arm", passive_joints=("a", "b"))
+    arm = ArticulationConfig(name="arm", passive_joints=("a", "b"))
     profile = _profile({"body": ("a", "b")}, {"a": 0.0, "b": 0.0})
 
     validate_action_coverage((arm,), {"arm": profile}, _unused_spec())
@@ -508,8 +508,8 @@ def test_resolve_control_dt_requires_an_explicit_period():
 def test_go1_go2_same_joint_names_share_one_adapter():
     """Two articulations with identical joint names are disambiguated by identity."""
     joints = ("hip", "knee")
-    go1 = ArticulationSpec(name="go1", joints=tuple(JointSpec(j) for j in joints))
-    go2 = ArticulationSpec(name="go2", joints=tuple(JointSpec(j) for j in joints))
+    go1 = ArticulationConfig(name="go1", joints=tuple(JointConfig(j) for j in joints))
+    go2 = ArticulationConfig(name="go2", joints=tuple(JointConfig(j) for j in joints))
     groups = (
         _group(name="legs", articulation="go1", joints=joints, role="body"),
         _group(name="legs", articulation="go2", joints=joints, role="body"),
@@ -556,7 +556,7 @@ def test_composite_adapter_owns_both_go1_and_go2_groups():
 
 def test_build_copies_explicit_body_and_aux_roles():
     """Roles are copied from the action group, never inferred from the name."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("a"), JointSpec("b")))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("a"), JointConfig("b")))
     profile = _profile({"body": ("a",), "hand": ("b",)}, {"a": 0.0, "b": 0.0})
     groups = (
         _group(name="legs", articulation="arm", joints=("a",), role="body"),

@@ -36,9 +36,9 @@ def _cartpole_profile():
 
 def _cartpole_spec():
     from unigym.actuators import ActuationGroup
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
 
-    return ArticulationSpec(
+    return ArticulationConfig(
         name=CARTPOLE,
         actuation=(
             ActuationGroup(
@@ -89,9 +89,9 @@ def _g1_actuation(profile):
 
 def _g1_spec(g1_usd, profile):
     from unigym.assets.asset_ref import AssetRef
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
 
-    return ArticulationSpec(
+    return ArticulationConfig(
         name=G1,
         model=AssetRef(usd=str(g1_usd)),
         actuation=_g1_actuation(profile),

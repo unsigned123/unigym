@@ -3,7 +3,7 @@
 ``unigym.actuators.ir`` owns the actuation-group mechanics.  This module
 adapts the run's articulation/action declarations to those mechanics; it stays
 in the run authoring layer because the adapter consumes
-:class:`~unigym.scenes.articulation.ArticulationSpec`, and ``unigym.actuators``
+:class:`~unigym.scenes.articulation.ArticulationConfig`, and ``unigym.actuators``
 must not import the scene vocabulary.
 """
 
@@ -18,13 +18,13 @@ from unigym.actuators.ir import (
 )
 from unigym.robots.base import RobotProfile
 from unigym.runtime.actions import OrderedActionConfig
-from unigym.scenes.articulation import ArticulationSpec
+from unigym.scenes.articulation import ArticulationConfig
 
 __all__ = ["build_actuation_plans"]
 
 
 def build_actuation_plans(
-    articulations: Sequence[ArticulationSpec],
+    articulations: Sequence[ArticulationConfig],
     profiles: Mapping[str, RobotProfile],
     action_spec: OrderedActionConfig,
     backend: str,

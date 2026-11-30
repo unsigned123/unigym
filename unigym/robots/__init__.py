@@ -256,7 +256,7 @@ def build_robot_profile(section: dict[str, JsonValue]) -> RobotProfile:
     """Build a neutral :class:`RobotProfile` from one articulation declaration.
 
     ``section`` is the projection ``{name, params}`` of an
-    :class:`~unigym.scenes.articulation.ArticulationSpec`; it is authoring
+    :class:`~unigym.scenes.articulation.ArticulationConfig`; it is authoring
     data (joint order / q0 / assets / extra action sets), never a policy and never
     a backend object.
 

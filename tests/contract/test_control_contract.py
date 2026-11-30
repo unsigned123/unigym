@@ -7,7 +7,7 @@ import pytest
 from unigym.runtime.actions import OrderedActionConfig, OrderedActionGroup, PolicyBinding
 from unigym.runtime.controllers import validate_action_coverage, validate_policy_bindings
 from unigym.runtime.controls import ControlError, target_for_drive
-from unigym.scenes.articulation import ArticulationSpec, JointSpec
+from unigym.scenes.articulation import ArticulationConfig, JointConfig
 
 
 def _group(**overrides):
@@ -82,17 +82,17 @@ def test_policy_binding_references_declared_groups_only():
 
 def test_action_coverage_requires_driven_plus_passive_to_equal_actuated():
     """Coverage is exact: driven + passive must equal the declared joints."""
-    arm = ArticulationSpec(
+    arm = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("shoulder"), JointSpec("elbow")),
+        joints=(JointConfig("shoulder"), JointConfig("elbow")),
     )
     partial = OrderedActionConfig((OrderedActionGroup("body", "arm", ("shoulder",), "position"),))
     with pytest.raises(ControlError, match="neither driven by an action group"):
         validate_action_coverage((arm,), {}, partial)
 
-    passive = ArticulationSpec(
+    passive = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("shoulder"), JointSpec("elbow")),
+        joints=(JointConfig("shoulder"), JointConfig("elbow")),
         passive_joints=("elbow",),
     )
     validate_action_coverage((passive,), {}, partial)
@@ -100,7 +100,7 @@ def test_action_coverage_requires_driven_plus_passive_to_equal_actuated():
 
 def test_action_coverage_rejects_unknown_joints():
     """Joints outside the articulation's actuated vocabulary are rejected."""
-    arm = ArticulationSpec(name="arm", joints=(JointSpec("shoulder"),))
+    arm = ArticulationConfig(name="arm", joints=(JointConfig("shoulder"),))
     unknown = OrderedActionConfig(
         (OrderedActionGroup("body", "arm", ("shoulder", "wrist"), "position"),)
     )

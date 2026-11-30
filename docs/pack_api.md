@@ -681,7 +681,7 @@ There is no asset format to select in that case, so the run layer uses the
 backend's first declared format as the binding-key format; a backend robot
 realizer that needs an asset (IsaacLab) still fails explicitly.
 `base_height` is the neutral free-base spawn height: G1
-declares `0.78`; other robots declare `None`. `ArticulationSpec.spawn`
+declares `0.78`; other robots declare `None`. `ArticulationConfig.spawn`
 is the run-level spawn authority; when it is absent, an explicit
 `env.params.spawn_height` wins over the profile `base_height`, whose final
 fallback is `0.0`.
@@ -767,7 +767,7 @@ A backend that needs an engine object declares `BackendBindings.robot_realizer`:
 realizer(profile, *, spec, params, asset_plan) -> backend realization
 ```
 
-`spec` is the run-level `ArticulationSpec`; its `spawn` mapping is the only
+`spec` is the run-level `ArticulationConfig`; its `spawn` mapping is the only
 robot-root spawn authority.
 
 - isaaclab2/isaaclab3_* build the `ArticulationCfg` from the neutral profile in
@@ -781,7 +781,7 @@ G1's isaaclab realization is built through the generic builder: the neutral
 profile supplies q0/body facts, the effective `AssetRef` (`spec.model` when
 set, otherwise the profile's `assets`) is the spawn asset (the 43-DoF
 with-hand `g1.usd` from an installed robot/asset pack), and the run-level
-`ArticulationSpec.actuation` groups are the only actuator source. The realizer
+`ArticulationConfig.actuation` groups are the only actuator source. The realizer
 selects the first backend-preferred format present on that effective asset:
 IsaacLab prefers USD and also accepts URDF (`UrdfFileCfg`), with no MJCF
 conversion or template. There is no `G1_29DOF_CFG` template and no hardcoded
@@ -797,7 +797,7 @@ the generic `1.0`; a profile that wants the old G1 parity declares `0.9`
 explicitly.  When `spec.spawn` is absent, `default_pos` is
 `(0, 0, profile.base_height)` only when `base_height` is not `None`; otherwise
 the builder fails because there is no spawn default.  Neutral actuation is
-declared on the articulation (`ArticulationSpec.actuation`) and translated by
+declared on the articulation (`ArticulationConfig.actuation`) and translated by
 the backend; `env.params.actuators`, the articulation `actuation` gains and the top-level
 `actuator:` override are removed.  A profile that declares no neutral
 USD/URDF asset is rejected by the backend realizer because its effective

@@ -41,7 +41,7 @@ from unigym.runtime.controllers import validate_policy_bindings
 from unigym.runtime.controls import ControlError
 from unigym.scenes.articulation import (
     ArticulationError,
-    ArticulationSpec,
+    ArticulationConfig,
     normalize_articulations,
 )
 from unigym.scenes.recipe import normalize_content_keys
@@ -94,7 +94,7 @@ class RunSpec:
     world_base: JsonValue
     #: the normalized articulation list (the old ``robot:`` block
     #: was removed).  Articulations are pure authoring data (no control mode).
-    articulations: tuple[ArticulationSpec, ...]
+    articulations: tuple[ArticulationConfig, ...]
     #: the ordered action groups: every driven joint is covered by exactly
     #: one group; undriven joints are declared in passive_joints.
     action_spec: OrderedActionConfig
@@ -265,7 +265,7 @@ def _validate_world_base(
 def _normalize_articulations(
     cfg: dict[str, JsonValue],
     source: str,
-) -> tuple[ArticulationSpec, ...]:
+) -> tuple[ArticulationConfig, ...]:
     """Normalize ``cfg['articulations']`` and reject the removed ``robot:``.
 
     No compatibility alias.  A config still carrying
@@ -291,7 +291,7 @@ def _normalize_articulations(
 
 def _normalize_action_authoring(
     cfg: dict[str, JsonValue],
-    articulations: tuple[ArticulationSpec, ...],
+    articulations: tuple[ArticulationConfig, ...],
     source: str,
 ) -> tuple[OrderedActionConfig, tuple[PolicyBinding, ...]]:
     """Normalize/validate ``cfg['action_spec']`` + ``cfg['policies']``.

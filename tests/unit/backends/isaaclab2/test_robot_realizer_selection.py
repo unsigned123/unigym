@@ -8,12 +8,12 @@ import pytest
 
 from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRefError
-from unigym.scenes.articulation import ArticulationSpec
+from unigym.scenes.articulation import ArticulationConfig
 from tests._support.profiles import fixture_profile
 
 
-def _spec() -> ArticulationSpec:
-    return ArticulationSpec(
+def _spec() -> ArticulationConfig:
+    return ArticulationConfig(
         name="arm",
         actuation=(
             ActuationGroup(

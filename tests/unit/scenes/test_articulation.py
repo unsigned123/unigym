@@ -8,8 +8,8 @@ import pytest
 
 from unigym.scenes.articulation import (
     ArticulationError,
-    ArticulationSpec,
-    JointSpec,
+    ArticulationConfig,
+    JointConfig,
     articulation_key,
     normalize_articulations,
 )
@@ -26,12 +26,12 @@ from unigym.scenes.articulation import (
 def test_articulation_spec_rejects_empty_name_and_unknown_root(kwargs, match):
     """An articulation requires a name and one of the declared root modes."""
     with pytest.raises(ArticulationError, match=match):
-        ArticulationSpec(**kwargs)
+        ArticulationConfig(**kwargs)
 
 
 def test_articulation_spec_normalizes_joint_mapping_and_passive_list():
     """A joint mapping and a passive list become immutable ordered IR values."""
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="arm",
         joints={"shoulder": {"init": 0.25, "range": [-1.0, 1.0]}, "elbow": {}},
         passive_joints=["elbow"],
@@ -47,13 +47,13 @@ def test_articulation_spec_normalizes_joint_mapping_and_passive_list():
 def test_articulation_spec_rejects_duplicate_joint_names_in_sequence():
     """A sequence joint declaration may not repeat a joint name."""
     with pytest.raises(ArticulationError, match=r"duplicate joint names \['j'\]"):
-        ArticulationSpec(name="a", joints=(JointSpec(name="j"), JointSpec(name="j")))
+        ArticulationConfig(name="a", joints=(JointConfig(name="j"), JointConfig(name="j")))
 
 
 def test_articulation_spec_rejects_duplicate_joint_names_in_mapping():
     """Mapping keys that normalize to one joint name are duplicate names."""
     with pytest.raises(ArticulationError, match=r"duplicate joint names \['1'\]"):
-        ArticulationSpec(name="a", joints={1: {}, "1": {}})
+        ArticulationConfig(name="a", joints={1: {}, "1": {}})
 
 
 @pytest.mark.parametrize(
@@ -68,14 +68,14 @@ def test_articulation_spec_rejects_duplicate_joint_names_in_mapping():
 def test_joint_spec_rejects_invalid_range_and_init(kwargs, match):
     """A joint range must be ordered and its initial value inside that range."""
     with pytest.raises(ArticulationError, match=match):
-        JointSpec(name="j", **kwargs)
+        JointConfig(name="j", **kwargs)
 
 
 @pytest.mark.parametrize("params", [{"mode": "policy"}, {"stiffness": 1.0}, {"latch": True}])
 def test_joint_spec_rejects_removed_v104_control_keys(params):
     """Removed per-joint control keys fail with a teaching error, never an alias."""
     with pytest.raises(ArticulationError, match="removed v104 key"):
-        JointSpec.from_mapping("j", params)
+        JointConfig.from_mapping("j", params)
 
 
 @pytest.mark.parametrize(
@@ -88,16 +88,16 @@ def test_joint_spec_rejects_removed_v104_control_keys(params):
 def test_articulation_spec_rejects_invalid_passive_joints(passive_joints, match):
     """Passive joints are unique and must name declared joints when joints exist."""
     with pytest.raises(ArticulationError, match=match):
-        ArticulationSpec(
+        ArticulationConfig(
             name="a",
-            joints=(JointSpec(name="j"),),
+            joints=(JointConfig(name="j"),),
             passive_joints=passive_joints,
         )
 
 
 def test_articulation_spec_allows_passive_joints_when_joints_are_recipe_derived():
     """A joint-less recipe articulation may still declare passive joints."""
-    spec = ArticulationSpec(name="a", passive_joints=("wheel",))
+    spec = ArticulationConfig(name="a", passive_joints=("wheel",))
 
     assert spec.joints == ()
     assert spec.passive_joints == ("wheel",)
@@ -145,17 +145,17 @@ def test_malformed_articulation_key_fails_fast(call, match):
 def test_articulation_model_field_wraps_asset_errors():
     """The articulation boundary reports field-level asset failures as IR errors."""
     with pytest.raises(ArticulationError, match=r"unknown keys \['glb'\]"):
-        ArticulationSpec(name="a", model={"mjcf": "a", "glb": "b"})
+        ArticulationConfig(name="a", model={"mjcf": "a", "glb": "b"})
 
     with pytest.raises(ArticulationError, match="must be a mapping"):
-        ArticulationSpec(name="a", model="robot.urdf")
+        ArticulationConfig(name="a", model="robot.urdf")
 
 
 def test_articulation_spec_normalizes_actuation_groups():
     """Raw actuation mappings normalize into neutral ActuationGroup records."""
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("shoulder"), JointSpec("elbow")),
+        joints=(JointConfig("shoulder"), JointConfig("elbow")),
         actuation=[
             {
                 "name": "body",
@@ -169,8 +169,8 @@ def test_articulation_spec_normalizes_actuation_groups():
     assert spec.actuation is not None
     assert spec.actuation[0].name == "body"
     assert spec.actuation[0].gains == {"kp": {"shoulder": 10.0}, "kd": 1.0}
-    assert ArticulationSpec(name="arm").actuation is None
-    assert ArticulationSpec(name="arm", actuation=()).actuation == ()
+    assert ArticulationConfig(name="arm").actuation is None
+    assert ArticulationConfig(name="arm", actuation=()).actuation == ()
 
 
 @pytest.mark.parametrize(
@@ -192,7 +192,7 @@ def test_articulation_spec_normalizes_actuation_groups():
 def test_articulation_spec_wraps_actuation_errors_as_articulation_errors(actuation, match):
     """ActuationGroup errors surface as ArticulationError at the field boundary."""
     with pytest.raises(ArticulationError, match=match):
-        ArticulationSpec(name="arm", actuation=actuation)
+        ArticulationConfig(name="arm", actuation=actuation)
 
 
 def test_normalize_articulation_accepts_explicit_actuation():

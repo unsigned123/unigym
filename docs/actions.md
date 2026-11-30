@@ -441,7 +441,7 @@ action-group field. It is resolved per joint into each derived
 `ControlRuntime.q0` from articulation/joint and robot-profile facts, with this
 precedence:
 
-1. the articulation joint's declared `init` (`ArticulationSpec.joints[*].init`),
+1. the articulation joint's declared `init` (`ArticulationConfig.joints[*].init`),
 2. the robot profile's `default_joint_pos[joint]` (`RobotProfile`),
 3. `0.0`, only for position drives (`position_pd` / `position_servo`).
 

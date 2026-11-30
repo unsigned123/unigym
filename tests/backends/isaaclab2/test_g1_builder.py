@@ -56,7 +56,7 @@ def _actuation():
 
 def _spec(g1_usd, *, actuation=None, spawn=None, passive_joints=()):
     from unigym.assets.asset_ref import AssetRef
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
 
     kwargs = {
         "name": ARTICULATION,
@@ -66,7 +66,7 @@ def _spec(g1_usd, *, actuation=None, spawn=None, passive_joints=()):
     }
     if spawn is not None:
         kwargs["spawn"] = spawn
-    return ArticulationSpec(**kwargs)
+    return ArticulationConfig(**kwargs)
 
 
 def _realize(spec, *, params=None, profile=None):
@@ -227,10 +227,10 @@ def test_g1_realization_rejects_a_non_standard_law(g1_usd):
 
 def test_g1_realization_requires_run_level_actuation(g1_usd):
     """The G1 path has no hardcoded actuator table to fall back to."""
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
     from unigym.assets.asset_ref import AssetRef
 
-    spec = ArticulationSpec(name=ARTICULATION, model=AssetRef(usd=str(g1_usd)))
+    spec = ArticulationConfig(name=ARTICULATION, model=AssetRef(usd=str(g1_usd)))
 
     with pytest.raises(ValueError, match="requires explicit.*actuation"):
         _realize(spec)

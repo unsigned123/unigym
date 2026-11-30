@@ -1,6 +1,6 @@
 """Robot profile/asset/contact selection for run authoring.
 
-This module consumes the run's :class:`~unigym.scenes.articulation.ArticulationSpec`
+This module consumes the run's :class:`~unigym.scenes.articulation.ArticulationConfig`
 declarations and the neutral robot profile registry.  It stays in the run
 authoring layer because it consumes scene vocabulary; ``unigym.robots`` keeps
 its contract that robot data never imports scenes.
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from unigym.capabilities.specs import BackendSpec
     from unigym.robots.base import CanonicalBodyId, RobotProfile
     from unigym.scenes.articulation import (
-        ArticulationSpec,
+        ArticulationConfig,
         ContactSensorInventory,
     )
 
@@ -48,7 +48,7 @@ class ProfileSeed:
 
     profile: RobotProfile
     params: dict[str, JsonValue]
-    spec: ArticulationSpec
+    spec: ArticulationConfig
 
 
 @dataclass(frozen=True)
@@ -57,11 +57,11 @@ class ProfileBuild:
 
     profile: RobotProfile
     params: dict[str, JsonValue]
-    spec: ArticulationSpec
+    spec: ArticulationConfig
     asset_format: str
 
 
-def _profile_section(art: ArticulationSpec) -> dict[str, JsonValue]:
+def _profile_section(art: ArticulationConfig) -> dict[str, JsonValue]:
     """Project one articulation into the profile-builder section."""
     section: dict[str, JsonValue] = {"name": art.name}
     if art.params:
@@ -80,7 +80,7 @@ _REALIZER_PARAMS = (
 
 
 def build_profile(
-    art: ArticulationSpec,
+    art: ArticulationConfig,
     injected: Mapping[str, RobotProfile] | None = None,
 ) -> ProfileSeed:
     """Build the neutral :class:`RobotProfile` of one robot articulation.
@@ -154,7 +154,7 @@ def _required_body_ids(
 
 
 def effective_profile(
-    art: ArticulationSpec,
+    art: ArticulationConfig,
     profile: RobotProfile,
     backend: BackendSpec,
 ) -> tuple[RobotProfile, str]:
@@ -224,11 +224,11 @@ def effective_profile(
 
 
 def prepare_articulation_models(
-    articulations: Sequence[ArticulationSpec],
+    articulations: Sequence[ArticulationConfig],
     backend: BackendSpec,
     asset_plan: AssetPlan | None,
     injected: Mapping[str, RobotProfile] | None = None,
-) -> tuple[ArticulationSpec, ...]:
+) -> tuple[ArticulationConfig, ...]:
     """Select and resolve the backend's asset format for every articulation.
 
     Only the format the backend will actually load is resolved: a ``release:``
@@ -251,7 +251,7 @@ def prepare_articulation_models(
     from unigym.assets.release import is_release_ref, resolve_release_ref
 
     injected = injected or {}
-    prepared: list[ArticulationSpec] = []
+    prepared: list[ArticulationConfig] = []
     for art in articulations:
         assets = art.model
         if assets is not None:
@@ -360,7 +360,7 @@ def contact_declarations(
 
 
 def control_profiles(
-    articulations: Sequence[ArticulationSpec],
+    articulations: Sequence[ArticulationConfig],
     action_spec: OrderedActionConfig,
     backend: BackendSpec,
     injected: Mapping[str, RobotProfile] | None = None,

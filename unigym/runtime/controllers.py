@@ -45,7 +45,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing-only
     from unigym.env.backends.base import EnvBackend
     from unigym.robots.base import RobotProfile
     from unigym.scenes.articulation import (
-        ArticulationSpec,
+        ArticulationConfig,
         AssetRef,
         ContactSensorInventory,
     )
@@ -425,7 +425,7 @@ def drive_for_target_laws(
 def _control_q0(
     joint_names: Sequence[str],
     profile: RobotProfile | None,
-    art: ArticulationSpec,
+    art: ArticulationConfig,
     drive: str,
     what: str,
 ) -> tuple[float, ...]:
@@ -459,7 +459,7 @@ def _declared_control_runtime(
     group: OrderedActionGroup,
     adapter: str,
     control_dt: float | None,
-    arts: Mapping[str, ArticulationSpec],
+    arts: Mapping[str, ArticulationConfig],
     profiles: Mapping[str, RobotProfile],
     law_by_joint: Mapping[tuple[str, str], str],
 ) -> ControlRuntime:
@@ -624,7 +624,7 @@ def build_control_plan(
     return ControlSet(tuple(rows))
 
 
-def _actuated_joints(art: ArticulationSpec, profile: RobotProfile | None) -> tuple[str, ...]:
+def _actuated_joints(art: ArticulationConfig, profile: RobotProfile | None) -> tuple[str, ...]:
     """The articulation's full actuated joint vocabulary (§4)."""
     if profile is not None:
         sets: Mapping[str, Sequence[str]] = dict(getattr(profile, "joint_sets", None) or {})
@@ -674,7 +674,7 @@ def validate_policy_bindings(
 
 
 def validate_action_coverage(
-    articulations: Iterable[ArticulationSpec] | None,
+    articulations: Iterable[ArticulationConfig] | None,
     profiles: AbcMapping[str, RobotProfile] | None,
     action_spec: OrderedActionConfig,
 ) -> None:
@@ -685,9 +685,9 @@ def validate_action_coverage(
     declared articulation (including ones with no action group):
 
     * ``actuated`` = union of the profile ``joint_sets`` (profile-backed)
-      or ``ArticulationSpec.joints`` (profile-less);
+      or ``ArticulationConfig.joints`` (profile-less);
     * ``driven`` = union of the authored action groups' joints;
-    * ``passive`` = ``ArticulationSpec.passive_joints``;
+    * ``passive`` = ``ArticulationConfig.passive_joints``;
     * every action group of one articulation must be disjoint;
     * ``driven`` and ``passive`` must be disjoint;
     * ``driven | passive`` must equal ``actuated``.
@@ -758,14 +758,14 @@ def validate_action_coverage(
             raise ControlError(
                 f"articulation {name!r}: joints {unknown} are not in the "
                 f"articulation's actuated joint vocabulary (profile "
-                f"joint_sets or ArticulationSpec.joints)"
+                f"joint_sets or ArticulationConfig.joints)"
             )
 
 
 def build_control_runtimes(
     action_spec: OrderedActionConfig,
     policies: Sequence[PolicyBinding],
-    articulations: Sequence[ArticulationSpec] | None,
+    articulations: Sequence[ArticulationConfig] | None,
     profiles: Mapping[str, RobotProfile] | None,
     actuation_plans: Mapping[str, Sequence[ResolvedActuationGroup]],
     *,
@@ -785,7 +785,7 @@ def build_control_runtimes(
     Args:
         action_spec: the run's ordered action groups (``RunSpec.action_spec``).
         policies: the run's policy bindings (``RunSpec.policies``).
-        articulations: normalized ``ArticulationSpec`` entries.
+        articulations: normalized ``ArticulationConfig`` entries.
         profiles: ``{articulation name: RobotProfile}`` for profile-backed
             (robot) articulations.
         actuation_plans: resolved actuation groups per articulation; their

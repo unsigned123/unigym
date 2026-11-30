@@ -290,7 +290,7 @@ def _two_articulation_prop_env(tmp_path, tiny_mjcf, prop_manager):
     from unigym.robots.base import BodyBinding, RobotProfile
     from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
 
     base = tmp_path / "base_scene.xml"
     base.write_text(
@@ -340,7 +340,7 @@ def _two_articulation_prop_env(tmp_path, tiny_mjcf, prop_manager):
             gains={"kp": 20.0, "kd": 1.0},
         )
         specs.append(
-            ArticulationSpec(
+            ArticulationConfig(
                 name=name,
                 model={"mjcf": str(robot)},
                 spawn={"pos": [sign, 0.0, 0.8]},

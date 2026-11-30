@@ -74,7 +74,7 @@ ARTICULATION_MARKER = "<!-- articulations -->"
 
 
 def _field(entry, key, default=None):
-    """Read *key* from an ``ArticulationSpec`` or a raw mapping."""
+    """Read *key* from an ``ArticulationConfig`` or a raw mapping."""
     if isinstance(entry, Mapping):
         return entry.get(key, default)
     return getattr(entry, key, default)
@@ -176,7 +176,7 @@ def compose_articulation_spec(
 
     Args:
         world_base_mjcf: The run-level ``world_base.mjcf`` path.
-        articulations: The normalized ``ArticulationSpec`` list (or raw
+        articulations: The normalized ``ArticulationConfig`` list (or raw
             ``articulations[]`` mappings).
         auto_prefix: Backend option ``compose.auto_prefix`` (default false);
             when true every asset-bearing articulation is attached with the

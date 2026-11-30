@@ -10,7 +10,7 @@ from unigym.assets.asset_ref import AssetRef
 from unigym.backends.isaaclab2.robots.builder import build_articulation_cfg
 from unigym.env.naming import ENV_REGEX_NS
 from unigym.robots.base import RobotProfile
-from unigym.scenes.articulation import ArticulationSpec
+from unigym.scenes.articulation import ArticulationConfig
 
 _DEFAULT_ASSETS = AssetRef(usd="/assets/arm.usd", urdf="/assets/arm.urdf")
 _ABSENT = object()
@@ -88,7 +88,7 @@ def _spec(*, name="arm", root="free", spawn=_ABSENT, model=_ABSENT):
         kwargs["spawn"] = spawn
     if model is not _ABSENT:
         kwargs["model"] = model
-    return ArticulationSpec(**kwargs)
+    return ArticulationConfig(**kwargs)
 
 
 def _actuator_plan(profile, spec):

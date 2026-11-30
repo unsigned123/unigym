@@ -63,10 +63,10 @@ def test_build_robot_realization_rejects_a_profile_without_an_asset():
     """A profile without an effective asset is rejected by asset, not by name."""
     from unigym.assets.asset_ref import AssetRefError
     from unigym.backends.isaaclab2.robots import build_robot_realization
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
     from tests._support.profiles import fixture_profile
 
     profile = fixture_profile(name="arm")
 
     with pytest.raises(AssetRefError, match="no asset reference is declared"):
-        build_robot_realization(profile, spec=ArticulationSpec(name="arm"), params={})
+        build_robot_realization(profile, spec=ArticulationConfig(name="arm"), params={})

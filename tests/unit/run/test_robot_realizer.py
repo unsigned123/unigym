@@ -6,7 +6,7 @@ from unigym.actuators import ActuationGroup
 from unigym.backends.bindings import BackendBindings
 from unigym.backends.compose import backend_runtime
 from unigym.run._spec.robot import ProfileBuild, realize_profiles
-from unigym.scenes.articulation import ArticulationSpec
+from unigym.scenes.articulation import ArticulationConfig
 from tests._support.profiles import fixture_profile
 
 
@@ -16,7 +16,7 @@ def test_mujoco_has_no_robot_realization() -> None:
         "fixture_arm": ProfileBuild(
             profile=fixture_profile(),
             params={},
-            spec=ArticulationSpec(
+            spec=ArticulationConfig(
                 name="fixture_arm",
                 actuation=(
                     ActuationGroup(
@@ -42,7 +42,7 @@ def test_realizer_receives_profile_spec_params_and_asset_plan() -> None:
         seen.append((profile, spec, params, asset_plan))
         return "realized"
 
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="arm",
         spawn={"pos": [0.0, 0.0, 1.0]},
         actuation=(

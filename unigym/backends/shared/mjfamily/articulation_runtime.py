@@ -595,7 +595,7 @@ def build_actuator_seam(
             raise ValueError(
                 f"{label}: articulation {art.name!r} has driven joints but no "
                 f"actuation plan | hint: declare "
-                f"ArticulationSpec.actuation groups"
+                f"ArticulationConfig.actuation groups"
             )
         for resolved in groups:
             validate_actuation_group(resolved.group, backend=backend)

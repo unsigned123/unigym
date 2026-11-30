@@ -3,7 +3,7 @@
 This module is the asset-spawn and init-state seam for the generic robot
 realizer.  It owns no per-robot dispatch and no G1 template: the neutral
 :class:`~unigym.robots.base.RobotProfile` and
-:class:`~unigym.scenes.articulation.ArticulationSpec` pair supply the asset
+:class:`~unigym.scenes.articulation.ArticulationConfig` pair supply the asset
 reference, the spawn authority, the default joint pose and the actuator-plan
 callback.
 
@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 from unigym._typing import JsonValue
 from unigym.env.naming import ENV_REGEX_NS
 from unigym.robots.base import RobotProfile
-from unigym.scenes.articulation import ArticulationSpec, resolve_spawn_quat
+from unigym.scenes.articulation import ArticulationConfig, resolve_spawn_quat
 
 if TYPE_CHECKING:  # pragma: no cover - typing-only
     from unigym.assets.plan import AssetPlan
@@ -139,7 +139,7 @@ def _resolve_classes(classes: Mapping[str, object] | None) -> _CfgClasses:
 
 def _selected_asset_ref(
     profile: RobotProfile,
-    spec: ArticulationSpec,
+    spec: ArticulationConfig,
     asset_format: str,
     asset_plan: AssetPlan | None,
 ) -> str:
@@ -173,7 +173,7 @@ def _selected_asset_ref(
 
 
 def _merge_spawn_options(
-    spec: ArticulationSpec,
+    spec: ArticulationConfig,
     base: dict[str, object],
     spawn_options: Mapping[str, object] | None,
 ) -> dict[str, object]:
@@ -218,7 +218,7 @@ def _convert_spawn_options(
 
 def _spawn_cfg(
     classes: _CfgClasses,
-    spec: ArticulationSpec,
+    spec: ArticulationConfig,
     asset_format: str,
     ref: str,
     spawn_options: Mapping[str, object] | None,
@@ -242,7 +242,7 @@ def _spawn_cfg(
     return classes.urdf(**_convert_spawn_options(classes, merged))
 
 
-def _finite_number(value: object, spec: ArticulationSpec, field: str) -> float:
+def _finite_number(value: object, spec: ArticulationConfig, field: str) -> float:
     """Validate one finite numeric value (bool is not a number here)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"articulation {spec.name!r}: {field} must be numeric, got {value!r}")
@@ -252,7 +252,7 @@ def _finite_number(value: object, spec: ArticulationSpec, field: str) -> float:
     return number
 
 
-def _finite_pos(value: object, spec: ArticulationSpec, field: str) -> tuple[float, float, float]:
+def _finite_pos(value: object, spec: ArticulationConfig, field: str) -> tuple[float, float, float]:
     """Validate one explicit 3-vector spawn position (finite floats only)."""
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 3:
         raise TypeError(f"articulation {spec.name!r}: {field} must be a 3-vector, got {value!r}")
@@ -261,7 +261,7 @@ def _finite_pos(value: object, spec: ArticulationSpec, field: str) -> tuple[floa
 
 
 def _spawn_pose(
-    spec: ArticulationSpec,
+    spec: ArticulationConfig,
     default_pos: tuple[float, float, float] | None,
 ) -> tuple[tuple[float, float, float], tuple[float, float, float, float]]:
     """The root position and full wxyz orientation from ``spec.spawn``."""
@@ -280,10 +280,10 @@ def _spawn_pose(
 def build_articulation_cfg(
     profile: RobotProfile,
     *,
-    spec: ArticulationSpec,
+    spec: ArticulationConfig,
     params: Mapping[str, JsonValue],
     asset_format: str,
-    actuator_plan: Callable[[RobotProfile, ArticulationSpec], Mapping[str, object]],
+    actuator_plan: Callable[[RobotProfile, ArticulationConfig], Mapping[str, object]],
     asset_plan: AssetPlan | None = None,
     classes: Mapping[str, object] | None = None,
     default_pos: tuple[float, float, float] | None = None,

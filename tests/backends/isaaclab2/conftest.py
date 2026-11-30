@@ -95,7 +95,7 @@ def _build_env(
     from unigym.robots.base import RobotProfile
     from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
 
     articulation_cfg = _cartpole_articulation_cfg(usd)
     profile = RobotProfile(
@@ -109,7 +109,7 @@ def _build_env(
         body_sets={},
         body_bindings={},
     )
-    articulation = ArticulationSpec(
+    articulation = ArticulationConfig(
         name=ARTICULATION,
         actuation=(
             ActuationGroup(

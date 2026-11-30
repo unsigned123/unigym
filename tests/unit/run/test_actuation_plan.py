@@ -9,7 +9,7 @@ from unigym.robots.base import RobotProfile
 from unigym.actuators.config import reject_removed_actuator_sources
 from unigym.run._spec.actuation import build_actuation_plans
 from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig
-from unigym.scenes.articulation import ArticulationSpec, JointSpec
+from unigym.scenes.articulation import ArticulationConfig, JointConfig
 
 
 def _profile(name: str = "arm", sets: dict | None = None) -> RobotProfile:
@@ -41,9 +41,9 @@ def _group(name: str = "body", joints=("shoulder", "elbow"), law="standard_pd") 
 
 def test_plan_covers_exactly_the_driven_joints_in_declaration_order():
     """The per-articulation plan resolves against the action-driven joints."""
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("shoulder"), JointSpec("elbow"), JointSpec("finger")),
+        joints=(JointConfig("shoulder"), JointConfig("elbow"), JointConfig("finger")),
         passive_joints=("finger",),
         actuation=(_group(),),
     )
@@ -60,7 +60,7 @@ def test_plan_covers_exactly_the_driven_joints_in_declaration_order():
 
 def test_plan_fails_when_a_driven_articulation_omits_actuation():
     """The hard cut: driven joints require an explicit actuation declaration."""
-    spec = ArticulationSpec(name="arm", joints=(JointSpec("shoulder"),))
+    spec = ArticulationConfig(name="arm", joints=(JointConfig("shoulder"),))
 
     with pytest.raises(ValueError, match="declares driven joints but no `actuation`"):
         build_actuation_plans(
@@ -73,9 +73,9 @@ def test_plan_fails_when_a_driven_articulation_omits_actuation():
 
 def test_plan_requires_a_profile_for_joint_set_addressing():
     """A profile-less articulation cannot resolve a joint_set group."""
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("shoulder"),),
+        joints=(JointConfig("shoulder"),),
         actuation=(
             ActuationGroup(
                 name="body", law="standard_pd", joint_set="body", gains={"kp": 1.0, "kd": 1.0}
@@ -94,14 +94,14 @@ def test_plan_requires_a_profile_for_joint_set_addressing():
 
 def test_plan_is_per_articulation_and_ignores_non_action_joints():
     """Each articulation gets its own plan from its action groups only."""
-    left = ArticulationSpec(
+    left = ArticulationConfig(
         name="left",
-        joints=(JointSpec("shoulder"),),
+        joints=(JointConfig("shoulder"),),
         actuation=(_group(joints=("shoulder",)),),
     )
-    right = ArticulationSpec(
+    right = ArticulationConfig(
         name="right",
-        joints=(JointSpec("shoulder"),),
+        joints=(JointConfig("shoulder"),),
         actuation=(_group(joints=("shoulder",)),),
     )
     profiles = {
@@ -128,9 +128,9 @@ def test_plan_is_per_articulation_and_ignores_non_action_joints():
 )
 def test_plan_accepts_direct_drive_laws_on_mujoco_family(target, law):
     """torque/velocity targets resolve to their explicit direct-drive law."""
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("shoulder"),),
+        joints=(JointConfig("shoulder"),),
         actuation=(_group(law=law, joints=("shoulder",)),),
     )
 
@@ -151,9 +151,9 @@ def test_plan_accepts_direct_drive_laws_on_mujoco_family(target, law):
 )
 def test_plan_backend_gate_rejects_non_standard_laws(backend, law):
     """IsaacLab support is standard_pd only; direct drive is not faked."""
-    spec = ArticulationSpec(
+    spec = ArticulationConfig(
         name="g1",
-        joints=(JointSpec("shoulder"),),
+        joints=(JointConfig("shoulder"),),
         actuation=(_group(law=law, joints=("shoulder",)),),
     )
 
@@ -168,14 +168,14 @@ def test_plan_backend_gate_rejects_non_standard_laws(backend, law):
 
 def test_plan_backend_gate_accepts_mujoco_family_non_standard_laws():
     """mujoco/mjwarp accept computed_torque_pd and native_servo plans."""
-    ct = ArticulationSpec(
+    ct = ArticulationConfig(
         name="arm",
-        joints=(JointSpec("shoulder"),),
+        joints=(JointConfig("shoulder"),),
         actuation=(_group(law="computed_torque_pd", joints=("shoulder",)),),
     )
-    servo = ArticulationSpec(
+    servo = ArticulationConfig(
         name="hand",
-        joints=(JointSpec("finger"),),
+        joints=(JointConfig("finger"),),
         actuation=(ActuationGroup(name="hand", law="native_servo", joints=("finger",)),),
     )
 

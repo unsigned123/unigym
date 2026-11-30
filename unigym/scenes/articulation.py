@@ -4,7 +4,7 @@ An articulation is ``root + model + joints + spawn + actuation``.  There is no
 articulation-level control mode: *which* adapter owns a joint is declared
 explicitly in the run-level ``action_spec`` groups plus ``policies`` bindings
 (:mod:`unigym.runtime.actions`), and the physical ctrl law lives in
-:attr:`ArticulationSpec.actuation` (the neutral
+:attr:`ArticulationConfig.actuation` (the neutral
 :mod:`unigym.actuators.ir` records).  Joints that are neither driven nor
 passive are an error at run/build.
 
@@ -43,11 +43,11 @@ from unigym.robots.base import (
 __all__ = [
     "ARTICULATION_PREFIX",
     "ArticulationError",
-    "ArticulationSpec",
+    "ArticulationConfig",
     "AssetRef",
     "ContactSensorGroup",
     "ContactSensorInventory",
-    "JointSpec",
+    "JointConfig",
     "ROOT_MODES",
     "articulation_key",
     "normalize_articulation",
@@ -421,11 +421,11 @@ def validate_contact_sensor_inventory(
 
 
 @dataclass(frozen=True)
-class JointSpec:
+class JointConfig:
     """One declared joint of an articulation (authoring IR).
 
     A joint no longer carries a capability ``mode``: every declared joint is
-    actuated unless it is named in :attr:`ArticulationSpec.passive_joints`,
+    actuated unless it is named in :attr:`ArticulationConfig.passive_joints`,
     and the action target is declared by the owning group in the run-level
     ``action_spec`` block (the physical law by ``actuation``).
     """
@@ -467,7 +467,7 @@ class JointSpec:
         cls,
         name: str,
         params: Mapping[str, JsonValue] | None = None,
-    ) -> JointSpec:
+    ) -> JointConfig:
         """Normalize one joint declaration (``{init, range, ...}``)."""
         params = params or {}
         if "mode" in params:
@@ -631,7 +631,7 @@ def _optional_body_id(value: object, what: str) -> CanonicalBodyId | None:
 
 
 @dataclass(frozen=True)
-class ArticulationSpec:
+class ArticulationConfig:
     """One articulation: root + model + joints + spawn (neutral IR).
 
     ``joints`` may be omitted for profile-derived articulations (the robot
@@ -650,7 +650,7 @@ class ArticulationSpec:
     model: AssetRef | None = None
     root: str = "free"
     spawn: Mapping[str, JsonValue] = field(default_factory=_empty_json_map)
-    joints: tuple[JointSpec, ...] = ()
+    joints: tuple[JointConfig, ...] = ()
     base_body: CanonicalBodyId | None = None
     foot_bodies: tuple[CanonicalBodyId, ...] | None = None
     body_sets: Mapping[str, tuple[CanonicalBodyId, ...]] | None = None
@@ -726,24 +726,24 @@ class ArticulationSpec:
 
 def _joints_tuple(
     name: str,
-    joints: JsonValue | Sequence[JointSpec],
-) -> tuple[JointSpec, ...]:
+    joints: JsonValue | Sequence[JointConfig],
+) -> tuple[JointConfig, ...]:
     if not joints:
         return ()
     if isinstance(joints, Mapping):
-        entries: list[JointSpec] = []
+        entries: list[JointConfig] = []
         for jname, params in joints.items():
             if not isinstance(params, Mapping):
                 raise ArticulationError(
                     f"articulation {name!r} joint {jname!r} must be a " f"mapping, got {params!r}"
                 )
-            entries.append(JointSpec.from_mapping(str(jname), params))
+            entries.append(JointConfig.from_mapping(str(jname), params))
         return tuple(entries)
     if not isinstance(joints, (list, tuple)):
         raise ArticulationError(f"articulation {name!r} joints must be a list, got {joints!r}")
-    out: list[JointSpec] = []
+    out: list[JointConfig] = []
     for entry in joints:
-        if isinstance(entry, JointSpec):
+        if isinstance(entry, JointConfig):
             out.append(entry)
             continue
         if not isinstance(entry, Mapping):
@@ -754,7 +754,7 @@ def _joints_tuple(
         jname = entry_map.pop("name", None)
         if jname is None:
             raise ArticulationError(f"articulation {name!r} joint entry is missing 'name'")
-        out.append(JointSpec.from_mapping(str(jname), entry_map))
+        out.append(JointConfig.from_mapping(str(jname), entry_map))
     return tuple(out)
 
 
@@ -823,8 +823,8 @@ def _actuation_field(value: JsonValue, name: str) -> tuple[ActuationGroup, ...] 
         raise ArticulationError(f"articulation {name!r} actuation: {exc}") from exc
 
 
-def normalize_articulation(entry: Mapping[str, JsonValue]) -> ArticulationSpec:
-    """Normalize one ``articulations[]`` entry into an :class:`ArticulationSpec`.
+def normalize_articulation(entry: Mapping[str, JsonValue]) -> ArticulationConfig:
+    """Normalize one ``articulations[]`` entry into an :class:`ArticulationConfig`.
 
     The config surface is a mapping with the IR fields
     (``name/model/root/spawn/joints/base_body/foot_bodies/body_sets/
@@ -867,7 +867,7 @@ def normalize_articulation(entry: Mapping[str, JsonValue]) -> ArticulationSpec:
     name = _articulation_name(entry)
     raw_body_sets = entry.get("body_sets")
     raw_contacts = entry.get("contacts")
-    return ArticulationSpec(
+    return ArticulationConfig(
         name=name,
         model=_model_field(entry.get("model"), name),
         root=_root_value(entry.get("root", "free"), name),
@@ -893,7 +893,7 @@ def normalize_articulation(entry: Mapping[str, JsonValue]) -> ArticulationSpec:
     )
 
 
-def normalize_articulations(entries: JsonValue) -> tuple[ArticulationSpec, ...]:
+def normalize_articulations(entries: JsonValue) -> tuple[ArticulationConfig, ...]:
     """Normalize the run's ``articulations:`` list.
 
     The list is declaration data only: every articulation is ``root + model
@@ -909,7 +909,7 @@ def normalize_articulations(entries: JsonValue) -> tuple[ArticulationSpec, ...]:
         )
     if not isinstance(entries, (list, tuple)) or not entries:
         raise ArticulationError("articulations must be a non-empty list of mappings")
-    specs_list: list[ArticulationSpec] = []
+    specs_list: list[ArticulationConfig] = []
     for entry in entries:
         if not isinstance(entry, Mapping):
             raise ArticulationError(f"articulations entries must be mappings, got {entry!r}")

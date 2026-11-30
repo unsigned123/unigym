@@ -22,7 +22,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing-only
     from isaaclab.assets import ArticulationCfg
 
     from unigym.assets.plan import AssetPlan
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
 
 __all__ = ["articulation_cfg", "build_robot_realization", "realizer_for"]
 
@@ -84,7 +84,7 @@ def articulation_cfg(realizations: Mapping[str, object] | None, name: str) -> Ar
 def build_robot_realization(
     profile: RobotProfile,
     *,
-    spec: ArticulationSpec,
+    spec: ArticulationConfig,
     params: Mapping[str, JsonValue],
     asset_plan: AssetPlan | None = None,
     backend: str,
@@ -176,7 +176,7 @@ def realizer_for(backend: str) -> Callable[..., object]:
     def realize(
         profile: RobotProfile,
         *,
-        spec: ArticulationSpec,
+        spec: ArticulationConfig,
         params: Mapping[str, JsonValue],
         asset_plan: AssetPlan | None = None,
     ) -> object:

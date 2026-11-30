@@ -85,11 +85,11 @@ if TYPE_CHECKING:
     # without importing their heavy modules at runtime.
     from .articulation import (
         ArticulationError,
-        ArticulationSpec,
+        ArticulationConfig,
         AssetRef,
         ContactSensorGroup,
         ContactSensorInventory,
-        JointSpec,
+        JointConfig,
         ROOT_MODES,
         normalize_articulation,
         normalize_articulations,
@@ -124,11 +124,11 @@ if TYPE_CHECKING:
 #: Heavy public name -> (module suffix, attribute).  Imported on first access.
 _LAZY = {
     "ArticulationError": ("articulation", "ArticulationError"),
-    "ArticulationSpec": ("articulation", "ArticulationSpec"),
+    "ArticulationConfig": ("articulation", "ArticulationConfig"),
     "AssetRef": ("articulation", "AssetRef"),
     "ContactSensorGroup": ("articulation", "ContactSensorGroup"),
     "ContactSensorInventory": ("articulation", "ContactSensorInventory"),
-    "JointSpec": ("articulation", "JointSpec"),
+    "JointConfig": ("articulation", "JointConfig"),
     "ROOT_MODES": ("articulation", "ROOT_MODES"),
     "normalize_articulation": ("articulation", "normalize_articulation"),
     "normalize_articulations": ("articulation", "normalize_articulations"),
@@ -199,12 +199,12 @@ def __dir__() -> list[str]:
 
 __all__ = [
     "ArticulationError",
-    "ArticulationSpec",
+    "ArticulationConfig",
     "ASSET_INSTANCE_KINDS",
     "ASSET_SCENE_DIGEST_VERSION",
     "AssetInstance",
     "AssetRef",
-    "JointSpec",
+    "JointConfig",
     "ROOT_MODES",
     "BoxShape",
     "BuildContext",

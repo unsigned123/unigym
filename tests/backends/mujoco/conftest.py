@@ -51,7 +51,7 @@ def build_tiny_env(
     from unigym.robots.base import BodyBinding, RobotProfile
     from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig, PolicyBinding
     from unigym.runtime.controllers import build_control_runtimes
-    from unigym.scenes.articulation import ArticulationSpec
+    from unigym.scenes.articulation import ArticulationConfig
 
     profile = RobotProfile(
         name=ARTICULATION,
@@ -74,7 +74,7 @@ def build_tiny_env(
         gains={"kp": KP, "kd": KD} if gains is None else gains,
         parts=parts,
     )
-    articulation = ArticulationSpec(
+    articulation = ArticulationConfig(
         name=ARTICULATION,
         spawn={"pos": [0.0, 0.0, 0.8]} if spawn is None else spawn,
         actuation=(actuation,),

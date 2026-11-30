@@ -19,7 +19,7 @@ from unigym.runtime.actions import (
     PolicyBinding,
 )
 from unigym.runtime.controllers import build_control_runtimes
-from unigym.scenes.articulation import ArticulationSpec
+from unigym.scenes.articulation import ArticulationConfig
 
 TINY_MJCF = """<?xml version="1.0"?>
 <!-- Self-authored MIT-clean one-joint model; no external assets. -->
@@ -79,7 +79,7 @@ def _make_env(tmp_path):
         joints=("hinge",),
         gains={"kp": 40.0, "kd": 2.0},
     )
-    articulation = ArticulationSpec(
+    articulation = ArticulationConfig(
         name="tiny",
         spawn={"pos": [0.0, 0.0, 0.8]},
         actuation=(actuation,),
