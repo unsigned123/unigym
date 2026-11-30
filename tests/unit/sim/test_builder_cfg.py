@@ -9,7 +9,7 @@ import pytest
 from unigym.camera import Camera
 from unigym.packs.packset import PackSet
 from unigym.run.api import Run
-from unigym.run.spec import RunSpec
+from unigym.run.spec import RunConfig
 from unigym.scenes import Scene
 from unigym.scenes.terrain import Terrain
 from unigym.sim import (
@@ -284,7 +284,7 @@ def test_one_env_keeps_the_camera_table(tmp_path: Path) -> None:
     assert [entry["name"] for entry in cfg["cameras"]] == ["top"]
 
 
-def _spec_for(builder: SimulationBuilder) -> RunSpec:
+def _spec_for(builder: SimulationBuilder) -> RunConfig:
     """Normalize the builder's declarations through the one ``Run`` seam."""
     return Run(
         builder._to_cfg(),

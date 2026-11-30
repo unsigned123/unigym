@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from unigym.props.base import PropManager
     from unigym.recorder import Recorder
     from unigym.recorder.config import RecorderConfig
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
 
 
 class _SensingBundle(TypedDict):
@@ -36,7 +36,7 @@ class _SensingBundle(TypedDict):
 
 
 def _build_sensing(
-    spec: RunSpec,
+    spec: RunConfig,
     env_section: Mapping[str, JsonValue],
     runtime: BackendRuntime,
     device: str,

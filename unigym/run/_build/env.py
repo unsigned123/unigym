@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from unigym.recorder import Recorder
     from unigym.robots.base import RobotProfile
     from unigym.actuators.ir import ResolvedActuationGroup
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
     from unigym.runtime.controllers import ControlRuntime
 
     from ._shared import RunEnv
@@ -62,7 +62,7 @@ def _announce_artifacts(path: str | Path | None) -> None:
 
 
 def _build_env_and_sampler(
-    spec: RunSpec,
+    spec: RunConfig,
     cfg: dict[str, JsonValue],
     env_cfg: dict[str, JsonValue],
     runtime: BackendRuntime,

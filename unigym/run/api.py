@@ -1,7 +1,7 @@
 """The user-facing ``Run`` facade over spec -> live session (S1a/S1b).
 
 ``Run`` is a lazy builder and session: it owns a :class:`~unigym.run.spec.
-RunSpec` from the first call, builds the live env/runner/bridge on demand (the
+RunConfig` from the first call, builds the live env/runner/bridge on demand (the
 first live access, or :meth:`Run.build`) and returns itself from
 :meth:`Run.build`.  Static introspection (``spec``) never requires a runner;
 the live faces (``step`` / ``steps`` / ``reset``) build the one runner kind
@@ -62,7 +62,7 @@ from unigym.run._spec.inputs import (
     load_config_mapping,
 )
 from unigym.run.spec import (
-    RunSpec,
+    RunConfig,
     RunnerKind,
     require_runner_kind,
 )
@@ -313,7 +313,7 @@ class Run:
             discover_runtime=bool(discover_runtime),
             world=world,
         )
-        self._spec: RunSpec | None = None
+        self._spec: RunConfig | None = None
         self._sync_config: SyncConfig | None = None
         self._env: EnvBackend | None = None
         self._runner: Runner | None = None
@@ -442,7 +442,7 @@ class Run:
         )
 
     @classmethod
-    def _from_spec(cls, spec: RunSpec, sync: SyncConfig) -> Run:
+    def _from_spec(cls, spec: RunConfig, sync: SyncConfig) -> Run:
         """Create a Run around an already frozen spec + sync config."""
         run = cls.__new__(cls)
         run._spec = spec
@@ -603,7 +603,7 @@ class Run:
     # ------------------------------------------------------------------ #
     # introspection (static)
     # ------------------------------------------------------------------ #
-    def _freeze(self) -> tuple[RunSpec, SyncConfig]:
+    def _freeze(self) -> tuple[RunConfig, SyncConfig]:
         """Freeze and return the session spec plus its runner sync config."""
         if self._spec is None:
             inputs = self._inputs
@@ -619,8 +619,8 @@ class Run:
         return self._spec, sync
 
     @property
-    def spec(self) -> RunSpec:
-        """The frozen :class:`RunSpec` (built lazily, no engine objects)."""
+    def spec(self) -> RunConfig:
+        """The frozen :class:`RunConfig` (built lazily, no engine objects)."""
         if self._spec is None:
             self._freeze()
         spec = self._spec

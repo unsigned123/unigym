@@ -1,4 +1,4 @@
-"""Config-mode builders refuse declarations and read one normalized RunSpec."""
+"""Config-mode builders refuse declarations and read one normalized RunConfig."""
 
 from __future__ import annotations
 

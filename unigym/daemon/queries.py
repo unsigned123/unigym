@@ -337,10 +337,10 @@ def start_from_body(svc, body: dict) -> tuple[int, dict]:
     """POST /api/start core (design §3).
 
     Two body shapes:
-    * ``{"spec": {...}}`` -- the RunSpec face (unchanged);
+    * ``{"spec": {...}}`` -- the RunStartConfig face (unchanged);
     * ``{"config": <ref>, "overrides": {backend, gpu, steps, instruction},
       "debug": bool, ...}`` -- the wizard face: an absolute path or exact
-    ``runs`` catalog id, with overrides mapping onto RunSpec fields +
+    ``runs`` catalog id, with overrides mapping onto RunStartConfig fields +
     collect_cli passthrough flags.
     """
     if "spec" not in body:
@@ -357,9 +357,9 @@ def start_from_body(svc, body: dict) -> tuple[int, dict]:
             passthrough += ["--instruction", str(ov["instruction"])]
         # run label: the wizard face carries overrides.label,
         # the replay face a flat top-level body.label (same thread --
-        # RunSpec.label -> collect_cli --label; the run process writes
+        # RunStartConfig.label -> collect_cli --label; the run process writes
         # it into run.json/meta.json, the daemon only reads it back).
-        # Validation lives in RunSpec.validate (<= 80 chars, teaching
+        # Validation lives in RunStartConfig.validate (<= 80 chars, teaching
         # 400 via the start_run ValueError path).
         label = body.get("label") or ov.get("label") or None
         # gpu override: "auto" -> alloc.pick_gpu (service); a digit -> a
@@ -391,7 +391,7 @@ def start_from_body(svc, body: dict) -> tuple[int, dict]:
             },
         )
     try:
-        spec = run_ops.RunSpec.from_dict(body.get("spec") or {})
+        spec = run_ops.RunStartConfig.from_dict(body.get("spec") or {})
     except ValueError as e:
         return _err(
             str(e), hint="POST /api/start {'spec': {...}} or " "{'config': ..., 'overrides': {...}}"

@@ -22,7 +22,7 @@ from unigym.capabilities.specs import backend_spec
 from unigym.capabilities.traits import Trait
 from unigym.run._config import _existing_section, _section
 from unigym.run.spec import (
-    RunSpec,
+    RunConfig,
     RunnerKind,
     build_spec,
     require_backend,
@@ -60,7 +60,7 @@ class _FromConfigKwargs(TypedDict, total=False):
 class _FrozenInputs:
     """The frozen session spec paired with its runner-owned sync config."""
 
-    spec: RunSpec
+    spec: RunConfig
     sync: SyncConfig
 
 
@@ -136,7 +136,7 @@ def _args(inputs: _RunInputs) -> Namespace:
 
 
 def _pack_robot_profiles(
-    spec: RunSpec,
+    spec: RunConfig,
     runtime: PackLoader,
 ) -> dict[str, RobotProfile]:
     """Load pack robot profiles for config selectors the registry does not own.

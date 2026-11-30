@@ -1,10 +1,10 @@
-"""RunSpec: the pure-data construction intent of one run.
+"""RunConfig: the pure-data construction intent of one run.
 
 ``build_spec(cfg, args)`` performs the pre-engine half of the old inline
 ``collect_cli.main`` path -- content-key normalization, scene-preset
 resolution, placeholder expansion, label/override validation, the required
 runner kind and the CLI overrides -- and freezes the result into a
-:class:`RunSpec`.  It never
+:class:`RunConfig`.  It never
 builds an engine object: profiles, adapters, managers, envs, sinks and the
 bridge are all constructed by :func:`unigym.run._build.build_live`.
 
@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class RunSpec:
+class RunConfig:
     """Frozen construction intent: data only, no live engine resources."""
 
     cfg: dict[str, JsonValue]
@@ -683,8 +683,8 @@ def build_spec(
     runtime: PackLoader | None = None,
     robot_profiles: Mapping[str, RobotProfile] | None = None,
     content_router: Callable[[], Callable[..., object]] | None = None,
-) -> RunSpec:
-    """Validate/normalize one run config + CLI overrides into a RunSpec.
+) -> RunConfig:
+    """Validate/normalize one run config + CLI overrides into a RunConfig.
 
     The run's ``scene_preset`` resolves through *runtime* after the backend is
     selected (its ``BackendBinding`` drives world-format and backend-param
@@ -748,7 +748,7 @@ def build_spec(
         context = AssetPlan(runtime)
     cfg = _require_config(expand_placeholders(cfg, context), "placeholders")
     # run label (display metadata): fail-fast teaching gate BEFORE any
-    # build work -- same rule the daemon's RunSpec.validate enforces.
+    # build work -- same rule the daemon's RunConfig.validate enforces.
     from unigym.core.run_ops import check_label
 
     label_err = check_label(getattr(args, "label", None))
@@ -875,7 +875,7 @@ def build_spec(
     direct = bool(getattr(args, "direct", False))
     adapter_name_value = adapter_cfg.get("name")
     adapter_name = None if adapter_name_value is None else str(adapter_name_value)
-    return RunSpec(
+    return RunConfig(
         cfg=cfg,
         config_path=args.config,
         run_name=run_name,

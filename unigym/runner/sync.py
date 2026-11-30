@@ -154,7 +154,7 @@ def _adapter_joint_targets_for(
     """The named adapter's joint -> kind partition (build-time metadata).
 
     The run's build step derives ``env.adapter_joint_targets`` from
-    ``RunSpec.policies`` plus backend-declared prop controls; this helper
+    ``RunConfig.policies`` plus backend-declared prop controls; this helper
     reads that partition for one adapter name.  A run with no controls (test
     doubles) keeps the historical no-validation path returning ``None``.
     """

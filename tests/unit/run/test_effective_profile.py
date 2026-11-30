@@ -388,7 +388,7 @@ class _Plan:
 
 @dataclass(frozen=True)
 class _Spec:
-    """RunSpec stand-in carrying only what model preparation reads."""
+    """RunConfig stand-in carrying only what model preparation reads."""
 
     articulations: tuple[ArticulationConfig, ...]
     robot_profiles: dict[str, RobotProfile] | None = None

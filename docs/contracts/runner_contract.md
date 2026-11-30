@@ -4,7 +4,7 @@
 
 `Run(cfg, runner="sync" | "external")`, `Run.from_config(path, runner=...)` and
 `load(path, runner=...)` require the kind; there is no default and no dynamic
-selection.  The kind freezes into `RunSpec.runner_kind` and `build_live`
+selection.  The kind freezes into `RunConfig.runner_kind` and `build_live`
 constructs exactly that runner.  `run.runner` is a property returning the
 active runner object, not a selector method.
 
@@ -282,7 +282,7 @@ Sink selection is explicit and mode-free:
 
 The declaration types (`SinkConfig`, `CollectSinkConfig`, `SinkContext`,
 `SinkFactory`, `SinkDeclaration`) live in `unigym.runner.sinks`; the build
-consumes them as `SyncConfig` and never stores them on `RunSpec`.
+consumes them as `SyncConfig` and never stores them on `RunConfig`.
 
 A custom sink therefore never silently gains or loses a `CollectSink`; declare
 both entries in `sinks:` when both are wanted.  Adapter `extra_sinks` stay

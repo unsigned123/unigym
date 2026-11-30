@@ -16,7 +16,7 @@ Modules:
               registry + PID liveness, merged view)
     session   attach(run_id) -> Session (pause/resume/step/inspect/
               snapshot/capture/camera/shutdown/status)
-    run_ops   RunSpec/RunHandle + start_run() (setsid detached spawn)
+    run_ops   RunStartConfig/RunHandle + start_run() (setsid detached spawn)
               + wait_once() (the `unigym wait` primitive)
     spawn     facade over the ONE spawn command builder
               (unigym.scripts.spawn_spec, byte-pinned by L1)

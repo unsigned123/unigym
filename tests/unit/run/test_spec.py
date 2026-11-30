@@ -1,4 +1,4 @@
-"""RunSpec normalization: frozen intent, CLI precedence and rejection paths."""
+"""RunConfig normalization: frozen intent, CLI precedence and rejection paths."""
 
 from __future__ import annotations
 
@@ -451,7 +451,7 @@ def test_requires_pack_runtime_ignores_sink_selection():
 
 
 def test_run_spec_has_no_legacy_scene_field():
-    """RunSpec no longer exposes a dead/mistyped ``scene`` mapping."""
+    """RunConfig no longer exposes a dead/mistyped ``scene`` mapping."""
     spec = build_spec(_cfg(), _args())
 
     assert not hasattr(spec, "scene")

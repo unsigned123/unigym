@@ -2,18 +2,47 @@
 
 ## Unreleased
 
+Breaking: config blueprint vocabulary is unified as `XxxConfig`.
+
+- Declaration blueprints are renamed to `XxxConfig`; the runtime product keeps
+  its bare name. No compatibility aliases are provided.
+- Resolved results lose the `Plan` vocabulary: `ControlSet` (still reachable as
+  `env.control_plan`), `ScenePresetResolution` and `SinkChain`.
+- `SyncOutputSpec` / `SyncReplaySpec` are folded into `SyncConfig` fields
+  (`out_dir`, `artifacts_dir`, `output_root`, `replay_*`).
+- The daemon request DTO `core.run_ops.RunSpec` becomes `RunStartConfig`, so
+  the `RunSpec` name no longer collides with the run blueprint.
+
+Migration:
+
+| Old | New |
+|---|---|
+| `unigym.run.spec.RunSpec` | `unigym.run.spec.RunConfig` |
+| `core.run_ops.RunSpec` | `core.run_ops.RunStartConfig` |
+| `ArticulationSpec` / `JointSpec` | `ArticulationConfig` / `JointConfig` |
+| `CameraSpec` / `ContactGroupSpec` | `CameraRigConfig` / `ContactGroupConfig` |
+| `PropSpec` / `SiteSpec` | `PropConfig` / `SiteConfig` |
+| `ProviderParamSpec` / `ContactSpec` | `ProviderParamConfig` / `ContactIntentConfig` |
+| `ControlSpec` / `ControlGroupSpec` | `ControlConfig` / `ControlGroupConfig` |
+| `OrderedActionSpec` | `OrderedActionConfig` |
+| `SinkSpec` / `CollectSinkSpec` | `SinkConfig` / `CollectSinkConfig` |
+| `WatchSpec` / `ProbeRequest` / `CollisionPairSpec` | `WatchConfig` / `ProbeConfig` / `CollisionPairConfig` |
+| `AssetFieldSpec` | `AssetFieldConfig` |
+| `ResolvedControlPlan` / `ScenePlan` / `SinkPlan` | `ControlSet` / `ScenePresetResolution` / `SinkChain` |
+| `SyncOutputSpec` / `SyncReplaySpec` | `SyncConfig` output and `replay_*` fields |
+
 Breaking: run build responsibility and config ownership moved to domain owners.
 
-- `RunSpec` no longer has `props`, `contacts`, `director` or `terminations`.
+- `RunConfig` no longer has `props`, `contacts`, `director` or `terminations`.
   Those sections stay in `spec.cfg` and are parsed by their owners.  The
   constructor keywords `props=` / `contacts=` / `director=` /
   `terminations=` are removed with the fields.
-- `SyncOutputSpec.artifacts` is removed.  `--no-artifacts` remains a CLI knob
-  consumed by `collect_cli`'s artifact-dir resolution and is not duplicated on
-  the output spec.
+- The per-output `artifacts` declaration is removed.  `--no-artifacts` remains
+  a CLI knob consumed by `collect_cli`'s artifact-dir resolution and is not
+  duplicated on the output fields.
 - `build_live` is now orchestration only: it parses/validates every section
   before env allocation, then calls owner parsers and owner factories in a
-  fixed order.  Domain parsers receive explicit sections, never `RunSpec` or
+  fixed order.  Domain parsers receive explicit sections, never `RunConfig` or
   the whole run config.
 - Section parsers/factories and their owners:
   - `runtime.bridge_config.parse_bridge_config` / `build_bridge`;
@@ -28,7 +57,7 @@ Breaking: run build responsibility and config ownership moved to domain owners.
   - `runtime.randomization.parse_events_config` / `build_events`;
   - `terminations.config.build_core_termination_group`;
   - `env.lighting.resolve_effective_lighting`;
-  - `runner.sinks.declarations.resolve_sink_plan` / `SinkPlan`,
+  - `runner.sinks.declarations.resolve_sink_plan` / `SinkChain`,
     `runner.sinks.collect.build_collect_sink` and
     `runner.sinks.selection` stop/metric helpers;
   - `runner.replay.build_trace_replay`;
@@ -52,7 +81,7 @@ Migration:
 | Old | New |
 |---|---|
 | `spec.props` / `spec.contacts` / `spec.director` / `spec.terminations` | `spec.cfg["props"]` / `["contacts"]` / `["director"]` / `["terminations"]` |
-| `SyncOutputSpec.artifacts` | no field; `--no-artifacts` is a CLI-only knob |
+| `the per-output artifacts field` | no field; `--no-artifacts` is a CLI-only knob |
 | `from unigym.run._build.assembly import ...` | `from unigym.run._spec.assembly import ...` |
 | `from unigym.run._build.spec_inputs import ...` | `from unigym.run._spec.inputs import ...` |
 | `from unigym.run._build._shared import _config_*` | `from unigym.run._config import _config_*` |
@@ -63,7 +92,7 @@ Migration:
 
 Breaking: sink, output and replay configuration are runner-owned.
 
-- `RunSpec` no longer has `output`, `replay`, `sinks` or `custom_sink`.
+- `RunConfig` no longer has `output`, `replay`, `sinks` or `custom_sink`.
   `Run.spec` is session/engine intent only.  After a build, read the resolved
   paths from `run.out_dir` / `run.artifacts_dir` (read-only) or
   `run.runner.out_dir` / `run.runner.artifacts_dir`.
@@ -72,13 +101,13 @@ Breaking: sink, output and replay configuration are runner-owned.
   through `Run(..., sink={...})` / `Run(..., sinks=[...])` as ordinary
   top-level config overrides.  `Run.minimal`, `Run.from_config` and `load`
   have no sink keyword.
-- `unigym.run` exports only `RunSpec` and `build_spec`; `unigym/run/sink.py`
+- `unigym.run` exports only `RunConfig` and `build_spec`; `unigym/run/sink.py`
   is removed.  Sink declarations moved to `unigym.runner.sinks`
-  (`SinkSpec`, `CollectSinkSpec`, `SinkContext`, `SinkFactory`,
+  (`SinkConfig`, `CollectSinkConfig`, `SinkContext`, `SinkFactory`,
   `SinkDeclaration`, validation and factory resolution).  There is no
   compatibility shim for the old import paths.
-- `OutputSpec` / `ReplaySpec` are gone.  Their replacements are
-  `SyncOutputSpec` / `SyncReplaySpec`, with the parsed declaration set in
+- `OutputSpec` / `ReplaySpec` are gone.  Their replacements are the output
+  fields and the `replay_*` fields on
   `unigym.runner.sync_config.SyncConfig`.  `parse_sync_config` is the single
   owner of the `sink:` / `sinks:` grammar, output paths and `--replay*`
   options.
@@ -96,11 +125,11 @@ Migration:
 
 | Old | New |
 |---|---|
-| `from unigym.run import SinkSpec` | `from unigym.runner.sinks import SinkSpec` |
+| `from unigym.run import SinkConfig` | `from unigym.runner.sinks import SinkConfig` |
 | `from unigym.run.sink import ...` | `from unigym.runner.sinks.declarations import ...` |
-| `from unigym.run.spec import OutputSpec` | `from unigym.runner.sync_config import SyncOutputSpec` |
-| `from unigym.run.spec import ReplaySpec` | `from unigym.runner.sync_config import SyncReplaySpec` |
-| `Run(sink=SinkSpec(...))` | `sink:` in config, or `Run(..., sink={"factory": "pkg.mod:make_sink"})` |
+| `from unigym.run.spec import OutputSpec` | `SyncConfig` output fields (`out_dir` / `artifacts_dir` / `output_root`) |
+| `from unigym.run.spec import ReplaySpec` | `SyncConfig` `replay_*` fields |
+| `Run(sink=SinkConfig(...))` | `sink:` in config, or `Run(..., sink={"factory": "pkg.mod:make_sink"})` |
 | `Run(sinks=[...])` | `sinks:` in config, or `Run(..., sinks=[{...}])` |
 | `Run.from_config(path, sink=...)` | edit the config's `sink:` / `sinks:` section |
 | `build_run(spec)` / `build_live(spec)` | `build_run(spec, sync)` / `build_live(spec, sync)` |
@@ -140,7 +169,7 @@ Breaking: the runner kind is required at `Run` construction.
 - `Run(cfg, runner="sync" | "external", ...)`,
   `Run.from_config(path, runner=...)`, `Run.minimal(..., runner=...)` and
   `load(path, runner=...)` require the kind.  There is no default and no
-  dynamic selection: the kind freezes into `RunSpec.runner_kind` and
+  dynamic selection: the kind freezes into `RunConfig.runner_kind` and
   `build_live` constructs exactly that runner.
 - Removed `Run.select_runner`, `Run.external`, `_runner_kind` switching and
   the "kind changed after stepping" error.  `run.runner` is now a property
@@ -277,4 +306,4 @@ Breaking release: the run-scoped channel is now the managed value store.
   store; cameras and depth are never published.
 - Replaced `docs/contracts/signal_bus_contract.md` with
   `docs/contracts/value_store_contract.md` and updated the runner, command
-  sampler, evaluation, watchers and pack API contracts.
+  sampler, evaluation, watchers and pac

@@ -379,7 +379,7 @@ instead of falling back to ambient entry-point discovery. It refuses a config
 with no manual policy binding, because the facade is not a policy-adapter
 driver. A config-mode builder cannot declare new objects (`ConfigModeError`);
 its handles and action groups are re-adopted from the live instance and the
-`RunSpec.action_spec` after `build()`.
+`RunConfig.action_spec` after `build()`.
 
 ## Acceptance evidence
 

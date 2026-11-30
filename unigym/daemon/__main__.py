@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 
 # -- daemon-side torch/OMP pool cap (docs/usage/daemon.md §10) -------------- #
-# Measured mechanism: /api/start -> RunSpec.validate -> adapter_params
+# Measured mechanism: /api/start -> RunStartConfig.validate -> adapter_params
 # validation -> import unigym.adapters eager-imports torch, whose OpenMP
 # pools otherwise initialize at machine width -- 48 intra-op + internals
 # = ~127 idle OS threads resident in the daemon on this 48-core box
@@ -24,7 +24,7 @@ import os
 # tells SpawnSpec.full_env to strip the key again when building CHILD
 # env, so runs keep their shell env contract (a pre-existing user value
 # is never overridden and arms no marker; an explicit per-run value via
-# RunSpec.env rides env_force and wins regardless).
+# RunStartConfig.env rides env_force and wins regardless).
 if "OMP_NUM_THREADS" not in os.environ:
     os.environ["OMP_NUM_THREADS"] = "4"
     os.environ["_UNIGYM_DAEMON_OMP_INJECTED"] = "1"

@@ -462,7 +462,7 @@ plan.resolve_document(mjcf_text) # placeholders + pack: file leaves resolved
 
 Rules:
 
-- `RunSpec.pack_runtime` carries the loader without serialization;
+- `RunConfig.pack_runtime` carries the loader without serialization;
   `build_live` builds the plan from it and hands it to `PropManager` and
   the env backend;
 - `build_spec(..., runtime=...)` builds an `AssetPlan` and passes it to
@@ -1075,8 +1075,8 @@ A mapping value requires exactly one of `id` / `provider`; `params`, `world`,
 `objects` and `backend_params` merge key-wise over the preset. The run's
 top-level `world_base`, `objects` and `env.params.initializer` / `base` merge
 last and win. The consumed `scene_preset:` key is removed after resolution;
-there is no `RunSpec.scene` field and no `scene:` alias. The resolved routing
-lives on the effective config (`RunSpec.cfg`) as the internal
+there is no `RunConfig.scene` field and no `scene:` alias. The resolved routing
+lives on the effective config (`RunConfig.cfg`) as the internal
 `env.params.scene_provider*` keys, which are never authoring keys. The
 authoring document is the run yaml that was loaded: a catalog declaration
 needs its pack runtime on reload, exactly like the original document.
@@ -1842,7 +1842,7 @@ message names the replacement.
 | `ContentProvider`, `register_content_provider`, `content_provider`, `registered_content_providers`, `PROVIDER_WHENS` | `SceneContentFiller`, `register_scene_content_filler`, `scene_content_filler`, `registered_scene_content_fillers`, `FILLER_WHENS` |
 | `World.from_pack`, `World.from_generator` | `World.from_preset`, `World.from_provider` |
 | `BackendSpec.mj_scene_consumer` | `BackendSpec.scene_provider_consumer` |
-| `RunSpec.scene` field | the `scene_preset:` declaration; routed keys remain internal |
+| `RunConfig.scene` field | the `scene_preset:` declaration; routed keys remain internal |
 
 `unigym_packs/robocasa` still uses the removed `faces:` schema and
 `@register_scene`; it does not load against this release and is outside the

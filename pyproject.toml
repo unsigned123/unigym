@@ -227,7 +227,7 @@ source_modules = [
 ]
 forbidden_modules = ["unigym.run", "unigym.run.**"]
 ignore_imports = [
-    # ``SinkContext.spec`` names RunSpec for typing only; the subprocess
+    # ``SinkContext.spec`` names RunConfig for typing only; the subprocess
     # import-boundary test proves no runtime edge.
     "unigym.runner.sinks.declarations -> unigym.run.spec",
 ]

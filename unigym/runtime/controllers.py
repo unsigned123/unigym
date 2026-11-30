@@ -783,8 +783,8 @@ def build_control_runtimes(
     There is no group-name inference and no implicit extra group.
 
     Args:
-        action_spec: the run's ordered action groups (``RunSpec.action_spec``).
-        policies: the run's policy bindings (``RunSpec.policies``).
+        action_spec: the run's ordered action groups (``RunConfig.action_spec``).
+        policies: the run's policy bindings (``RunConfig.policies``).
         articulations: normalized ``ArticulationConfig`` entries.
         profiles: ``{articulation name: RobotProfile}`` for profile-backed
             (robot) articulations.

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from unigym.cameras.manager import CameraManager
     from unigym.director import Director
     from unigym.sink import Sink
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.bridge import Bridge, MetricsSource
     from unigym.runtime.rewind_providers import RewindStateProvider
@@ -35,7 +35,7 @@ class _WiringBundle(TypedDict):
 
 
 def _build_bridge_and_wiring(
-    spec: RunSpec,
+    spec: RunConfig,
     cfg: dict[str, JsonValue],
     bridge_config: BridgeConfig,
     backend_label: str,

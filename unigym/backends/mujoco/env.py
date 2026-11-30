@@ -679,7 +679,7 @@ class MujocoEnv:
 
         # every engine iterates env.articulations / env.controls.
         # The run layer derived the neutral control runtimes from
-        # RunSpec.action_spec + RunSpec.policies + the neutral robot profiles;
+        # RunConfig.action_spec + RunConfig.policies + the neutral robot profiles;
         # this backend resolves their addresses + drive strategies against the
         # compiled model.
         self._backend_label = "mujoco backend"

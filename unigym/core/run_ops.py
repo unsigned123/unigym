@@ -26,7 +26,7 @@ LABEL_MAX = 80
 def check_label(label: object) -> str | None:
     """Validate a run label; returns the teaching error or None.
 
-    Shared by RunSpec.validate (daemon faces) and collect_cli --label
+    Shared by RunStartConfig.validate (daemon faces) and collect_cli --label
     (direct CLI) so both faces reject identically.  ``None``/empty is
     legal (label is opt-in display metadata)."""
     if label is None or label == "":
@@ -43,7 +43,7 @@ def check_label(label: object) -> str | None:
 
 
 @dataclass
-class RunSpec:
+class RunStartConfig:
     """One run request (daemon /api/start body; explicit, json-able).
 
     (run registry / run-slimming, design §2/§5): the serve family
@@ -112,12 +112,12 @@ class RunSpec:
         return errs
 
     @classmethod
-    def from_dict(cls, d: dict) -> RunSpec:
+    def from_dict(cls, d: dict) -> RunStartConfig:
         known = {f for f in cls.__dataclass_fields__}  # noqa: C416
         unknown = set(d) - known
         if unknown:
             raise ValueError(
-                f"unknown RunSpec keys: {sorted(unknown)} " f"(known: {sorted(known)})"
+                f"unknown RunStartConfig keys: {sorted(unknown)} " f"(known: {sorted(known)})"
             )
         return cls(
             config=d.get("config", ""),
@@ -162,7 +162,7 @@ class RunHandle:
         }
 
 
-def start_run(spec: RunSpec, cfg: dict | None = None) -> RunHandle:
+def start_run(spec: RunStartConfig, cfg: dict | None = None) -> RunHandle:
     """Spawn one run: setsid-detached, independent log, state json.
 
     The ONE builder (cspawn.build_spawn) synthesizes the command; the

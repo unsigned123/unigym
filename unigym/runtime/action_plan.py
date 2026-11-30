@@ -133,7 +133,7 @@ def build_effective_action_groups(
 ) -> tuple[OrderedActionGroup, ...]:
     """The consumer-side action table: authored groups + declared prop groups.
 
-    Prop groups are backend-declared, so ``RunSpec.action_spec`` cannot name
+    Prop groups are backend-declared, so ``RunConfig.action_spec`` cannot name
     them.  They are appended explicitly to preserve the historical
     ``action_target/<prop>`` recording columns.  The result is authoring /
     metadata only -- no backend routes physics through it.  A prop control whose

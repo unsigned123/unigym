@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from unigym.packs.loader import PackLoader
     from unigym.recorder import Recorder
     from unigym.recorder.config import RecorderConfig
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
     from unigym.runner.base import Runner
     from unigym.runner.sinks.declarations import SinkChain
     from unigym.runner.sync_config import SyncConfig
@@ -151,7 +151,7 @@ class _BuildSections:
 class _PrimaryBuild:
     """The frozen spec, built env, and the construction outputs later stages bind to."""
 
-    spec: RunSpec
+    spec: RunConfig
     cfg: dict[str, JsonValue]
     env_cfg: dict[str, JsonValue]
     col_cfg: dict[str, JsonValue]
@@ -185,7 +185,7 @@ class _SyncStack:
 
 
 def _parse_build_sections(
-    spec: RunSpec,
+    spec: RunConfig,
     sync: SyncConfig,
     cfg: dict[str, JsonValue],
 ) -> _BuildSections:
@@ -248,7 +248,7 @@ def _parse_build_sections(
 
 
 def _build_primary(
-    spec: RunSpec,
+    spec: RunConfig,
     cfg: dict[str, JsonValue],
     sections: _BuildSections,
     *,
@@ -297,7 +297,7 @@ def _build_primary(
     adapter = robot["adapter"]
     prop_manager = robot["prop_manager"]
     policy_dt = robot["policy_dt"]
-    # RunSpec.action_spec/policies are authoritative.  The actuation laws are
+    # RunConfig.action_spec/policies are authoritative.  The actuation laws are
     # resolved first (they own the physical drive), then one ControlRuntime is
     # derived per action group from (group + policy binding + actuation law +
     # backend addresses).  The same resolved rows freeze into the plan.
@@ -652,7 +652,7 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
     return runner
 
 
-def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
+def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
     """Construct every live resource of one run from ``spec`` + ``sync``."""
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
 
@@ -701,7 +701,7 @@ def build_live(spec: RunSpec, sync: SyncConfig) -> _LiveRun:
     )
 
 
-def build_run(spec: RunSpec, sync: SyncConfig) -> Run:
+def build_run(spec: RunConfig, sync: SyncConfig) -> Run:
     """Build one ``Run`` session around an already frozen *spec* + *sync*.
 
     This is the CLI/test entry point that skips config parsing and returns the

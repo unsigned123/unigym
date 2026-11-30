@@ -569,7 +569,7 @@ class IsaaclabEnv(ManagerBasedEnv):
             device: torch device string for the sim (default ``cuda:0``).
             articulations: the run's ordered neutral articulation specs.
             controls: neutral ``ControlRuntime`` entries derived from
-                ``RunSpec.action_spec`` + ``RunSpec.policies`` + the robot
+                ``RunConfig.action_spec`` + ``RunConfig.policies`` + the robot
                 profiles.
             profiles: ``{articulation name: RobotProfile}`` neutral robot
                 data for every articulation.

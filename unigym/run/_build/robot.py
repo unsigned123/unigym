@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from unigym.backends.compose import BackendRuntime
     from unigym.props.base import PropManager
     from unigym.robots.base import RobotProfile
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
 
 
 class RobotSetup(TypedDict):
@@ -43,7 +43,7 @@ class RobotSetup(TypedDict):
 
 
 def build_robot_setup(
-    spec: RunSpec,
+    spec: RunConfig,
     cfg: dict[str, JsonValue],
     runtime: BackendRuntime,
     device: str,

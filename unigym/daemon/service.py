@@ -824,7 +824,7 @@ class DaemonService:
             return None
 
     # -- spawn scheduling ----------------------------------------------------
-    def start_from_spec(self, spec: run_ops.RunSpec) -> tuple[dict, dict]:
+    def start_from_spec(self, spec: run_ops.RunStartConfig) -> tuple[dict, dict]:
         """GPU alloc (when asked) -> setsid spawn.  Returns (handle, alloc).
 
         NO port allocation anywhere -- runs are pure SHM workers

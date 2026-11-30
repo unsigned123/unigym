@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from unigym.language.base import LanguageGenerator
     from unigym.logger import DataCollectLogger
     from unigym.recorder import Recorder
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import MetricsSource
     from unigym.values import ValuePublisher
@@ -57,7 +57,7 @@ class _SinkBundle(TypedDict):
 
 
 def _build_sinks(
-    spec: RunSpec,
+    spec: RunConfig,
     cfg: dict[str, JsonValue],
     env: RunEnv,
     adapter: Adapter,

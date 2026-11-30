@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from unigym.packs.packset import PackSet
     from unigym.robots.base import RobotProfile
     from unigym.run.api import Run
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
     from unigym.runtime.actions import OrderedActionGroup, OrderedActionConfig
     from unigym.world import World, _TerrainBuilder
 
@@ -216,7 +216,7 @@ class SimulationBuilder:
         )
         self._config_mode = False
         self._run: Run | None = None
-        self._spec: RunSpec | None = None
+        self._spec: RunConfig | None = None
 
     @property
     def observations(self) -> dict[str, JsonValue]:
@@ -632,7 +632,7 @@ class SimulationBuilder:
                 "the declared cameras"
             )
 
-    def _check_reset_policy(self, spec: RunSpec) -> None:
+    def _check_reset_policy(self, spec: RunConfig) -> None:
         """Refuse a config whose runner would still auto-reset due rows."""
         auto_reset = (spec.runner or {}).get("auto_reset", True)
         if auto_reset is not False:
@@ -702,7 +702,7 @@ class SimulationBuilder:
         spec = self._spec
         if run is None or spec is None:
             raise SimulationConfigError(
-                "a config-mode builder needs its stored Run and RunSpec; "
+                "a config-mode builder needs its stored Run and RunConfig; "
                 "create it with SimulationBuilder.from_config(path)"
             )
         self._check_reset_policy(spec)
@@ -754,9 +754,9 @@ class SimulationBuilder:
     def _adopt_config_articulations(
         self,
         env: EnvBackend,
-        spec: RunSpec,
+        spec: RunConfig,
     ) -> tuple[tuple[ArticulationHandle, ...], OrderedActionConfig]:
-        """Re-adopt config-mode handles and their action groups from the RunSpec."""
+        """Re-adopt config-mode handles and their action groups from the RunConfig."""
         from unigym.runtime.actions import OrderedActionConfig
         from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
@@ -843,7 +843,7 @@ class SimulationBuilder:
             )
         return tuple(handles), OrderedActionConfig(tuple(adopted))
 
-    def _adopt_config_cameras(self, spec: RunSpec) -> tuple[CameraHandle, ...]:
+    def _adopt_config_cameras(self, spec: RunConfig) -> tuple[CameraHandle, ...]:
         """Re-adopt config-mode camera handles from the normalized config table."""
         declared = spec.cameras
         if declared is None:

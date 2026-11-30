@@ -5,7 +5,7 @@ owner of the ``sink:`` / ``sinks:`` grammar, the ``output_root`` /
 ``output_dir`` / ``no_artifacts`` path knobs and the ``--replay*`` options,
 plus the fail-fast rejection of output declarations an external run cannot
 honour.  It reads raw config data and its CLI namespace; it never imports a
-:class:`~unigym.run.spec.RunSpec` builder at runtime.
+:class:`~unigym.run.spec.RunConfig` builder at runtime.
 
 ``SyncConfig`` is immutable build-boundary data.  It is not stored on
 ``SyncRunner``: the build consumes it, constructs the resources it names and

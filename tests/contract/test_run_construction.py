@@ -213,7 +213,7 @@ def test_spec_keeps_a_renamed_profile_backed_articulation():
 
 
 def test_run_has_no_cfg_property():
-    """The effective config is owned by ``RunSpec``; ``Run.cfg`` is gone."""
+    """The effective config is owned by ``RunConfig``; ``Run.cfg`` is gone."""
     run = Run(_live_cfg(), runner="sync")
 
     assert not hasattr(run, "cfg")

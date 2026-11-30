@@ -76,7 +76,7 @@ def _write_config(tmp_path: Path, tiny_mjcf: Path) -> tuple[Path, str]:
 
 
 def test_config_mode_acts_through_the_runtime_target(tmp_path: Path, tiny_mjcf: Path) -> None:
-    """A control=None config handle stages the RunSpec action group."""
+    """A control=None config handle stages the RunConfig action group."""
     path, pack_set = _write_config(tmp_path, tiny_mjcf)
 
     loaded = SimulationBuilder.from_config(path, pack_set=pack_set)

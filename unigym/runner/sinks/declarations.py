@@ -25,7 +25,7 @@ callable fails at construction.  ``drain_terminations`` is the
 
 The module stays import-light: it depends on the public sink protocol, the
 shared JSON typing alias and the config error type, plus the standard library.
-Construction-time types (``RunSpec``, ``RunIdentity``, ``OrderedActionGroup``)
+Construction-time types (``RunConfig``, ``RunIdentity``, ``OrderedActionGroup``)
 are imported for typing only.
 """
 
@@ -44,7 +44,7 @@ from unigym.sink import Sink
 
 if TYPE_CHECKING:
     from unigym.core.identity import RunIdentity
-    from unigym.run.spec import RunSpec
+    from unigym.run.spec import RunConfig
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.values import ValuePublisher
 
@@ -211,7 +211,7 @@ class SinkContext:
     back).
     """
 
-    spec: RunSpec
+    spec: RunConfig
     out_dir: str
     num_envs: int
     policy_dt: float
