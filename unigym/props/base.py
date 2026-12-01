@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 
     from unigym.assets.plan import AssetResolver
 
-from unigym.camera_contract import CameraConfig
+from unigym.camera_contract import CameraConfig, validate_cameras
 
 from .asset_ir import AssetDefinition, iter_asset_bodies, joint_names
 
@@ -189,6 +189,10 @@ class PropConfig:
     cameras: tuple[CameraConfig, ...] = ()
     """The prop-owned body-camera tuple; ownership and body membership are
     checked by the declaring container/builder, not by ``PropConfig``."""
+
+    def __post_init__(self) -> None:
+        """Validate only the declared camera tuple."""
+        self.cameras = validate_cameras(self.cameras, owner=f"prop {self.name!r}", world=False)
 
 
 def _prop_shape(spec) -> str:

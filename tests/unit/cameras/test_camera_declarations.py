@@ -1,4 +1,4 @@
-"""Camera declarations on the neutral containers (B2c-0 slice 2)."""
+"""Camera declarations on the neutral containers (B2c-0 slices 2-3)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from unigym.scenes import (
 )
 from unigym.scenes.artifacts import write_scene_json
 from unigym.scenes.articulation import ArticulationConfig
-from unigym.scenes.scene_ir import Scene
+from unigym.scenes.scene_ir import Scene, validate_scene
 from unigym.world import Box, World
 
 
@@ -150,3 +150,89 @@ def test_old_camera_namespace_is_unchanged() -> None:
     """The legacy camera class is distinct from the neutral contract class."""
     assert LegacyCameraConfig is not CameraConfig
     assert CameraConfig.__module__ == "unigym.camera_contract.config"
+
+
+def _construct_with_cameras(kind: str, cameras: object) -> None:
+    """Construct the named container with a possibly invalid camera value."""
+    if kind == "scene":
+        Scene(name="table", cameras=cameras)
+    elif kind == "articulation":
+        ArticulationConfig(name="arm", cameras=cameras)
+    elif kind == "prop":
+        PropConfig(name="ball", type="sphere", cameras=cameras)
+    else:
+        raise AssertionError(f"unknown container {kind!r}")
+
+
+def test_scene_accepts_a_world_camera_with_none_body() -> None:
+    """A scene-owned camera mounts to the world frame."""
+    camera = _camera()
+
+    assert Scene(name="table", cameras=(camera,)).cameras == (camera,)
+
+
+def test_scene_rejects_a_body_camera() -> None:
+    """A scene owns world cameras only."""
+    with pytest.raises(ValueError, match="must have body=None"):
+        Scene(name="table", cameras=(_camera(body="base"),))
+
+
+def test_articulation_rejects_a_world_camera() -> None:
+    """An articulation-owned camera must name a body."""
+    with pytest.raises(ValueError, match="must name a body"):
+        ArticulationConfig(name="arm", cameras=(_camera(),))
+
+
+def test_articulation_accepts_a_body_camera_before_body_resolution() -> None:
+    """A declared articulation body name is trusted until build time."""
+    camera = _camera(body="unknown_link")
+
+    assert ArticulationConfig(name="arm", cameras=(camera,)).cameras == (camera,)
+
+
+def test_prop_rejects_a_world_camera() -> None:
+    """A prop-owned camera must name a body."""
+    with pytest.raises(ValueError, match="must name a body"):
+        PropConfig(name="ball", type="sphere", cameras=(_camera(),))
+
+
+def test_prop_accepts_a_body_camera_before_body_resolution() -> None:
+    """A declared prop body name is trusted until build time."""
+    camera = _camera(body="unknown_link")
+
+    assert PropConfig(name="ball", type="sphere", cameras=(camera,)).cameras == (camera,)
+
+
+@pytest.mark.parametrize("kind", ["scene", "articulation", "prop"])
+def test_cameras_field_requires_a_tuple(kind: str) -> None:
+    """A list of valid cameras is still rejected on every container."""
+    with pytest.raises(ValueError, match="cameras must be a tuple"):
+        _construct_with_cameras(kind, [_camera()])
+
+
+@pytest.mark.parametrize("kind", ["scene", "articulation", "prop"])
+def test_cameras_field_requires_camera_config_entries(kind: str) -> None:
+    """A tuple with a non-CameraConfig entry is rejected on every container."""
+    with pytest.raises(ValueError, match="entries must be CameraConfig"):
+        _construct_with_cameras(kind, ("not-a-camera",))
+
+
+def test_cross_container_duplicate_camera_names_are_accepted_at_construction() -> None:
+    """Global name uniqueness is deferred to the builder, not construction."""
+    world = _camera(name="shared")
+    body = _camera(name="shared", body="base")
+
+    scene = Scene(name="table", cameras=(world,))
+    arm = ArticulationConfig(name="arm", cameras=(body,))
+    prop = PropConfig(name="ball", type="sphere", cameras=(body,))
+
+    assert scene.cameras[0].name == arm.cameras[0].name == prop.cameras[0].name
+
+
+def test_validate_scene_revalidates_scene_cameras() -> None:
+    """The consumer boundary re-asserts the world-only camera rule."""
+    scene = Scene(name="table")
+    object.__setattr__(scene, "cameras", (_camera(body="base"),))
+
+    with pytest.raises(ValueError, match="must have body=None"):
+        validate_scene(scene)

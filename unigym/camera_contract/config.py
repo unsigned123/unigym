@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-__all__ = ["CAMERA_STREAMS", "CameraConfig", "CameraStream"]
+__all__ = ["CAMERA_STREAMS", "CameraConfig", "CameraStream", "validate_cameras"]
 
 CameraStream = Literal["rgb", "depth"]
 CAMERA_STREAMS: tuple[CameraStream, ...] = ("rgb", "depth")
@@ -140,3 +140,43 @@ class CameraConfig:
         object.__setattr__(self, "near_clip", near_clip)
         object.__setattr__(self, "far_clip", far_clip)
         object.__setattr__(self, "streams", streams)
+
+
+def validate_cameras(
+    cameras: object,
+    *,
+    owner: str,
+    world: bool,
+) -> tuple[CameraConfig, ...]:
+    """Validate one container's declared camera tuple and return it.
+
+    The rule owned here is the collection shape plus world-vs-body mount
+    presence: every entry must be a :class:`CameraConfig`, a world container
+    (``world=True``) must use ``body=None``, and a body container
+    (``world=False``) must name a body.  Body existence, cross-owner mounts
+    and global name uniqueness need the compiled body tree and stay with the
+    builder.
+    """
+    if not isinstance(cameras, tuple):
+        raise ValueError(
+            f"{owner}: cameras must be a tuple of CameraConfig, " f"got {type(cameras).__name__}"
+        )
+    validated: list[CameraConfig] = []
+    for entry in cameras:
+        if not isinstance(entry, CameraConfig):
+            raise ValueError(
+                f"{owner}: cameras entries must be CameraConfig, " f"got {type(entry).__name__}"
+            )
+        validated.append(entry)
+    if world:
+        for entry in validated:
+            if entry.body is not None:
+                raise ValueError(
+                    f"{owner}: world camera {entry.name!r} must have body=None, "
+                    f"got {entry.body!r}"
+                )
+    else:
+        for entry in validated:
+            if entry.body is None:
+                raise ValueError(f"{owner}: body camera {entry.name!r} must name a body, got None")
+    return tuple(validated)

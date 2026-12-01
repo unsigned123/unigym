@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar
 
 from unigym._typing import JsonValue
 from unigym.assets.asset_ref import ASSET_FORMATS, AssetRef
-from unigym.camera_contract import CameraConfig
+from unigym.camera_contract import CameraConfig, validate_cameras
 
 if TYPE_CHECKING:
     from .terrain import Terrain
@@ -448,6 +448,7 @@ class Scene:
         _require_entries("slots", self.slots, Slot)
         _require_entries("materials", self.materials, Material)
         _require_entries("asset_instances", self.asset_instances, AssetInstance)
+        validate_cameras(self.cameras, owner=f"scene {self.name!r}", world=True)
         if not isinstance(self.engine_hints, Mapping):
             raise ValueError(
                 f"scene engine_hints must be a mapping, got " f"{type(self.engine_hints).__name__}"
@@ -537,6 +538,7 @@ def validate_scene(scene: Scene) -> None:
     if not isinstance(scene, Scene):
         raise ValueError(f"scene expected, got {type(scene).__name__}")
     _require_entries("asset_instances", scene.asset_instances, AssetInstance)
+    validate_cameras(scene.cameras, owner=f"scene {scene.name!r}", world=True)
     if scene.terrain is not None:
         from .terrain import Terrain
 

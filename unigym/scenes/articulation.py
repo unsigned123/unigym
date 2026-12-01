@@ -33,7 +33,7 @@ from unigym.actuators.ir import (
     normalize_actuation_groups,
 )
 from unigym.assets.asset_ref import AssetRef, AssetRefError
-from unigym.camera_contract import CameraConfig
+from unigym.camera_contract import CameraConfig, validate_cameras
 from unigym.robots.base import (
     BodyBinding,
     BodyBindingError,
@@ -667,6 +667,7 @@ class ArticulationConfig:
         if not self.name:
             raise ArticulationError("articulation name must be non-empty")
         object.__setattr__(self, "name", str(self.name))
+        validate_cameras(self.cameras, owner=f"articulation {self.name!r}", world=False)
         if self.root not in ROOT_MODES:
             raise ArticulationError(
                 f"articulation {self.name!r} root must be one of "

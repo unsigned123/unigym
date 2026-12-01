@@ -13,6 +13,7 @@ from unigym.camera_contract.config import (
     CAMERA_STREAMS,
     CameraConfig,
     CameraStream,
+    validate_cameras,
 )
 
 CONTRACT_API_VERSION = 1
@@ -22,4 +23,5 @@ __all__ = [
     "CONTRACT_API_VERSION",
     "CameraConfig",
     "CameraStream",
+    "validate_cameras",
 ]
