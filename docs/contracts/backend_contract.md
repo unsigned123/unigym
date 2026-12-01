@@ -41,7 +41,9 @@ and no `reset_envs`/`reset_all`, `record`, `obs`, `query`, `step_dt`,
 `BackendScene`, `BackendArticulation` and `BackendProp` are pure descriptors:
 they expose names, ownership, `default_joint_positions`/limits and
 declared-order translations, but never read/write/step physics and hold no
-engine handle. The neutral articulation has no actuator surface; native
+engine handle. The scene descriptor has no `num_envs` or `timestep`; the
+runtime env count and physics step are backend-owned and appear in
+`BackendSettings`. The neutral articulation has no actuator surface; native
 actuator identity is backend-local and keyed by joint and target kind.
 
 ## Capability bools

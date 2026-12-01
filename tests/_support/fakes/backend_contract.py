@@ -179,17 +179,12 @@ class FakeProp(BackendProp):
 class FakeScene(BackendScene):
     """Pure inventory with one arm articulation and one free ball prop."""
 
-    def __init__(self, num_envs: int, *, has_props: bool = True) -> None:
-        self._num_envs = num_envs
+    def __init__(self, *, has_props: bool = True) -> None:
         self._has_props = has_props
 
     @property
     def name(self) -> str:
         return "fake"
-
-    @property
-    def num_envs(self) -> int:
-        return self._num_envs
 
     def articulations(self) -> tuple[str, ...]:
         return (ARTICULATION_NAME,)
@@ -300,7 +295,7 @@ class FakeSceneBackend(Backend):
             )
         self._settings = BackendSettings("fake", num_envs, 0.01)
         self._capabilities = capabilities
-        self._scene = FakeScene(num_envs, has_props=capabilities.props)
+        self._scene = FakeScene(has_props=capabilities.props)
         self._articulation = FakeArticulation()
         self._prop = FakeProp()
         self._articulations = MappingProxyType({ARTICULATION_NAME: self._articulation})

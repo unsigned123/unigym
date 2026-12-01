@@ -18,7 +18,6 @@ from unigym.backends.mujoco_next.native_actuator import MujocoNativeActuatorConf
 from unigym.backends.mujoco_next.prop import MujocoProp
 from unigym.backends.mujoco_next.scene import (
     MujocoScene,
-    MujocoSceneOptions,
     UnsupportedSceneFeature,
 )
 
@@ -28,6 +27,5 @@ __all__ = [
     "MujocoNativeActuatorConfig",
     "MujocoProp",
     "MujocoScene",
-    "MujocoSceneOptions",
     "UnsupportedSceneFeature",
 ]

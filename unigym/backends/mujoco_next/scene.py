@@ -15,9 +15,7 @@ main construction route.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from types import MappingProxyType
 
 import mujoco
@@ -41,7 +39,6 @@ from .prop import MujocoProp
 
 __all__ = [
     "MujocoScene",
-    "MujocoSceneOptions",
     "UnsupportedSceneFeature",
 ]
 
@@ -70,46 +67,6 @@ class UnsupportedSceneFeature(NotImplementedError):
         super().__init__(message)
 
 
-@dataclass(frozen=True, slots=True)
-class MujocoSceneOptions:
-    """Explicit backend-local build options for :meth:`MujocoScene.from_descriptions`.
-
-    ``name`` defaults to the neutral scene name.  ``num_envs`` is fixed at one
-    for the current MuJoCo backend slice; a larger value is rejected rather
-    than silently served by a single ``MjData``.  ``timestep`` overrides an
-    authored ``engine_hints["timestep"]``.
-    """
-
-    name: str | None = None
-    num_envs: int = 1
-    timestep: float | None = None
-
-    def __post_init__(self) -> None:
-        if self.name is not None and (not isinstance(self.name, str) or not self.name):
-            raise BackendInvariantError(
-                f"scene option name must be a non-empty str, got {self.name!r}"
-            )
-        if isinstance(self.num_envs, bool) or not isinstance(self.num_envs, int):
-            raise BackendInvariantError(
-                f"scene option num_envs must be an int, got {type(self.num_envs).__name__}"
-            )
-        if self.num_envs < 1:
-            raise BackendInvariantError(
-                f"scene option num_envs must be >= 1, got {self.num_envs!r}"
-            )
-        if self.timestep is not None:
-            if isinstance(self.timestep, bool) or not isinstance(self.timestep, (int, float)):
-                raise BackendInvariantError(
-                    f"scene option timestep must be a finite number, "
-                    f"got {type(self.timestep).__name__}"
-                )
-            value = float(self.timestep)
-            if not math.isfinite(value) or value <= 0.0:
-                raise BackendInvariantError(
-                    f"scene option timestep must be finite and > 0, got {value!r}"
-                )
-
-
 class MujocoScene(BackendScene):
     """Compiled MuJoCo scene inventory plus per-entity descriptors and owner map."""
 
@@ -118,17 +75,13 @@ class MujocoScene(BackendScene):
         *,
         model: mujoco.MjModel,
         name: str,
-        num_envs: int,
         articulations: Mapping[str, MujocoArticulation],
         props: Mapping[str, MujocoProp],
     ) -> None:
         if not isinstance(name, str) or not name:
             raise BackendInvariantError(f"scene name must be non-empty, got {name!r}")
-        if isinstance(num_envs, bool) or not isinstance(num_envs, int) or num_envs < 1:
-            raise BackendInvariantError(f"scene num_envs must be a positive int, got {num_envs!r}")
         self._model = model
         self._name = name
-        self._num_envs = num_envs
         self._articulations = MappingProxyType(dict(articulations))
         self._props = MappingProxyType(dict(props))
         self._bodies = tuple(_named(model, int(mujoco.mjtObj.mjOBJ_BODY)))
@@ -189,8 +142,6 @@ class MujocoScene(BackendScene):
         cls,
         scene: Scene,
         articulations: Sequence[ArticulationConfig],
-        *,
-        options: MujocoSceneOptions | None = None,
     ) -> MujocoScene:
         """Build, compile and describe a scene from neutral authoring data.
 
@@ -198,7 +149,8 @@ class MujocoScene(BackendScene):
         ``articulations`` is a sequence of
         :class:`unigym.scenes.articulation.ArticulationConfig`.  The private
         builder turns both into one ``MjSpec``; this method compiles it and
-        resolves the descriptor/owner layout.
+        resolves the descriptor/owner layout.  The scene name is the neutral
+        ``Scene.name`` and the compiled model is named from it.
 
         Raises:
             UnsupportedSceneFeature: an authoring feature has no MuJoCo
@@ -206,16 +158,10 @@ class MujocoScene(BackendScene):
         """
         from ._builder import _MjSpecBuilder
 
-        build_options = options if options is not None else MujocoSceneOptions()
-        builder = _MjSpecBuilder(options=build_options)
+        builder = _MjSpecBuilder()
         spec, layout = builder.build(scene, articulations)
         model = spec.compile()
-        return cls._from_compiled(
-            model,
-            layout,
-            name=build_options.name if build_options.name is not None else scene.name,
-            num_envs=build_options.num_envs,
-        )
+        return cls._from_compiled(model, layout, name=scene.name)
 
     @classmethod
     def _from_compiled(
@@ -224,7 +170,6 @@ class MujocoScene(BackendScene):
         layout: _MujocoSceneLayout,
         *,
         name: str,
-        num_envs: int,
     ) -> MujocoScene:
         """Resolve a compiled model against the builder's explicit layout."""
         if int(model.na) != 0:
@@ -302,7 +247,6 @@ class MujocoScene(BackendScene):
         return cls(
             model=model,
             name=name,
-            num_envs=num_envs,
             articulations=articulation_map,
             props=prop_map,
         )
@@ -316,11 +260,6 @@ class MujocoScene(BackendScene):
     def name(self) -> str:
         """The canonical scene name."""
         return self._name
-
-    @property
-    def num_envs(self) -> int:
-        """The fixed number of environments in the scene."""
-        return self._num_envs
 
     def articulation_descriptors(self) -> Mapping[str, MujocoArticulation]:
         """Backend-local articulation descriptors keyed by name."""

@@ -105,9 +105,11 @@ class MujocoBackend(Backend):
         self._scene = scene
         self._model = scene.model
         self._data: mujoco.MjData | None = mujoco.MjData(self._model)
+        # The backend owns a single MjData, so its runtime env count is one;
+        # the physics step is the compiled model's timestep.
         self._settings = BackendSettings(
             scene.name,
-            scene.num_envs,
+            1,
             float(self._model.opt.timestep),
         )
         self._articulations: Mapping[str, BackendArticulation] = scene.articulation_descriptors()

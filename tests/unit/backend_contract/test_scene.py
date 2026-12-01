@@ -11,7 +11,6 @@ from unigym.backend_contract import BackendScene, SceneDescription, SceneEntity
 
 _EXPECTED_ABSTRACT = {
     "name",
-    "num_envs",
     "articulations",
     "props",
     "bodies",

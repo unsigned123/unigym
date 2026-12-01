@@ -186,7 +186,6 @@ def test_descriptors_match_the_mj_model(backend: MujocoBackend, model: mujoco.Mj
 
     scene = backend.scene
     assert scene.name == "mujoco_next"
-    assert scene.num_envs == 1
     assert scene.articulations() == (ARTICULATION,)
     assert scene.props() == ()
     assert scene.bodies() == ("base", "arm", "slider", "wrist")

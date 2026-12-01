@@ -50,7 +50,7 @@ from unigym.scenes.primitives import (
 from unigym.scenes.scene_ir import AssetInstance, Instance, Material, Scene
 
 from ._layout import _ArticulationPlan, _MujocoSceneLayout, _PropPlan
-from .scene import MujocoSceneOptions, UnsupportedSceneFeature
+from .scene import UnsupportedSceneFeature
 
 __all__: list[str] = []
 
@@ -225,8 +225,7 @@ class _GeneratedActuator:
 class _MjSpecBuilder:
     """Private builder: neutral scene + articulations -> ``MjSpec`` + layout."""
 
-    def __init__(self, *, options: MujocoSceneOptions) -> None:
-        self._options = options
+    def __init__(self) -> None:
         self._materials: set[str] = set()
         self._adopted_options = False
         self._explicit_option_fields: set[str] = set()
@@ -239,12 +238,6 @@ class _MjSpecBuilder:
         """Build one pre-compile spec and its explicit layout."""
         if not isinstance(scene, Scene):
             raise _unsupported("scene", "non-Scene input", type(scene).__name__)
-        if self._options.num_envs != 1:
-            raise _unsupported(
-                "options.num_envs",
-                "multi-env scene building",
-                f"got {self._options.num_envs!r}; this backend owns one MjData",
-            )
         if not isinstance(articulations, Sequence) or isinstance(articulations, (str, bytes)):
             raise _unsupported("articulations", "a sequence of ArticulationConfig")
         if not articulations:
@@ -300,8 +293,6 @@ class _MjSpecBuilder:
         self._explicit_option_fields = {
             key for key in _SUPPORTED_HINTS if hints.get(key) is not None
         }
-        if self._options.timestep is not None:
-            self._explicit_option_fields.add("timestep")
         if hints.get("timestep") is not None:
             option.timestep = _number(hints["timestep"], field="engine_hints.timestep")
         if hints.get("gravity") is not None:
@@ -326,8 +317,6 @@ class _MjSpecBuilder:
             option.noslip_iterations = int(
                 _number(hints["noslip_iterations"], field="engine_hints.noslip_iterations")
             )
-        if self._options.timestep is not None:
-            option.timestep = float(self._options.timestep)
 
     def _align_options(self, spec: mujoco.MjSpec, child: mujoco.MjSpec) -> None:
         """Adopt/align the model-global ``<option>`` across attached assets.

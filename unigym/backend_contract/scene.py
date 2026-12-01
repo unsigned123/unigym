@@ -46,11 +46,6 @@ class BackendScene(ABC):
     def name(self) -> str:
         """The canonical scene name."""
 
-    @property
-    @abstractmethod
-    def num_envs(self) -> int:
-        """The fixed number of environments in the scene."""
-
     @abstractmethod
     def articulations(self) -> tuple[str, ...]:
         """Declared articulation names in declaration order."""

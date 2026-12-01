@@ -62,7 +62,7 @@ def test_fake_prop_description():
 
 def test_fake_scene_inventory():
     """The fake scene lists one arm articulation and one free ball prop."""
-    scene = FakeScene(2)
+    scene = FakeScene()
     assert scene.articulations() == (ARTICULATION_NAME,)
     assert scene.props() == (PROP_NAME,)
     assert scene.bodies(articulation=ARTICULATION_NAME) == ARTICULATION_BODIES
