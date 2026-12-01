@@ -1,4 +1,4 @@
-"""Minimal MuJoCo reference implementation of the neutral backend contract.
+"""Minimal MuJoCo backend implementation of the neutral backend contract.
 
 This backend proves that :mod:`unigym.backend_contract` can be expressed over a
 real MuJoCo ``MjModel`` for one environment.  It models the model's single
@@ -105,23 +105,23 @@ from unigym.backend_contract._validation import (
     require_optional_names,
     require_quaternion_rows,
 )
-from unigym.backends.mujoco_reference.scene import (
+from unigym.backends.mujoco_next.scene import (
     MujocoArticulation,
     MujocoNativeActuatorConfig,
-    MjReferenceScene,
+    MujocoScene,
     NativeTargetKind,
 )
 
-__all__ = ["MujocoReferenceBackend"]
+__all__ = ["MujocoBackend"]
 
-_SCENE_NAME = "mujoco_reference"
+_SCENE_NAME = "mujoco_next"
 
 
 @dataclass(frozen=True, slots=True)
 class _ModelLayout:
     """Engine-side layout resolved once from an ``MjModel``."""
 
-    scene: MjReferenceScene
+    scene: MujocoScene
     articulation: MujocoArticulation
     root_body_id: int
     free_joint_id: int | None
@@ -168,7 +168,7 @@ def _native_target_kind(model: mujoco.MjModel, actuator: int) -> NativeTargetKin
     gain_scale = float(model.actuator_gainprm[actuator, 0])
     if gain != int(mujoco.mjtGain.mjGAIN_FIXED):
         raise BackendInvariantError(
-            "the MuJoCo reference backend supports only fixed-gain actuators; "
+            "the mujoco_next backend supports only fixed-gain actuators; "
             f"actuator id {actuator} has gain type {gain}"
         )
     if bias == int(mujoco.mjtBias.mjBIAS_NONE):
@@ -190,7 +190,7 @@ def _native_target_kind(model: mujoco.MjModel, actuator: int) -> NativeTargetKin
             if velocity_coeff != 0.0 and position_coeff == 0.0 and gain_scale == -velocity_coeff:
                 return "velocity"
     raise BackendInvariantError(
-        "the MuJoCo reference backend supports only native position, velocity or "
+        "the mujoco_next backend supports only native position, velocity or "
         f"torque actuators; actuator id {actuator} has gain type {gain}, "
         f"bias type {bias}, gainprm[0] {gain_scale!r} and "
         f"biasprm {[float(value) for value in model.actuator_biasprm[actuator, :3]]!r}"
@@ -206,7 +206,7 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
     """Validate the supported topology and build pure descriptors plus engine ids."""
     if int(model.na) != 0:
         raise BackendInvariantError(
-            "the MuJoCo reference backend supports stateless joint actuators only; "
+            "the mujoco_next backend supports stateless joint actuators only; "
             f"the model declares {int(model.na)} actuator activation state(s) "
             "(actuator dyntype/filter). B2a writes ctrl/qfrc_applied and never advances "
             "activation dynamics, so models with actuator activation are rejected "
@@ -220,8 +220,7 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
     ]
     if len(free_joints) > 1:
         raise BackendInvariantError(
-            "the MuJoCo reference backend supports at most one free joint; "
-            f"found {len(free_joints)}"
+            "the mujoco_next backend supports at most one free joint; " f"found {len(free_joints)}"
         )
     free_joint_id = free_joints[0] if free_joints else None
 
@@ -230,14 +229,14 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
     ]
     if len(top_level_bodies) != 1:
         raise BackendInvariantError(
-            "the MuJoCo reference backend supports exactly one top-level kinematic "
+            "the mujoco_next backend supports exactly one top-level kinematic "
             f"tree; found {len(top_level_bodies)}"
         )
     root_body_id = top_level_bodies[0]
     root_body_name = _required_name(model, int(mujoco.mjtObj.mjOBJ_BODY), root_body_id, "root body")
     if free_joint_id is not None and int(model.jnt_bodyid[free_joint_id]) != root_body_id:
         raise BackendInvariantError(
-            "the MuJoCo reference backend requires the free joint to be attached "
+            "the mujoco_next backend requires the free joint to be attached "
             f"to the root body {root_body_name!r}"
         )
 
@@ -252,7 +251,7 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
             int(mujoco.mjtJoint.mjJNT_SLIDE),
         ):
             raise BackendInvariantError(
-                "the MuJoCo reference backend supports only scalar hinge/slide joints; "
+                "the mujoco_next backend supports only scalar hinge/slide joints; "
                 f"joint id {joint} has type {joint_type}"
             )
         joint_ids.append(joint)
@@ -260,7 +259,7 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
     unique_joint_names = _unique_names(joint_names, kind="joint")
     if not unique_joint_names:
         raise BackendInvariantError(
-            "the MuJoCo reference backend requires at least one scalar hinge/slide joint"
+            "the mujoco_next backend requires at least one scalar hinge/slide joint"
         )
 
     joint_name_by_id = {joint: name for joint, name in zip(joint_ids, unique_joint_names)}
@@ -271,18 +270,18 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
         transmission = int(model.actuator_trntype[actuator])
         if transmission != int(mujoco.mjtTrn.mjTRN_JOINT):
             raise BackendInvariantError(
-                "the MuJoCo reference backend supports only joint-transmission "
+                "the mujoco_next backend supports only joint-transmission "
                 f"actuators; actuator id {actuator} uses transmission {transmission}"
             )
         joint_id = int(model.actuator_trnid[actuator, 0])
         if joint_id not in joint_id_set:
             raise BackendInvariantError(
-                "the MuJoCo reference backend requires actuators to target a "
+                "the mujoco_next backend requires actuators to target a "
                 f"supported scalar joint; actuator id {actuator} targets joint {joint_id}"
             )
         if int(model.actuator_ctrlnum[actuator]) != 1:
             raise BackendInvariantError(
-                "the MuJoCo reference backend supports only single-input actuators; "
+                "the mujoco_next backend supports only single-input actuators; "
                 f"actuator id {actuator} has {int(model.actuator_ctrlnum[actuator])} ctrl inputs"
             )
         actuator_name = _required_name(
@@ -370,7 +369,7 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
             articulation_cameras.append(name)
 
     articulation_name = root_body_name
-    scene = MjReferenceScene(
+    scene = MujocoScene(
         name=_SCENE_NAME,
         num_envs=1,
         articulation=articulation_name,
@@ -403,8 +402,8 @@ def _inspect_model(model: mujoco.MjModel) -> _ModelLayout:
     )
 
 
-class MujocoReferenceBackend(Backend):
-    """One-environment MuJoCo reference backend for the neutral contract."""
+class MujocoBackend(Backend):
+    """One-environment MuJoCo backend (``mujoco_next``) for the neutral contract."""
 
     def __init__(self, model: mujoco.MjModel) -> None:
         layout = _inspect_model(model)
@@ -471,7 +470,7 @@ class MujocoReferenceBackend(Backend):
 
     @property
     def props(self) -> Mapping[str, BackendProp]:
-        """The empty prop mapping (props are out of the reference slice)."""
+        """The empty prop mapping (props are out of the mujoco_next slice)."""
         return self._props
 
     def _require_data(self) -> mujoco.MjData:
@@ -590,7 +589,7 @@ class MujocoReferenceBackend(Backend):
         name: str,
         site: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Reject site reads: the reference slice only exposes joint/root/body reads."""
+        """Reject site reads: the mujoco_next slice only exposes joint/root/body reads."""
         self._require_data()
         normalize_env_ids(env_ids, self._settings.num_envs)
         self._require_articulation(name)
@@ -602,7 +601,7 @@ class MujocoReferenceBackend(Backend):
         env_ids: EnvIds | Sequence[int] | None,
         name: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Reject centre-of-mass reads: the reference slice only exposes joint/root/body reads."""
+        """Reject centre-of-mass reads: the mujoco_next slice only exposes joint/root/body reads."""
         self._require_data()
         normalize_env_ids(env_ids, self._settings.num_envs)
         require_name(name, field="name")
@@ -855,7 +854,7 @@ class MujocoReferenceBackend(Backend):
         env_ids: EnvIds | Sequence[int] | None,
         camera: str,
     ) -> CameraFrame:
-        """Reject camera reads: the reference slice declares ``camera_read=False``."""
+        """Reject camera reads: the mujoco_next slice declares ``camera_read=False``."""
         self._require_data()
         normalize_env_ids(env_ids, self._settings.num_envs)
         require_name(camera, field="camera")
@@ -866,7 +865,7 @@ class MujocoReferenceBackend(Backend):
         env_ids: EnvIds | Sequence[int] | None,
         group: str,
     ) -> ContactManifold:
-        """Reject contact reads: the reference slice declares ``contact_read=False``."""
+        """Reject contact reads: the mujoco_next slice declares ``contact_read=False``."""
         self._require_data()
         normalize_env_ids(env_ids, self._settings.num_envs)
         require_name(group, field="group")
@@ -878,7 +877,7 @@ class MujocoReferenceBackend(Backend):
         articulation: str,
         name: str,
     ) -> NDArray[np.float64]:
-        """Reject jacobian reads: the reference slice declares ``jacobian_read=False``."""
+        """Reject jacobian reads: the mujoco_next slice declares ``jacobian_read=False``."""
         self._require_data()
         normalize_env_ids(env_ids, self._settings.num_envs)
         self._require_articulation(articulation)
@@ -891,7 +890,7 @@ class MujocoReferenceBackend(Backend):
         name: str,
         other: str | None = None,
     ) -> NDArray[np.float64]:
-        """Reject geometry reads: the reference slice declares ``geometry_read=False``."""
+        """Reject geometry reads: the mujoco_next slice declares ``geometry_read=False``."""
         self._require_data()
         normalize_env_ids(env_ids, self._settings.num_envs)
         require_name(name, field="name")
@@ -904,7 +903,7 @@ class MujocoReferenceBackend(Backend):
         name: str,
         fields: Mapping[str, float | NDArray[np.float64]],
     ) -> None:
-        """Reject model edits: the reference slice declares ``model_edit=False``."""
+        """Reject model edits: the mujoco_next slice declares ``model_edit=False``."""
         self._require_data()
         require_name(name, field="name")
         require_model_fields(fields)

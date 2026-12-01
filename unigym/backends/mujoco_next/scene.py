@@ -1,6 +1,6 @@
-"""Pure descriptors for the MuJoCo reference backend.
+"""Pure descriptors for the mujoco_next backend.
 
-The reference backend models one free-rooted (or fixed-rooted) MuJoCo
+The mujoco_next backend models one free-rooted (or fixed-rooted) MuJoCo
 kinematic tree as one articulation.  The classes in this module are pure
 records: they hold names, declared joint order, ``default_joint_positions``,
 limits, name translations and the backend-local native actuator map.  They
@@ -37,7 +37,7 @@ from unigym.backend_contract import (
 __all__ = [
     "MujocoArticulation",
     "MujocoNativeActuatorConfig",
-    "MjReferenceScene",
+    "MujocoScene",
 ]
 
 NativeTargetKind = Literal["position", "velocity", "torque"]
@@ -192,7 +192,7 @@ def _require_native_actuators(
 
 
 class MujocoArticulation(BackendArticulation):
-    """Declared-order descriptor for the one reference articulation."""
+    """Declared-order descriptor for the single articulation."""
 
     def __init__(
         self,
@@ -227,7 +227,7 @@ class MujocoArticulation(BackendArticulation):
 
     @property
     def name(self) -> str:
-        """The articulation name (the reference root body name)."""
+        """The articulation name (the root body name)."""
         return self._name
 
     @property
@@ -308,8 +308,8 @@ class MujocoArticulation(BackendArticulation):
         return {name: float(vector[index]) for index, name in enumerate(self._joint_names)}
 
 
-class MjReferenceScene(BackendScene):
-    """Pure inventory for the one-articulation, no-prop reference scene."""
+class MujocoScene(BackendScene):
+    """Pure inventory for the one-articulation, no-prop scene."""
 
     def __init__(
         self,
@@ -351,7 +351,7 @@ class MjReferenceScene(BackendScene):
 
     @property
     def num_envs(self) -> int:
-        """The fixed number of environments (always one in the reference)."""
+        """The fixed number of environments (always one here)."""
         return self._num_envs
 
     def articulations(self) -> tuple[str, ...]:
@@ -359,7 +359,7 @@ class MjReferenceScene(BackendScene):
         return (self._articulation,)
 
     def props(self) -> tuple[str, ...]:
-        """Declared prop names (none in the reference slice)."""
+        """Declared prop names (none in the mujoco_next slice)."""
         return ()
 
     def _check_owner(self, articulation: str | None, prop: str | None) -> None:
@@ -419,7 +419,7 @@ class MjReferenceScene(BackendScene):
         return self._cameras
 
     def contact_groups(self) -> tuple[str, ...]:
-        """Declared contact groups (none in the reference slice)."""
+        """Declared contact groups (none in the mujoco_next slice)."""
         return ()
 
     def describes(self) -> SceneDescription:

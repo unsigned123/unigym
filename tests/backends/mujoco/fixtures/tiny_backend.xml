@@ -1,20 +1,20 @@
 <?xml version="1.0"?>
 <!--
-  tiny_reference.xml - self-authored, MIT-clean MuJoCo fixture for B2a.
+  tiny_backend.xml - self-authored, MIT-clean MuJoCo fixture for B2a.
 
   One free-rooted kinematic tree with a hinge joint, a slide joint and a second
-  orthogonal hinge so the reference backend's descriptor mapping can be checked
+  orthogonal hinge so the mujoco_next backend's descriptor mapping can be checked
   against a non-zero `qpos0`, asymmetric limits, a site and a camera, and so a
   two-axis actuation can expose the free-joint body-frame angular velocity.
   MuJoCo primitives only: no mesh, texture, heightfield, include or network
-  reference.
+  dependency.
 
   Compiled order: joints root, shoulder, prism, roll; actuators
   shoulder_position, prism_velocity, roll_motor; bodies world, base, arm,
   slider, wrist.  The three actuators deliberately cover the native position,
   velocity and torque target kinds.
 -->
-<mujoco model="tiny_reference">
+<mujoco model="tiny_backend">
   <compiler angle="radian"/>
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <worldbody>
