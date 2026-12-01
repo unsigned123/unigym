@@ -102,7 +102,9 @@ camera frames and contact manifolds return the small frozen `CameraFrame` and
 - `read_site_pose(env_ids, name, site)` ->
   `(position, quaternion_wxyz)`, each for one site.
 - `read_com_state(env_ids, name)` ->
-  `(position, linear_velocity)`, each `(N,3)`.
+  `(position, linear_velocity)`, each `(N,3)`. The position is the mass centre
+  of the entity's whole body subtree; the velocity is its world linear
+  velocity.
 - `read_camera_frame(env_ids, camera)` -> `CameraFrame(rgb=(N,H,W,3) uint8,
   depth=(N,H,W) float64 | None)`; gated by `camera_read`.
 - `read_contact_manifold(env_ids, group)` ->
@@ -113,15 +115,22 @@ camera frames and contact manifolds return the small frozen `CameraFrame` and
   env has `N == 1`; an empty selection has zero counts, `(0,3)` arrays and no
   labels. Gated by `contact_read`.
 - `read_jacobian(env_ids, articulation, name)` -> `(N,6,J)` `float64`; gated by
-  `jacobian_read`.
+  `jacobian_read`. `name` is one body of that articulation. The target is the
+  body frame origin in the world frame (not the body COM), rows `0:3` are
+  translational and rows `3:6` rotational, and the `J = len(joint_names)`
+  columns are the declared joints in declared order. Base/free-root DOFs are
+  excluded, so `J @ qdot` is the declared-joint contribution only, not the
+  full body twist of a free-root articulation.
 - `read_geometry_aabb(env_ids, name)` -> world AABB `(N,6)`
-  (`xmin,ymin,zmin,xmax,ymax,zmax`, metres); gated by `geometry_read`.
+  (`xmin,ymin,zmin,xmax,ymax,zmax`, metres); gated by `geometry_read`. `name`
+  is one named geom, including a static world geom; it is not an entity name.
 - `read_geometry_distance(env_ids, name, other)` -> minimum surface distance
-  `(N,)` metres, `0` for touch or overlap; gated by `geometry_read`.
+  `(N,)` metres, `0` for touch or overlap; gated by `geometry_read`. `name` and
+  `other` are two distinct named geoms; the value is symmetric in pair order.
 
 `name` in `read_root_state`/`read_com_state` is an articulation or prop name;
 `read_body_pose`/`read_site_pose` accept that owner plus one body/site name.
-Camera, contact, jacobian and geometry result shapes are provisional in v1.
+Camera and contact result shapes are provisional in v1.
 
 ## Write methods
 

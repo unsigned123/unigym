@@ -348,15 +348,12 @@ def test_constructor_validates_num_envs(scene: MujocoScene) -> None:
         backend.close()
 
 
-def test_gated_reads_validate_multi_env_selection(multi: MujocoBackend) -> None:
-    """Valid N=2 selections reach the capability gate; bad ids fail first."""
+def test_gated_and_b2c3_reads_validate_multi_env_selection(multi: MujocoBackend) -> None:
+    """Valid N=2 selections reach implemented reads or the gate; bad ids fail first."""
     valid = np.array([1, 0], dtype=np.int64)
     gated = (
         lambda ids: multi.read_camera_frame(ids, "side"),
         lambda ids: multi.read_contact_manifold(ids, "group"),
-        lambda ids: multi.read_jacobian(ids, ARTICULATION, "arm"),
-        lambda ids: multi.read_geometry_aabb(ids, "arm_geom"),
-        lambda ids: multi.read_geometry_distance(ids, "arm_geom", "base_geom"),
     )
     for read in gated:
         with pytest.raises(CapabilityNotSupported):
@@ -366,10 +363,22 @@ def test_gated_reads_validate_multi_env_selection(multi: MujocoBackend) -> None:
         with pytest.raises(InvalidBackendRequest):
             read(np.array([2], dtype=np.int64))
 
-    with pytest.raises(NotImplementedError):
-        multi.read_site_pose(valid, ARTICULATION, "probe")
-    with pytest.raises(NotImplementedError):
-        multi.read_com_state(valid, ARTICULATION)
+    implemented = (
+        lambda ids: multi.read_site_pose(ids, ARTICULATION, "probe"),
+        lambda ids: multi.read_com_state(ids, ARTICULATION),
+        lambda ids: multi.read_jacobian(ids, ARTICULATION, "arm"),
+        lambda ids: multi.read_geometry_aabb(ids, "arm_geom"),
+        lambda ids: multi.read_geometry_distance(ids, "arm_geom", "base_geom"),
+    )
+    for read in implemented:
+        result = read(valid)
+        arrays = result if isinstance(result, tuple) else (result,)
+        for array in arrays:
+            assert array.shape[0] == 2
+        with pytest.raises(InvalidBackendRequest):
+            read(np.array([0, 0], dtype=np.int64))
+        with pytest.raises(InvalidBackendRequest):
+            read(np.array([2], dtype=np.int64))
 
 
 def test_close_guards_every_env(scene: MujocoScene) -> None:

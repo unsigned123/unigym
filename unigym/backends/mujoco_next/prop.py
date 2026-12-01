@@ -24,6 +24,7 @@ from unigym.backend_contract import (
 from ._index import (
     _from_joint_vector,
     _require_addresses,
+    _require_id_map,
     _require_names,
     _resolve_joint_indices,
     _to_joint_vector,
@@ -59,6 +60,7 @@ class MujocoProp(BackendProp):
         joint_qpos_addr: NDArray[np.int64],
         joint_dof_addr: NDArray[np.int64],
         body_ids: Mapping[str, int],
+        site_ids: Mapping[str, int],
         site_names: Sequence[str] = (),
         geom_names: Sequence[str] = (),
         camera_names: Sequence[str] = (),
@@ -80,6 +82,11 @@ class MujocoProp(BackendProp):
             actuator_names, field="actuator_names", allow_empty=True
         )
         self._site_names = _require_names(site_names, field="site_names", allow_empty=True)
+        self._site_ids = _require_id_map(
+            site_ids,
+            names=self._site_names,
+            field=f"prop {name!r} site_ids",
+        )
         self._geom_names = _require_names(geom_names, field="geom_names", allow_empty=True)
         self._camera_names = _require_names(camera_names, field="camera_names", allow_empty=True)
         self._native_actuators = _require_native_actuators(
@@ -168,6 +175,11 @@ class MujocoProp(BackendProp):
     def site_names(self) -> tuple[str, ...]:
         """Site names in declared order."""
         return self._site_names
+
+    @property
+    def site_ids(self) -> Mapping[str, int]:
+        """Compiled site ids keyed by site name."""
+        return self._site_ids
 
     @property
     def geom_names(self) -> tuple[str, ...]:

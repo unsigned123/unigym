@@ -86,6 +86,12 @@ class MujocoScene(BackendScene):
         self._bodies = tuple(_named(model, int(mujoco.mjtObj.mjOBJ_BODY)))
         self._sites = tuple(_named(model, int(mujoco.mjtObj.mjOBJ_SITE)))
         self._geoms = tuple(_named(model, int(mujoco.mjtObj.mjOBJ_GEOM)))
+        self._geom_ids = MappingProxyType(
+            {
+                geom: _object_id(model, int(mujoco.mjtObj.mjOBJ_GEOM), geom, kind="geom")
+                for geom in self._geoms
+            }
+        )
         self._cameras = tuple(_named(model, int(mujoco.mjtObj.mjOBJ_CAMERA)))
         body_owner: dict[str, str] = {}
         joint_owner: dict[str, str] = {}
@@ -184,6 +190,10 @@ class MujocoScene(BackendScene):
                 body: _object_id(model, int(mujoco.mjtObj.mjOBJ_BODY), body, kind="body")
                 for body in plan.body_names
             }
+            site_ids = {
+                site: _object_id(model, int(mujoco.mjtObj.mjOBJ_SITE), site, kind="site")
+                for site in plan.site_names
+            }
             articulation_map[plan.name] = MujocoArticulation(
                 name=plan.name,
                 joint_names=plan.joint_names,
@@ -199,6 +209,7 @@ class MujocoScene(BackendScene):
                 body_ids=body_ids,
                 actuator_names=plan.actuator_names,
                 native_actuators=_native_map(model, plan.actuator_names, plan.joint_names),
+                site_ids=site_ids,
                 software_joint_names=plan.software_joint_names,
                 site_names=plan.site_names,
                 geom_names=plan.geom_names,
@@ -218,6 +229,10 @@ class MujocoScene(BackendScene):
                 body: _object_id(model, int(mujoco.mjtObj.mjOBJ_BODY), body, kind="prop body")
                 for body in plan.body_names
             }
+            site_ids = {
+                site: _object_id(model, int(mujoco.mjtObj.mjOBJ_SITE), site, kind="prop site")
+                for site in plan.site_names
+            }
             prop_map[plan.name] = MujocoProp(
                 name=plan.name,
                 kind=plan.kind,
@@ -231,6 +246,7 @@ class MujocoScene(BackendScene):
                 joint_qpos_addr=qpos,
                 joint_dof_addr=dof,
                 body_ids=body_ids,
+                site_ids=site_ids,
                 site_names=plan.site_names,
                 geom_names=plan.geom_names,
                 camera_names=plan.camera_names,
@@ -386,6 +402,13 @@ class MujocoScene(BackendScene):
         if prop is not None:
             return self._props[prop].geom_names
         return self._geoms
+
+    def geom_id(self, name: str) -> int:
+        """Return one named geom's compiled id or raise ``UnknownEntityError``."""
+        geom_id = self._geom_ids.get(name)
+        if geom_id is None:
+            raise UnknownEntityError(entity_kind="geom", name=name, available=self._geoms)
+        return geom_id
 
     def cameras(self) -> tuple[str, ...]:
         """Declared camera names in compiled order."""

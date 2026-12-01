@@ -8,6 +8,7 @@ articulation and prop descriptors.  It never holds per-entity policy.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 
 import mujoco
 import numpy as np
@@ -49,6 +50,30 @@ def _require_names(
             actual=repr(result),
         )
     return result
+
+
+def _require_id_map(
+    ids: Mapping[str, int],
+    *,
+    names: Sequence[str],
+    field: str,
+) -> Mapping[str, int]:
+    """Validate a name-to-compiled-id map against one descriptor's names."""
+    result = dict(ids)
+    bad_keys = [key for key in result if not isinstance(key, str) or not key]
+    if bad_keys:
+        raise BackendInvariantError(f"{field} keys must be non-empty str names, got {bad_keys!r}")
+    missing = sorted(set(names) - set(result))
+    extra = sorted(set(result) - set(names))
+    if missing or extra:
+        raise BackendInvariantError(
+            f"{field} keys disagree with the declared names "
+            f"(missing={missing!r}, extra={extra!r})"
+        )
+    for key, value in result.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise BackendInvariantError(f"{field}[{key!r}] must be an int >= 0, got {value!r}")
+    return MappingProxyType(result)
 
 
 def _require_vector(value: NDArray[np.float64], *, field: str, length: int) -> NDArray[np.float64]:

@@ -18,6 +18,7 @@ from unigym.backend_contract import BackendArticulation, BackendInvariantError
 from ._index import (
     _from_joint_vector,
     _require_addresses,
+    _require_id_map,
     _require_names,
     _require_vector,
     _resolve_joint_indices,
@@ -48,6 +49,7 @@ class MujocoArticulation(BackendArticulation):
         body_ids: Mapping[str, int],
         actuator_names: Sequence[str],
         native_actuators: Mapping[str, MujocoNativeActuatorConfig] | None,
+        site_ids: Mapping[str, int],
         software_joint_names: Sequence[str] = (),
         site_names: Sequence[str] = (),
         geom_names: Sequence[str] = (),
@@ -100,6 +102,11 @@ class MujocoArticulation(BackendArticulation):
             actuator_names, field="actuator_names", allow_empty=True
         )
         self._site_names = _require_names(site_names, field="site_names", allow_empty=True)
+        self._site_ids = _require_id_map(
+            site_ids,
+            names=self._site_names,
+            field=f"articulation {name!r} site_ids",
+        )
         self._geom_names = _require_names(geom_names, field="geom_names", allow_empty=True)
         self._camera_names = _require_names(camera_names, field="camera_names", allow_empty=True)
         self._native_actuators = _require_native_actuators(
@@ -142,6 +149,11 @@ class MujocoArticulation(BackendArticulation):
     def site_names(self) -> tuple[str, ...]:
         """Compiled site names belonging to this articulation."""
         return self._site_names
+
+    @property
+    def site_ids(self) -> Mapping[str, int]:
+        """Compiled site ids keyed by site name."""
+        return self._site_ids
 
     @property
     def geom_names(self) -> tuple[str, ...]:

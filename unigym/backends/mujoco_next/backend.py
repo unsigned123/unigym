@@ -129,6 +129,8 @@ class MujocoBackend(Backend):
             native_velocity_control="velocity" in native_kinds,
             native_torque_control="torque" in native_kinds,
             soft_torque_control=True,
+            jacobian_read=True,
+            geometry_read=True,
             props=bool(self._props),
         )
         self._closed = False
@@ -206,6 +208,17 @@ class MujocoBackend(Backend):
             )
         return body_id
 
+    def _site_id(self, owner: MujocoArticulation | MujocoProp, site: str) -> int:
+        require_name(site, field="site")
+        site_id = owner.site_ids.get(site)
+        if site_id is None:
+            raise UnknownEntityError(
+                entity_kind="site",
+                name=site,
+                available=owner.site_names,
+            )
+        return site_id
+
     def _unsupported(self, capability: str, kind: str) -> NoReturn:
         raise CapabilityNotSupported(
             backend=self._settings.name,
@@ -217,6 +230,14 @@ class MujocoBackend(Backend):
         matrix = np.zeros(9, dtype=np.float64)
         mujoco.mju_quat2Mat(matrix, np.ascontiguousarray(quaternion, dtype=np.float64))
         return matrix.reshape(3, 3)
+
+    def _matrix_to_quat(self, matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+        quaternion = np.zeros(4, dtype=np.float64)
+        mujoco.mju_mat2Quat(
+            quaternion,
+            np.ascontiguousarray(matrix, dtype=np.float64).reshape(9),
+        )
+        return quaternion
 
     def read_articulation_joint_state(
         self,
@@ -327,23 +348,41 @@ class MujocoBackend(Backend):
         name: str,
         site: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Reject site reads: this slice only exposes joint/root/body reads."""
-        self._require_datas()
-        self._normalize_env_ids(env_ids)
-        self._require_owner(name)
-        require_name(site, field="site")
-        raise NotImplementedError(f"{type(self).__name__}.read_site_pose is not implemented")
+        """Return one site's world ``(position, quaternion_wxyz)``."""
+        datas = self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
+        descriptor = self._require_owner(name)
+        site_id = self._site_id(descriptor, site)
+        rows = int(ids.shape[0])
+        position = np.empty((rows, 3), dtype=np.float64)
+        quaternion = np.empty((rows, 4), dtype=np.float64)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            position[row] = data.site_xpos[site_id]
+            quaternion[row] = self._matrix_to_quat(data.site_xmat[site_id])
+        return position, quaternion
 
     def read_com_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         name: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Reject centre-of-mass reads: this slice only exposes joint/root/body reads."""
-        self._require_datas()
-        self._normalize_env_ids(env_ids)
-        require_name(name, field="name")
-        raise NotImplementedError(f"{type(self).__name__}.read_com_state is not implemented")
+        """Return an entity's world ``(subtree_com, linear_velocity)``."""
+        datas = self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
+        descriptor = self._require_owner(name)
+        root_body_id = descriptor.root_body_id
+        rows = int(ids.shape[0])
+        position = np.empty((rows, 3), dtype=np.float64)
+        velocity = np.empty((rows, 3), dtype=np.float64)
+        nv = int(self._model.nv)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            jacp = np.zeros((3, nv), dtype=np.float64)
+            mujoco.mj_jacSubtreeCom(self._model, data, jacp, root_body_id)
+            position[row] = data.subtree_com[root_body_id]
+            velocity[row] = jacp @ data.qvel
+        return position, velocity
 
     def write_articulation_joint_state(
         self,
@@ -634,23 +673,54 @@ class MujocoBackend(Backend):
         articulation: str,
         name: str,
     ) -> NDArray[np.float64]:
-        """Reject jacobian reads: this slice declares ``jacobian_read=False``."""
-        self._require_datas()
-        self._normalize_env_ids(env_ids)
-        self._require_owner(articulation)
+        """Return one body's joint-only world-frame ``(N, 6, J)`` Jacobian."""
+        datas = self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
+        descriptor = self._require_articulation(articulation)
         require_name(name, field="name")
-        self._unsupported("jacobian_read", "jacobian")
+        body_id = descriptor.body_ids.get(name)
+        if body_id is None:
+            raise UnknownEntityError(
+                entity_kind="body",
+                name=name,
+                available=descriptor.body_names,
+            )
+        joint_count = len(descriptor.joint_names)
+        dofs = descriptor.joint_dof_addr
+        rows = int(ids.shape[0])
+        jacobian = np.empty((rows, 6, joint_count), dtype=np.float64)
+        nv = int(self._model.nv)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            jacp = np.zeros((3, nv), dtype=np.float64)
+            jacr = np.zeros((3, nv), dtype=np.float64)
+            mujoco.mj_jacBody(self._model, data, jacp, jacr, body_id)
+            jacobian[row, 0:3, :] = jacp[:, dofs]
+            jacobian[row, 3:6, :] = jacr[:, dofs]
+        return jacobian
 
     def read_geometry_aabb(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         name: str,
     ) -> NDArray[np.float64]:
-        """Reject geometry AABB reads: this slice declares ``geometry_read=False``."""
-        self._require_datas()
-        self._normalize_env_ids(env_ids)
+        """Return one geom's world axis-aligned box ``(N, 6)``."""
+        datas = self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
         require_name(name, field="name")
-        self._unsupported("geometry_read", "geometry_aabb")
+        geom_id = self._scene.geom_id(name)
+        local_center = np.asarray(self._model.geom_aabb[geom_id, 0:3], dtype=np.float64)
+        local_half = np.asarray(self._model.geom_aabb[geom_id, 3:6], dtype=np.float64)
+        rows = int(ids.shape[0])
+        aabb = np.empty((rows, 6), dtype=np.float64)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            rotation = np.asarray(data.geom_xmat[geom_id], dtype=np.float64).reshape(3, 3)
+            center = np.asarray(data.geom_xpos[geom_id], dtype=np.float64) + rotation @ local_center
+            half = np.abs(rotation) @ local_half
+            aabb[row, 0:3] = center - half
+            aabb[row, 3:6] = center + half
+        return aabb
 
     def read_geometry_distance(
         self,
@@ -658,12 +728,27 @@ class MujocoBackend(Backend):
         name: str,
         other: str,
     ) -> NDArray[np.float64]:
-        """Reject geometry distance reads: this slice declares ``geometry_read=False``."""
-        self._require_datas()
-        self._normalize_env_ids(env_ids)
+        """Return the non-negative surface distance between two distinct geoms."""
+        datas = self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
         require_name(name, field="name")
         require_name(other, field="other")
-        self._unsupported("geometry_read", "geometry_distance")
+        first = self._scene.geom_id(name)
+        second = self._scene.geom_id(other)
+        if first == second:
+            raise InvalidBackendRequest(
+                field="other",
+                expected="a geom distinct from name",
+                actual=repr(other),
+            )
+        rows = int(ids.shape[0])
+        distance = np.empty((rows,), dtype=np.float64)
+        fromto = np.zeros(6, dtype=np.float64)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            raw = float(mujoco.mj_geomDistance(self._model, data, first, second, np.inf, fromto))
+            distance[row] = max(0.0, raw)
+        return distance
 
     def write_model_parameter(
         self,
@@ -697,8 +782,10 @@ class MujocoBackend(Backend):
                 # mj_step forwards before integrating, so xpos/xquat still
                 # describe the pre-step pose.  Refresh kinematics only (never
                 # the solver) so post-step pose reads are honest without
-                # perturbing warmstart.
+                # perturbing warmstart.  mj_comPos refreshes the derived COM
+                # and subtree Jacobian caches that mj_kinematics leaves stale.
                 mujoco.mj_kinematics(self._model, data)
+                mujoco.mj_comPos(self._model, data)
         finally:
             self._stepping = False
 

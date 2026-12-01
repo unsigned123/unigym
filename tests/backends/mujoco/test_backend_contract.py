@@ -182,6 +182,8 @@ def test_descriptors_match_the_mj_model(backend: MujocoBackend, model: mujoco.Mj
         native_velocity_control=True,
         native_torque_control=True,
         soft_torque_control=True,
+        jacobian_read=True,
+        geometry_read=True,
     )
     assert backend.props == {}
 
@@ -854,7 +856,7 @@ def test_bad_ids_names_and_write_values_are_rejected(
         )
 
 
-def test_capability_gating_rejects_unimplemented_optional_reads(
+def test_capability_matrix_exposes_b2c3_reads_and_keeps_the_rest_gated(
     backend: MujocoBackend,
 ) -> None:
     capabilities = backend.capabilities
@@ -864,12 +866,12 @@ def test_capability_gating_rejects_unimplemented_optional_reads(
     assert capabilities.native_torque_control is True
     assert capabilities.soft_torque_control is True
     assert capabilities.multi_env is True
+    assert capabilities.jacobian_read is True
+    assert capabilities.geometry_read is True
     assert capabilities.props is False
     for name in (
         "camera_read",
         "contact_read",
-        "jacobian_read",
-        "geometry_read",
         "model_edit",
         "native_handle",
     ):
@@ -882,12 +884,13 @@ def test_capability_gating_rejects_unimplemented_optional_reads(
 
     with pytest.raises(CapabilityNotSupported):
         backend.read_contact_manifold(None, "group")
-    with pytest.raises(CapabilityNotSupported):
-        backend.read_jacobian(None, ARTICULATION, "arm")
-    with pytest.raises(CapabilityNotSupported):
-        backend.read_geometry_aabb(None, ARTICULATION)
-    with pytest.raises(CapabilityNotSupported):
-        backend.read_geometry_distance(None, ARTICULATION, "arm")
+    assert backend.read_jacobian(None, ARTICULATION, "arm").shape == (
+        1,
+        6,
+        len(JOINT_NAMES),
+    )
+    assert backend.read_geometry_aabb(None, "base_geom").shape == (1, 6)
+    assert backend.read_geometry_distance(None, "base_geom", "arm_geom").shape == (1,)
     with pytest.raises(InvalidBackendRequest):
         backend.write_model_parameter(ARTICULATION, {"damping": True})
     with pytest.raises(CapabilityNotSupported):
@@ -910,8 +913,8 @@ def test_close_is_idempotent_and_verbs_raise_after_close(scene: MujocoScene) -> 
         lambda: backend.read_camera_frame(None, "side"),
         lambda: backend.read_contact_manifold(None, "group"),
         lambda: backend.read_jacobian(None, ARTICULATION, "arm"),
-        lambda: backend.read_geometry_aabb(None, ARTICULATION),
-        lambda: backend.read_geometry_distance(None, ARTICULATION, "arm"),
+        lambda: backend.read_geometry_aabb(None, "base_geom"),
+        lambda: backend.read_geometry_distance(None, "base_geom", "arm_geom"),
         lambda: backend.write_articulation_joint_state(
             None,
             ARTICULATION,
