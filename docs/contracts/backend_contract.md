@@ -22,7 +22,8 @@ explicit typed methods below; this page is normative for the frozen v1 surface.
 - lifecycle verbs: `step`, `on_reset`, `close`;
 - reads: `read_joint_state`, `read_root_state`, `read_body_pose`,
   `read_site_pose`, `read_com_state`, `read_camera_frame`,
-  `read_contact_manifold`, `read_jacobian`, `read_geometry`;
+  `read_contact_manifold`, `read_jacobian`, `read_geometry_aabb`,
+  `read_geometry_distance`;
 - writes: `write_joint_state`, `write_root_state`,
   `write_native_joint_position_target`, `write_native_joint_velocity_target`,
   `write_native_joint_torque_target`, `write_soft_joint_torque`,
@@ -62,7 +63,7 @@ defaulting to `False`:
 | `camera_read` | `read_camera_frame` accepted |
 | `contact_read` | `read_contact_manifold` accepted |
 | `jacobian_read` | `read_jacobian` accepted |
-| `geometry_read` | `read_geometry` accepted |
+| `geometry_read` | `read_geometry_aabb` / `read_geometry_distance` accepted |
 | `props` | non-empty prop descriptors and prop reads/writes |
 | `model_edit` | `write_model_parameter` accepted |
 | `native_handle` | a future native escape hatch exists |
@@ -102,8 +103,10 @@ camera frames and contact manifolds return the small frozen `CameraFrame` and
   gated by `contact_read`.
 - `read_jacobian(env_ids, articulation, name)` -> `(N,6,J)` `float64`; gated by
   `jacobian_read`.
-- `read_geometry(env_ids, name, other=None)` -> distance `(N,)` when `other` is
-  given, otherwise AABB `(N,6)`; gated by `geometry_read`.
+- `read_geometry_aabb(env_ids, name)` -> world AABB `(N,6)`
+  (`xmin,ymin,zmin,xmax,ymax,zmax`, metres); gated by `geometry_read`.
+- `read_geometry_distance(env_ids, name, other)` -> minimum surface distance
+  `(N,)` metres, `0` for touch or overlap; gated by `geometry_read`.
 
 `name` in `read_root_state`/`read_com_state` is an articulation or prop name;
 `read_body_pose`/`read_site_pose` accept that owner plus one body/site name.

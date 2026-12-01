@@ -362,6 +362,19 @@ def test_capability_gating_rejects_camera_read(backend: FakeSceneBackend) -> Non
     assert "camera_frame" in message
 
 
+def test_geometry_split_methods_are_gated(backend: FakeSceneBackend) -> None:
+    """Both geometry reads stay behind ``geometry_read`` with distinct kinds."""
+    assert not hasattr(backend, "read_geometry")
+    with pytest.raises(CapabilityNotSupported) as aabb:
+        backend.read_geometry_aabb(None, "ball")
+    assert "geometry_read" in str(aabb.value)
+    assert "geometry_aabb" in str(aabb.value)
+    with pytest.raises(CapabilityNotSupported) as distance:
+        backend.read_geometry_distance(None, "ball", "arm")
+    assert "geometry_read" in str(distance.value)
+    assert "geometry_distance" in str(distance.value)
+
+
 def test_unknown_entities_raise_with_available_names(backend: FakeSceneBackend) -> None:
     """Unknown articulation/body/root/joint targets list available names."""
     with pytest.raises(UnknownEntityError) as excinfo:

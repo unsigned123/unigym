@@ -37,7 +37,8 @@ _READ_METHODS = {
     "read_camera_frame",
     "read_contact_manifold",
     "read_jacobian",
-    "read_geometry",
+    "read_geometry_aabb",
+    "read_geometry_distance",
 }
 
 _WRITE_METHODS = {
@@ -72,6 +73,7 @@ _FORBIDDEN_MEMBERS = (
     "set_joint_state",
     "settle",
     "write_actuator_target",
+    "read_geometry",
 )
 
 
@@ -137,7 +139,8 @@ def test_read_write_methods_default_to_not_implemented() -> None:
         lambda: backend.read_camera_frame(ids, "camera"),
         lambda: backend.read_contact_manifold(ids, "group"),
         lambda: backend.read_jacobian(ids, "arm", "body"),
-        lambda: backend.read_geometry(ids, "body"),
+        lambda: backend.read_geometry_aabb(ids, "body"),
+        lambda: backend.read_geometry_distance(ids, "body", "other"),
         lambda: backend.write_joint_state(ids, "arm", ("joint",), zeros),
         lambda: backend.write_root_state(
             ids,

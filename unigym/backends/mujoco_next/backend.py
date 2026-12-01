@@ -576,19 +576,29 @@ class MujocoBackend(Backend):
         require_name(name, field="name")
         self._unsupported("jacobian_read", "jacobian")
 
-    def read_geometry(
+    def read_geometry_aabb(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         name: str,
-        other: str | None = None,
     ) -> NDArray[np.float64]:
-        """Reject geometry reads: this slice declares ``geometry_read=False``."""
+        """Reject geometry AABB reads: this slice declares ``geometry_read=False``."""
         self._require_data()
         self._normalize_env_ids(env_ids)
         require_name(name, field="name")
-        if other is not None:
-            require_name(other, field="other")
-        self._unsupported("geometry_read", "geometry")
+        self._unsupported("geometry_read", "geometry_aabb")
+
+    def read_geometry_distance(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        other: str,
+    ) -> NDArray[np.float64]:
+        """Reject geometry distance reads: this slice declares ``geometry_read=False``."""
+        self._require_data()
+        self._normalize_env_ids(env_ids)
+        require_name(name, field="name")
+        require_name(other, field="other")
+        self._unsupported("geometry_read", "geometry_distance")
 
     def write_model_parameter(
         self,

@@ -135,17 +135,24 @@ class Backend(ABC):
         """Return a ``(N, 6, J)`` world-frame Jacobian; gated by ``jacobian_read``."""
         raise NotImplementedError(f"{type(self).__name__}.read_jacobian is not implemented")
 
-    def read_geometry(
+    def read_geometry_aabb(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         name: str,
-        other: str | None = None,
     ) -> NDArray[np.float64]:
-        """Return distance ``(N,)`` when ``other`` is set, else AABB ``(N, 6)``.
+        """Return a world axis-aligned box ``(N, 6)``; gated by ``geometry_read``."""
+        raise NotImplementedError(f"{type(self).__name__}.read_geometry_aabb is not implemented")
 
-        Gated by ``capabilities.geometry_read``.
-        """
-        raise NotImplementedError(f"{type(self).__name__}.read_geometry is not implemented")
+    def read_geometry_distance(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        other: str,
+    ) -> NDArray[np.float64]:
+        """Return a minimum surface distance ``(N,)``; gated by ``geometry_read``."""
+        raise NotImplementedError(
+            f"{type(self).__name__}.read_geometry_distance is not implemented"
+        )
 
     def write_joint_state(
         self,

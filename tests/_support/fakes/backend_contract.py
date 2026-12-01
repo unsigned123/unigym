@@ -572,21 +572,35 @@ class FakeSceneBackend(Backend):
         )
         raise BackendInvariantError("fake backend does not implement jacobians")
 
-    def read_geometry(
+    def read_geometry_aabb(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         name: str,
-        other: str | None = None,
     ) -> NDArray[np.float64]:
         self._ensure_open()
         self._normalize(env_ids)
         require_name(name, field="name")
-        if other is not None:
-            require_name(other, field="other")
         self._require_capability(
             self._capabilities.geometry_read,
             capability="geometry_read",
-            kind="geometry",
+            kind="geometry_aabb",
+        )
+        raise BackendInvariantError("fake backend does not implement geometry")
+
+    def read_geometry_distance(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        name: str,
+        other: str,
+    ) -> NDArray[np.float64]:
+        self._ensure_open()
+        self._normalize(env_ids)
+        require_name(name, field="name")
+        require_name(other, field="other")
+        self._require_capability(
+            self._capabilities.geometry_read,
+            capability="geometry_read",
+            kind="geometry_distance",
         )
         raise BackendInvariantError("fake backend does not implement geometry")
 
