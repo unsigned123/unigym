@@ -1,4 +1,4 @@
-"""B2c-3 read families for the real ``mujoco_next`` backend.
+"""Read families for the real ``mujoco_next`` backend.
 
 These backend-lane tests prove site pose, subtree COM, geometry AABB/distance and
 joint-only body Jacobians against a real ``MjModel``/``MjData``, including N=2
@@ -32,7 +32,7 @@ ALL_GEOMS = ("floor", *OWNED_GEOMS)
 PAIR = "pair"
 
 FIXED_ROOT_XML = """
-<mujoco model="fixed_b2c3">
+<mujoco model="fixed_reads">
   <compiler angle="radian"/>
   <option timestep="0.001"/>
   <worldbody>
@@ -91,7 +91,7 @@ def _free_scene(tmp_path: Path) -> MujocoScene:
         model=AssetRef(mjcf=str(path)),
         root="free",
     )
-    return MujocoScene.from_descriptions(Scene(name="b2c3"), [articulation])
+    return MujocoScene.from_descriptions(Scene(name="reads"), [articulation])
 
 
 def _fixed_scene(tmp_path: Path, name: str, xml: str, articulation: str) -> MujocoScene:
@@ -118,7 +118,7 @@ def _prop_scene(tmp_path: Path) -> MujocoScene:
         asset=str(pedestal),
         joints={"pedestal_hinge": {"mode": "passive"}},
     )
-    return MujocoScene.from_descriptions(Scene(name="prop_b2c3"), [articulation], props=[prop])
+    return MujocoScene.from_descriptions(Scene(name="prop_reads"), [articulation], props=[prop])
 
 
 def _object_id(model: mujoco.MjModel, objtype: int, name: str) -> int:
@@ -812,7 +812,7 @@ def test_jacobian_no_cross_env_contamination(multi: MujocoBackend) -> None:
     assert not np.allclose(jacobian[0], jacobian[1], atol=1e-12)
 
 
-def test_b2c3_n2_parity_after_step(
+def test_n2_parity_after_step(
     multi: MujocoBackend, pair: tuple[MujocoBackend, MujocoBackend]
 ) -> None:
     """N=2 site/COM/Jacobian/AABB/distance equal two N=1 backends after step."""
