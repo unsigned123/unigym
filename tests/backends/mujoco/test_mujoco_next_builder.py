@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from unigym.assets.asset_ref import AssetRef
+from unigym.backend_contract import UnknownEntityError
 from unigym.backends.mujoco_next import (
     MujocoBackend,
     MujocoScene,
@@ -155,25 +156,25 @@ def test_multiple_articulations_and_owner_map(tmp_path: Path) -> None:
         assert backend.settings.physics_dt == pytest.approx(0.001)
         assert backend.articulations["robot_a"].root_body == "robot_a"
         assert backend.articulations["robot_b"].root_body is None
-        position_a, _ = backend.read_joint_state(None, "robot_a")
-        position_b, _ = backend.read_joint_state(None, "robot_b")
+        position_a, _ = backend.read_articulation_joint_state(None, "robot_a")
+        position_b, _ = backend.read_articulation_joint_state(None, "robot_b")
         assert position_a.shape == (1, 1)
         assert position_b.shape == (1, 1)
 
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             "robot_a",
             ("robot_a_joint",),
             np.array([[0.3]], dtype=np.float64),
         )
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             "robot_b",
             ("robot_b_joint",),
             np.array([[0.1]], dtype=np.float64),
         )
-        read_a, _ = backend.read_joint_state(None, "robot_a")
-        read_b, _ = backend.read_joint_state(None, "robot_b")
+        read_a, _ = backend.read_articulation_joint_state(None, "robot_a")
+        read_b, _ = backend.read_articulation_joint_state(None, "robot_b")
         np.testing.assert_array_equal(read_a, np.array([[0.3]]))
         np.testing.assert_array_equal(read_b, np.array([[0.1]]))
     finally:
@@ -305,6 +306,24 @@ def test_jointed_prop_from_prop_config(tmp_path: Path) -> None:
     backend = MujocoBackend(scene)
     try:
         assert backend.props["door"].is_free is False
+        position, velocity = backend.read_prop_joint_state(None, "door")
+        assert position.shape == (1, 2)
+        assert velocity.shape == (1, 2)
+        written = np.array([[0.3, -0.2]], dtype=np.float64)
+        backend.write_prop_joint_state(
+            None,
+            "door",
+            ("door_hinge", "door_knob"),
+            written,
+            np.array([[0.1, 0.0]], dtype=np.float64),
+        )
+        read_position, read_velocity = backend.read_prop_joint_state(None, "door")
+        np.testing.assert_array_equal(read_position, written)
+        np.testing.assert_array_equal(read_velocity, np.array([[0.1, 0.0]], dtype=np.float64))
+        with pytest.raises(UnknownEntityError):
+            backend.read_articulation_joint_state(None, "door")
+        with pytest.raises(UnknownEntityError):
+            backend.read_prop_joint_state(None, "robot_b")
     finally:
         backend.close()
 

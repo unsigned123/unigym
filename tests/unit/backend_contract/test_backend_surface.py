@@ -29,7 +29,8 @@ _EXPECTED_ABSTRACT = {
 }
 
 _READ_METHODS = {
-    "read_joint_state",
+    "read_articulation_joint_state",
+    "read_prop_joint_state",
     "read_root_state",
     "read_body_pose",
     "read_site_pose",
@@ -42,7 +43,8 @@ _READ_METHODS = {
 }
 
 _WRITE_METHODS = {
-    "write_joint_state",
+    "write_articulation_joint_state",
+    "write_prop_joint_state",
     "write_root_state",
     "write_native_joint_position_target",
     "write_native_joint_velocity_target",
@@ -74,6 +76,8 @@ _FORBIDDEN_MEMBERS = (
     "settle",
     "write_actuator_target",
     "read_geometry",
+    "read_joint_state",
+    "write_joint_state",
 )
 
 
@@ -131,7 +135,8 @@ def test_read_write_methods_default_to_not_implemented() -> None:
     zeros = np.zeros((1, 2), dtype=np.float64)
     ids = np.array([0], dtype=np.int64)
     calls = [
-        lambda: backend.read_joint_state(ids, "arm"),
+        lambda: backend.read_articulation_joint_state(ids, "arm"),
+        lambda: backend.read_prop_joint_state(ids, "ball"),
         lambda: backend.read_root_state(ids, "arm"),
         lambda: backend.read_body_pose(ids, "arm", "body"),
         lambda: backend.read_site_pose(ids, "arm", "site"),
@@ -141,7 +146,8 @@ def test_read_write_methods_default_to_not_implemented() -> None:
         lambda: backend.read_jacobian(ids, "arm", "body"),
         lambda: backend.read_geometry_aabb(ids, "body"),
         lambda: backend.read_geometry_distance(ids, "body", "other"),
-        lambda: backend.write_joint_state(ids, "arm", ("joint",), zeros),
+        lambda: backend.write_articulation_joint_state(ids, "arm", ("joint",), zeros),
+        lambda: backend.write_prop_joint_state(ids, "ball", ("joint",), zeros),
         lambda: backend.write_root_state(
             ids,
             "arm",

@@ -52,10 +52,13 @@ from unigym.backend_contract._validation import (
 
 ARTICULATION_NAME = "arm"
 PROP_NAME = "ball"
+JOINTED_PROP_NAME = "drawer"
 JOINT_NAMES = ("shoulder", "elbow")
+JOINTED_PROP_JOINTS = ("drawer_slide",)
 ARTICULATION_BODIES = ("base", "tip")
 ARTICULATION_SITES = ("ee",)
 PROP_BODIES = ("ball",)
+JOINTED_PROP_BODIES = ("drawer",)
 
 _UNSUPPORTED_CAPABILITIES = (
     "camera_read",
@@ -139,45 +142,71 @@ class FakeArticulation(BackendArticulation):
 
 
 class FakeProp(BackendProp):
-    """Frozen descriptor for the fake free sphere prop."""
+    """Frozen descriptor for one fake prop, rigid or jointed."""
+
+    def __init__(
+        self,
+        *,
+        name: str = PROP_NAME,
+        kind: PropKind = "sphere",
+        is_free: bool = True,
+        body_names: tuple[str, ...] = PROP_BODIES,
+        joint_names: tuple[str, ...] = (),
+    ) -> None:
+        self._name = name
+        self._kind = kind
+        self._is_free = is_free
+        self._body_names = body_names
+        self._joint_names = joint_names
 
     @property
     def name(self) -> str:
-        return PROP_NAME
+        return self._name
 
     @property
     def kind(self) -> PropKind:
-        return "sphere"
+        return self._kind
 
     @property
     def is_free(self) -> bool:
-        return True
+        return self._is_free
 
     @property
     def body_names(self) -> tuple[str, ...]:
-        return PROP_BODIES
+        return self._body_names
 
     @property
     def joint_names(self) -> tuple[str, ...]:
-        return ()
+        return self._joint_names
 
     @property
     def actuator_names(self) -> tuple[str, ...]:
         return ()
 
+    def resolve_joint_indices(self, names: Sequence[str]) -> NDArray[np.int64]:
+        index = {name: position for position, name in enumerate(self._joint_names)}
+        missing = [name for name in names if name not in index]
+        if missing:
+            raise UnknownEntityError(
+                entity_kind="joint",
+                name=missing[0],
+                available=self._joint_names,
+            )
+        return np.array([index[name] for name in names], dtype=np.int64)
+
     def describe(self) -> PropDescription:
         return PropDescription(
-            name=PROP_NAME,
-            kind="sphere",
-            is_free=True,
-            body_names=PROP_BODIES,
-            joint_names=(),
+            name=self._name,
+            kind=self._kind,
+            is_free=self._is_free,
+            body_names=self._body_names,
+            joint_names=self._joint_names,
             actuator_names=(),
         )
 
 
 class FakeScene(BackendScene):
-    """Pure inventory with one arm articulation and one free ball prop."""
+    """Pure inventory with one arm articulation and one rigid plus one jointed prop."""
 
     def __init__(self, *, has_props: bool = True) -> None:
         self._has_props = has_props
@@ -190,7 +219,7 @@ class FakeScene(BackendScene):
         return (ARTICULATION_NAME,)
 
     def props(self) -> tuple[str, ...]:
-        return (PROP_NAME,) if self._has_props else ()
+        return (PROP_NAME, JOINTED_PROP_NAME) if self._has_props else ()
 
     def _require_owner(self, articulation: str | None, prop: str | None) -> None:
         if articulation is not None and prop is not None:
@@ -205,7 +234,7 @@ class FakeScene(BackendScene):
                 name=articulation,
                 available=(ARTICULATION_NAME,),
             )
-        if prop is not None and (not self._has_props or prop != PROP_NAME):
+        if prop is not None and prop not in self.props():
             raise UnknownEntityError(
                 entity_kind="prop",
                 name=prop,
@@ -221,9 +250,13 @@ class FakeScene(BackendScene):
         self._require_owner(articulation, prop)
         if articulation is not None:
             return ARTICULATION_BODIES
+        if prop == JOINTED_PROP_NAME:
+            return JOINTED_PROP_BODIES
         if prop is not None:
             return PROP_BODIES
-        bodies = ARTICULATION_BODIES + (PROP_BODIES if self._has_props else ())
+        bodies = ARTICULATION_BODIES
+        if self._has_props:
+            bodies += PROP_BODIES + JOINTED_PROP_BODIES
         return bodies
 
     def sites(
@@ -263,6 +296,10 @@ class FakeScene(BackendScene):
         if self._has_props:
             entities.append(SceneEntity(PROP_NAME, "prop", None))
             entities.extend(SceneEntity(body, "body", PROP_NAME) for body in PROP_BODIES)
+            entities.append(SceneEntity(JOINTED_PROP_NAME, "prop", None))
+            entities.extend(
+                SceneEntity(body, "body", JOINTED_PROP_NAME) for body in JOINTED_PROP_BODIES
+            )
         return SceneDescription(name="fake", entities=tuple(entities))
 
 
@@ -300,11 +337,27 @@ class FakeSceneBackend(Backend):
         self._scene = FakeScene(has_props=capabilities.props)
         self._articulation = FakeArticulation()
         self._prop = FakeProp()
+        self._jointed_prop = FakeProp(
+            name=JOINTED_PROP_NAME,
+            kind="articulation",
+            is_free=False,
+            body_names=JOINTED_PROP_BODIES,
+            joint_names=JOINTED_PROP_JOINTS,
+        )
         self._articulations = MappingProxyType({ARTICULATION_NAME: self._articulation})
-        self._props = MappingProxyType({PROP_NAME: self._prop} if capabilities.props else {})
+        props = {PROP_NAME: self._prop, JOINTED_PROP_NAME: self._jointed_prop}
+        self._props = MappingProxyType(props if capabilities.props else {})
         joint_count = len(JOINT_NAMES)
         self._q = np.zeros((num_envs, joint_count), dtype=np.float64)
         self._qd = np.zeros((num_envs, joint_count), dtype=np.float64)
+        self._prop_q = {
+            PROP_NAME: np.zeros((num_envs, 0), dtype=np.float64),
+            JOINTED_PROP_NAME: np.zeros((num_envs, len(JOINTED_PROP_JOINTS)), dtype=np.float64),
+        }
+        self._prop_qd = {
+            PROP_NAME: np.zeros((num_envs, 0), dtype=np.float64),
+            JOINTED_PROP_NAME: np.zeros((num_envs, len(JOINTED_PROP_JOINTS)), dtype=np.float64),
+        }
         self._root_position = np.zeros((num_envs, 3), dtype=np.float64)
         self._root_quaternion = np.zeros((num_envs, 4), dtype=np.float64)
         self._root_quaternion[:, 0] = 1.0
@@ -376,7 +429,7 @@ class FakeSceneBackend(Backend):
                 kind=kind,
             )
 
-    def _require_articulation(self, name: str) -> BackendArticulation:
+    def _require_articulation(self, name: str) -> FakeArticulation:
         require_name(name, field="articulation")
         if name not in self._articulations:
             raise UnknownEntityError(
@@ -385,6 +438,16 @@ class FakeSceneBackend(Backend):
                 available=tuple(self._articulations),
             )
         return self._articulations[name]
+
+    def _require_prop(self, name: str) -> FakeProp:
+        require_name(name, field="prop")
+        if name not in self._props:
+            raise UnknownEntityError(
+                entity_kind="prop",
+                name=name,
+                available=tuple(self._props),
+            )
+        return self._props[name]
 
     def _require_owner(self, name: str) -> tuple[str, str]:
         require_name(name, field="name")
@@ -421,7 +484,7 @@ class FakeSceneBackend(Backend):
     def _body_quaternion(self, ids: EnvIds) -> NDArray[np.float64]:
         return np.array(self._root_quaternion[ids], dtype=np.float64, copy=True, order="C")
 
-    def read_joint_state(
+    def read_articulation_joint_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
@@ -430,13 +493,40 @@ class FakeSceneBackend(Backend):
         self._ensure_open()
         ids = self._normalize(env_ids)
         descriptor = self._require_articulation(articulation)
+        return self._read_joint_state(ids, descriptor, self._q, self._qd, joint_names)
+
+    def read_prop_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        prop: str,
+        joint_names: Sequence[str] | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        self._ensure_open()
+        ids = self._normalize(env_ids)
+        descriptor = self._require_prop(prop)
+        return self._read_joint_state(
+            ids,
+            descriptor,
+            self._prop_q[prop],
+            self._prop_qd[prop],
+            joint_names,
+        )
+
+    def _read_joint_state(
+        self,
+        ids: EnvIds,
+        descriptor: FakeArticulation | FakeProp,
+        position_data: NDArray[np.float64],
+        velocity_data: NDArray[np.float64],
+        joint_names: Sequence[str] | None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         names = require_optional_names(joint_names, field="joint_names")
         if names is None:
             columns = np.arange(len(descriptor.joint_names), dtype=np.int64)
         else:
             columns = descriptor.resolve_joint_indices(names)
-        position = np.ascontiguousarray(self._q[np.ix_(ids, columns)], dtype=np.float64)
-        velocity = np.ascontiguousarray(self._qd[np.ix_(ids, columns)], dtype=np.float64)
+        position = np.ascontiguousarray(position_data[np.ix_(ids, columns)], dtype=np.float64)
+        velocity = np.ascontiguousarray(velocity_data[np.ix_(ids, columns)], dtype=np.float64)
         return position, velocity
 
     def read_root_state(
@@ -604,7 +694,7 @@ class FakeSceneBackend(Backend):
         )
         raise BackendInvariantError("fake backend does not implement geometry")
 
-    def write_joint_state(
+    def write_articulation_joint_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
@@ -615,6 +705,39 @@ class FakeSceneBackend(Backend):
         self._ensure_open()
         ids = self._normalize(env_ids)
         descriptor = self._require_articulation(articulation)
+        self._write_joint_state(ids, descriptor, self._q, self._qd, joint_names, position, velocity)
+
+    def write_prop_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        prop: str,
+        joint_names: Sequence[str],
+        position: NDArray[np.float64],
+        velocity: NDArray[np.float64] | None = None,
+    ) -> None:
+        self._ensure_open()
+        ids = self._normalize(env_ids)
+        descriptor = self._require_prop(prop)
+        self._write_joint_state(
+            ids,
+            descriptor,
+            self._prop_q[prop],
+            self._prop_qd[prop],
+            joint_names,
+            position,
+            velocity,
+        )
+
+    def _write_joint_state(
+        self,
+        ids: EnvIds,
+        descriptor: FakeArticulation | FakeProp,
+        position_data: NDArray[np.float64],
+        velocity_data: NDArray[np.float64],
+        joint_names: Sequence[str],
+        position: NDArray[np.float64],
+        velocity: NDArray[np.float64] | None,
+    ) -> None:
         names = require_names(joint_names, field="joint_names")
         columns = descriptor.resolve_joint_indices(names)
         rows = int(ids.shape[0])
@@ -627,9 +750,9 @@ class FakeSceneBackend(Backend):
             kind="joint_state",
         )
         for row, env in enumerate(ids.tolist()):
-            self._q[env, columns] = position[row]
+            position_data[env, columns] = position[row]
             if velocity is not None:
-                self._qd[env, columns] = velocity[row]
+                velocity_data[env, columns] = velocity[row]
         self._stale[ids] = True
 
     def write_root_state(

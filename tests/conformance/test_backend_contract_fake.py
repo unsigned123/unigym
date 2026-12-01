@@ -13,6 +13,8 @@ import pytest
 
 from tests._support.fakes.backend_contract import (
     ARTICULATION_NAME,
+    JOINTED_PROP_JOINTS,
+    JOINTED_PROP_NAME,
     PROP_NAME,
     FakeSceneBackend,
     make_backend,
@@ -59,7 +61,7 @@ def _write_joint(
     *,
     joint_names: tuple[str, ...] = ("shoulder", "elbow"),
 ) -> None:
-    backend.write_joint_state(
+    backend.write_articulation_joint_state(
         env_ids,
         ARTICULATION_NAME,
         joint_names,
@@ -108,14 +110,14 @@ def test_capabilities_settings_and_props_are_stable(backend: FakeSceneBackend) -
     assert caps.contact_read is False
     assert backend.settings.name == "fake"
     assert backend.settings.num_envs == int(backend.settings.env_ids.shape[0])
-    assert set(backend.props) == {PROP_NAME}
+    assert set(backend.props) == {PROP_NAME, JOINTED_PROP_NAME}
     assert backend.scene.describes().name == "fake"
 
 
 def test_reads_return_shapes_dtype_and_row_order(backend: FakeSceneBackend) -> None:
     """Baseline reads return direct float64 C-contiguous arrays in env order."""
     count = backend.settings.num_envs
-    position, velocity = backend.read_joint_state(None, ARTICULATION_NAME)
+    position, velocity = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     for array in (position, velocity):
         assert array.shape == (count, 2)
         assert array.dtype == np.dtype(np.float64)
@@ -138,11 +140,11 @@ def test_reads_return_shapes_dtype_and_row_order(backend: FakeSceneBackend) -> N
     assert com_velocity.shape == (count, 3)
 
 
-def test_read_joint_state_can_select_columns(backend: FakeSceneBackend) -> None:
+def test_read_articulation_joint_state_can_select_columns(backend: FakeSceneBackend) -> None:
     """Explicit joint names fix the returned columns in request order."""
     count = backend.settings.num_envs
     _write_joint(backend, None, np.tile(np.array([[1.0, 2.0]]), (count, 1)))
-    position, velocity = backend.read_joint_state(None, ARTICULATION_NAME, ("elbow",))
+    position, velocity = backend.read_articulation_joint_state(None, ARTICULATION_NAME, ("elbow",))
     np.testing.assert_array_equal(position, np.full((count, 1), 2.0))
     np.testing.assert_array_equal(velocity, np.zeros((count, 1)))
 
@@ -154,7 +156,7 @@ def test_read_explicit_ids_preserve_order(backend: FakeSceneBackend) -> None:
     position = rows * np.ones((1, 2), dtype=np.float64)
     _write_joint(backend, None, position)
     ids = np.arange(count - 1, -1, -1, dtype=np.int64)
-    result, _ = backend.read_joint_state(ids, ARTICULATION_NAME)
+    result, _ = backend.read_articulation_joint_state(ids, ARTICULATION_NAME)
     np.testing.assert_array_equal(result, position[ids])
 
 
@@ -163,12 +165,12 @@ def test_duplicate_env_ids_are_rejected(backend: FakeSceneBackend) -> None:
     count = backend.settings.num_envs
     duplicates = np.array([count - 1, count - 1], dtype=np.int64)
     with pytest.raises(InvalidBackendRequest) as excinfo:
-        backend.read_joint_state(duplicates, ARTICULATION_NAME)
+        backend.read_articulation_joint_state(duplicates, ARTICULATION_NAME)
     assert "duplicate-free env ids" in str(excinfo.value)
     with pytest.raises(InvalidBackendRequest):
         backend.read_root_state(duplicates, ARTICULATION_NAME)
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             duplicates,
             ARTICULATION_NAME,
             ("shoulder", "elbow"),
@@ -191,23 +193,69 @@ def test_single_env_backend_accepts_only_none_or_zero() -> None:
     """A multi-env-disabled backend accepts ``None``/``[0]`` and nothing else."""
     backend = make_backend(1, BackendCapabilities(multi_env=False))
     try:
-        assert backend.read_joint_state(None, ARTICULATION_NAME)[0].shape == (1, 2)
-        assert backend.read_joint_state([0], ARTICULATION_NAME)[0].shape == (1, 2)
+        assert backend.read_articulation_joint_state(None, ARTICULATION_NAME)[0].shape == (1, 2)
+        assert backend.read_articulation_joint_state([0], ARTICULATION_NAME)[0].shape == (1, 2)
         for bad in ([], [0, 0]):
             with pytest.raises(InvalidBackendRequest):
-                backend.read_joint_state(bad, ARTICULATION_NAME)
+                backend.read_articulation_joint_state(bad, ARTICULATION_NAME)
     finally:
         backend.close()
 
 
-def test_write_joint_state_round_trips_through_read(backend: FakeSceneBackend) -> None:
+def test_joint_state_owner_kind_is_explicit(backend: FakeSceneBackend) -> None:
+    """Articulation and prop joint reads never fall back to the other owner."""
+    with pytest.raises(UnknownEntityError) as articulation:
+        backend.read_articulation_joint_state(None, PROP_NAME)
+    assert "articulation" in str(articulation.value)
+    with pytest.raises(UnknownEntityError) as prop:
+        backend.read_prop_joint_state(None, ARTICULATION_NAME)
+    assert "prop" in str(prop.value)
+
+
+def test_jointed_prop_joint_state_round_trips(backend: FakeSceneBackend) -> None:
+    """A jointed prop's scalar joint state writes and reads through the prop owner."""
+    count = backend.settings.num_envs
+    ids = np.arange(count, dtype=np.int64)
+    position = np.linspace(0.1, 0.9, count).reshape(count, 1)
+    velocity = position * 0.5
+    backend.write_prop_joint_state(
+        ids,
+        JOINTED_PROP_NAME,
+        JOINTED_PROP_JOINTS,
+        position,
+        velocity,
+    )
+    read_position, read_velocity = backend.read_prop_joint_state(ids, JOINTED_PROP_NAME)
+    np.testing.assert_array_equal(read_position, position)
+    np.testing.assert_array_equal(read_velocity, velocity)
+    assert backend.has_stale_state(ids) is True
+
+
+def test_rigid_prop_has_empty_joint_state(backend: FakeSceneBackend) -> None:
+    """A rigid prop reads empty joints and rejects an explicit joint name or write."""
+    count = backend.settings.num_envs
+    position, velocity = backend.read_prop_joint_state(None, PROP_NAME)
+    assert position.shape == (count, 0)
+    assert velocity.shape == (count, 0)
+    with pytest.raises(UnknownEntityError):
+        backend.read_prop_joint_state(None, PROP_NAME, ("drawer_slide",))
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_prop_joint_state(
+            None,
+            PROP_NAME,
+            (),
+            np.zeros((count, 0), dtype=np.float64),
+        )
+
+
+def test_write_articulation_joint_state_round_trips_through_read(backend: FakeSceneBackend) -> None:
     """A joint state write reads back for the exact requested ids."""
     count = backend.settings.num_envs
     ids = np.arange(count - 1, -1, -1, dtype=np.int64)
     position = np.linspace(0.1, 1.0, count * 2).reshape(count, 2)
     velocity = position * 0.5
     _write_joint(backend, ids, position, velocity)
-    read_position, read_velocity = backend.read_joint_state(ids, ARTICULATION_NAME)
+    read_position, read_velocity = backend.read_articulation_joint_state(ids, ARTICULATION_NAME)
     np.testing.assert_array_equal(read_position, position)
     np.testing.assert_array_equal(read_velocity, velocity)
     assert backend.has_stale_state(ids) is True
@@ -244,7 +292,7 @@ def test_native_torque_target_step_advances_joints(backend: FakeSceneBackend) ->
     assert backend.step_count == before
     backend.step(1)
     assert backend.step_count == before + 1
-    position, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    position, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_allclose(
         position,
         np.full((count, 2), 0.5 * dt),
@@ -261,7 +309,7 @@ def test_native_velocity_target_step_advances_joints(backend: FakeSceneBackend) 
         None, ARTICULATION_NAME, ("shoulder", "elbow"), np.full((count, 2), 0.25)
     )
     backend.step(2)
-    position, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    position, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_allclose(position, np.full((count, 2), 0.25 * dt * 2), atol=1e-12)
 
 
@@ -271,7 +319,7 @@ def test_soft_torque_step_advances_joints(backend: FakeSceneBackend) -> None:
     dt = backend.settings.physics_dt
     _write_soft_torque(backend, np.full((count, 2), 0.75))
     backend.step(1)
-    position, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    position, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_allclose(position, np.full((count, 2), 0.75 * dt), atol=1e-12)
 
 
@@ -289,12 +337,12 @@ def test_multi_env_write_is_isolated_and_step_advances_both(
     backend = backend_n2
     dt = backend.settings.physics_dt
     _write_joint(backend, np.array([0], dtype=np.int64), np.array([[1.0, 2.0]]))
-    position, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    position, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_array_equal(position[0], [1.0, 2.0])
     np.testing.assert_array_equal(position[1], [0.0, 0.0])
     _write_native_torque(backend, np.array([[0.5, 0.5], [1.0, 1.0]]))
     backend.step(1)
-    after, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    after, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_allclose(after[0], np.array([1.0, 2.0]) + 0.5 * dt)
     np.testing.assert_allclose(after[1], np.array([0.0, 0.0]) + 1.0 * dt)
 
@@ -303,7 +351,7 @@ def test_stale_state_after_write_until_on_reset(backend: FakeSceneBackend) -> No
     """Raw reads are immediate; derived state is fresh only after on_reset."""
     count = backend.settings.num_envs
     _write_joint(backend, None, np.ones((count, 2)))
-    raw, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    raw, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_array_equal(raw, np.ones((count, 2)))
     assert backend.has_stale_state() is True
     backend.on_reset(np.arange(count, dtype=np.int64))
@@ -318,12 +366,14 @@ def test_on_reset_clears_transients_without_moving_state(backend: FakeSceneBacke
     backend.step(2)
     assert backend.step_count == 2
     assert backend.contact_cache_epoch == 2
-    q_before, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    q_before, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     root_before, _, _, _ = backend.read_root_state(None, ARTICULATION_NAME)
     backend.on_reset(np.arange(count, dtype=np.int64))
     assert backend.step_count == 2
     assert backend.contact_cache_epoch == 0
-    np.testing.assert_array_equal(backend.read_joint_state(None, ARTICULATION_NAME)[0], q_before)
+    np.testing.assert_array_equal(
+        backend.read_articulation_joint_state(None, ARTICULATION_NAME)[0], q_before
+    )
     np.testing.assert_array_equal(backend.read_root_state(None, ARTICULATION_NAME)[0], root_before)
 
 
@@ -333,12 +383,12 @@ def test_on_reset_clears_only_the_selected_env(backend_n2: FakeSceneBackend) -> 
     dt = backend.settings.physics_dt
     _write_native_torque(backend, np.array([[1.0, 1.0], [2.0, 2.0]]))
     backend.step(1)
-    before, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    before, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     backend.on_reset(np.array([0], dtype=np.int64))
-    unchanged, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    unchanged, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_array_equal(unchanged, before)
     backend.step(1)
-    after, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    after, _ = backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     np.testing.assert_allclose(after[0], before[0], atol=1e-12)
     np.testing.assert_allclose(after[1], before[1] + 2.0 * dt, atol=1e-12)
 
@@ -386,7 +436,7 @@ def test_contact_manifold_read_stays_gated(backend: FakeSceneBackend) -> None:
 def test_unknown_entities_raise_with_available_names(backend: FakeSceneBackend) -> None:
     """Unknown articulation/body/root/joint targets list available names."""
     with pytest.raises(UnknownEntityError) as excinfo:
-        backend.read_joint_state(None, "nope")
+        backend.read_articulation_joint_state(None, "nope")
     assert "nope" in str(excinfo.value)
     assert ARTICULATION_NAME in str(excinfo.value)
     with pytest.raises(UnknownEntityError) as excinfo:
@@ -416,7 +466,7 @@ def test_unknown_entities_raise_with_available_names(backend: FakeSceneBackend) 
 def test_bad_env_ids_raise_invalid_request(backend: FakeSceneBackend, bad_ids: np.ndarray) -> None:
     """Bad env ids raise InvalidBackendRequest."""
     with pytest.raises(InvalidBackendRequest):
-        backend.read_joint_state(bad_ids, ARTICULATION_NAME)
+        backend.read_articulation_joint_state(bad_ids, ARTICULATION_NAME)
 
 
 def test_bad_write_values_raise_invalid_request(backend: FakeSceneBackend) -> None:
@@ -460,7 +510,7 @@ def test_close_is_idempotent_and_verbs_raise_after_close(num_envs: int) -> None:
     backend.close()
     backend.close()
     with pytest.raises(BackendClosedError):
-        backend.read_joint_state(None, ARTICULATION_NAME)
+        backend.read_articulation_joint_state(None, ARTICULATION_NAME)
     with pytest.raises(BackendClosedError):
         _write_joint(backend, None, np.zeros((num_envs, 2)))
     with pytest.raises(BackendClosedError):
@@ -493,4 +543,4 @@ def test_context_manager_closes_on_exit(num_envs: int) -> None:
     with make_backend(num_envs) as backend:
         assert backend.settings.name == "fake"
     with pytest.raises(BackendClosedError):
-        backend.read_joint_state(None, ARTICULATION_NAME)
+        backend.read_articulation_joint_state(None, ARTICULATION_NAME)

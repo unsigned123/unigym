@@ -276,7 +276,7 @@ def test_reads_match_direct_mjdata(
     qpos_addresses = [_joint_qpos_address(model, name) for name in JOINT_NAMES]
     dof_addresses = [_joint_dof_address(model, name) for name in JOINT_NAMES]
 
-    position, velocity = backend.read_joint_state(None, ARTICULATION)
+    position, velocity = backend.read_articulation_joint_state(None, ARTICULATION)
     assert position.dtype == np.dtype(np.float64)
     assert position.flags["C_CONTIGUOUS"]
     assert position.shape == (1, len(JOINT_NAMES))
@@ -307,10 +307,10 @@ def test_reads_match_direct_mjdata(
         np.testing.assert_array_equal(body_quaternion[0], direct.xquat[body_id])
 
 
-def test_read_joint_state_preserves_request_order(
+def test_read_articulation_joint_state_preserves_request_order(
     backend: MujocoBackend, model: mujoco.MjModel, direct: mujoco.MjData
 ) -> None:
-    position, _ = backend.read_joint_state(None, ARTICULATION, ("roll", "shoulder"))
+    position, _ = backend.read_articulation_joint_state(None, ARTICULATION, ("roll", "shoulder"))
     np.testing.assert_array_equal(
         position,
         np.array(
@@ -326,41 +326,47 @@ def test_read_joint_state_preserves_request_order(
 
 def test_env_ids_are_strict_for_a_single_env_backend(backend: MujocoBackend) -> None:
     """A single-env backend accepts ``None``/``[0]`` and rejects the rest."""
-    assert backend.read_joint_state(None, ARTICULATION)[0].shape == (1, len(JOINT_NAMES))
-    assert backend.read_joint_state([0], ARTICULATION)[0].shape == (1, len(JOINT_NAMES))
+    assert backend.read_articulation_joint_state(None, ARTICULATION)[0].shape == (
+        1,
+        len(JOINT_NAMES),
+    )
+    assert backend.read_articulation_joint_state([0], ARTICULATION)[0].shape == (
+        1,
+        len(JOINT_NAMES),
+    )
     for bad in ([], [0, 0], [1], [-1]):
         with pytest.raises(InvalidBackendRequest):
-            backend.read_joint_state(bad, ARTICULATION)
+            backend.read_articulation_joint_state(bad, ARTICULATION)
     with pytest.raises(InvalidBackendRequest):
         backend.on_reset(np.empty(0, dtype=np.int64))
     with pytest.raises(InvalidBackendRequest):
         backend.on_reset(np.array([0, 0], dtype=np.int64))
 
 
-def test_write_joint_state_subset_uses_request_order(
+def test_write_articulation_joint_state_subset_uses_request_order(
     backend: MujocoBackend,
 ) -> None:
-    backend.write_joint_state(
+    backend.write_articulation_joint_state(
         None,
         ARTICULATION,
         ("roll", "shoulder"),
         np.array([[0.2, 0.1]], dtype=np.float64),
         np.array([[0.3, 0.4]], dtype=np.float64),
     )
-    position, velocity = backend.read_joint_state(None, ARTICULATION)
+    position, velocity = backend.read_articulation_joint_state(None, ARTICULATION)
     np.testing.assert_array_equal(position[0], np.array([0.1, 0.05, 0.2]))
     np.testing.assert_array_equal(velocity[0], np.array([0.4, 0.0, 0.3]))
 
 
-def test_write_joint_state_roundtrip_and_on_reset_derived_state(
+def test_write_articulation_joint_state_roundtrip_and_on_reset_derived_state(
     backend: MujocoBackend, model: mujoco.MjModel, direct: mujoco.MjData
 ) -> None:
     stale_body, _ = backend.read_body_pose(None, ARTICULATION, "slider")
     position = np.array([[0.1, -0.02, 0.3]], dtype=np.float64)
     velocity = np.array([[0.5, 0.1, -0.2]], dtype=np.float64)
-    backend.write_joint_state(None, ARTICULATION, JOINT_NAMES, position, velocity)
+    backend.write_articulation_joint_state(None, ARTICULATION, JOINT_NAMES, position, velocity)
 
-    read_position, read_velocity = backend.read_joint_state(None, ARTICULATION)
+    read_position, read_velocity = backend.read_articulation_joint_state(None, ARTICULATION)
     np.testing.assert_array_equal(read_position, position)
     np.testing.assert_array_equal(read_velocity, velocity)
 
@@ -376,7 +382,7 @@ def test_write_joint_state_roundtrip_and_on_reset_derived_state(
     slider_id = _object_id(model, int(mujoco.mjtObj.mjOBJ_BODY), "slider")
     np.testing.assert_allclose(fresh_body[0], direct.xpos[slider_id], atol=1e-12)
     np.testing.assert_allclose(fresh_quaternion[0], direct.xquat[slider_id], atol=1e-12)
-    after_reset, _ = backend.read_joint_state(None, ARTICULATION)
+    after_reset, _ = backend.read_articulation_joint_state(None, ARTICULATION)
     np.testing.assert_array_equal(after_reset, position)
 
 
@@ -483,7 +489,7 @@ def test_write_native_torque_target_writes_ctrl_and_step_advances_physics(
         backend.step(1)
         mujoco.mj_step(model, direct)
 
-    position, velocity = backend.read_joint_state(None, ARTICULATION)
+    position, velocity = backend.read_articulation_joint_state(None, ARTICULATION)
     qpos_addresses = [_joint_qpos_address(model, name) for name in JOINT_NAMES]
     dof_addresses = [_joint_dof_address(model, name) for name in JOINT_NAMES]
     np.testing.assert_allclose(position[0], direct.qpos[qpos_addresses], atol=1e-12)
@@ -531,7 +537,7 @@ def test_write_soft_joint_torque_uses_qfrc_applied_and_step(
         backend.step(1)
         mujoco.mj_step(model, direct)
 
-    position, velocity = backend.read_joint_state(None, ARTICULATION)
+    position, velocity = backend.read_articulation_joint_state(None, ARTICULATION)
     qpos_addresses = [_joint_qpos_address(model, name) for name in JOINT_NAMES]
     np.testing.assert_allclose(position[0], direct.qpos[qpos_addresses], atol=1e-12)
     np.testing.assert_allclose(velocity[0], direct.qvel[dof_addresses], atol=1e-12)
@@ -542,7 +548,7 @@ def test_on_reset_clears_transients_and_preserves_state(
 ) -> None:
     position = np.array([[0.1, -0.02, 0.3]], dtype=np.float64)
     velocity = np.array([[0.5, 0.1, -0.2]], dtype=np.float64)
-    backend.write_joint_state(None, ARTICULATION, JOINT_NAMES, position, velocity)
+    backend.write_articulation_joint_state(None, ARTICULATION, JOINT_NAMES, position, velocity)
     backend.write_native_joint_torque_target(
         None, ARTICULATION, ("roll",), np.array([[1.0]], dtype=np.float64)
     )
@@ -561,7 +567,7 @@ def test_on_reset_clears_transients_and_preserves_state(
     np.testing.assert_array_equal(data.qfrc_applied, np.zeros_like(data.qfrc_applied))
     np.testing.assert_array_equal(data.xfrc_applied, np.zeros_like(data.xfrc_applied))
     np.testing.assert_array_equal(data.qacc_warmstart, np.zeros_like(data.qacc_warmstart))
-    read_position, read_velocity = backend.read_joint_state(None, ARTICULATION)
+    read_position, read_velocity = backend.read_articulation_joint_state(None, ARTICULATION)
     np.testing.assert_array_equal(read_position, position)
     np.testing.assert_array_equal(read_velocity, velocity)
 
@@ -749,9 +755,9 @@ def test_duplicate_native_joint_kind_is_rejected(tmp_path: Path) -> None:
 def test_step_zero_is_noop_and_bad_counts_are_rejected(
     backend: MujocoBackend,
 ) -> None:
-    before, _ = backend.read_joint_state(None, ARTICULATION)
+    before, _ = backend.read_articulation_joint_state(None, ARTICULATION)
     backend.step(0)
-    after, _ = backend.read_joint_state(None, ARTICULATION)
+    after, _ = backend.read_articulation_joint_state(None, ARTICULATION)
     np.testing.assert_array_equal(after, before)
     for bad in (-1, True, False, 1.0, "1"):
         with pytest.raises(InvalidBackendRequest):
@@ -762,50 +768,50 @@ def test_bad_ids_names_and_write_values_are_rejected(
     backend: MujocoBackend,
 ) -> None:
     with pytest.raises(InvalidBackendRequest):
-        backend.read_joint_state(np.array([1], dtype=np.int64), ARTICULATION)
+        backend.read_articulation_joint_state(np.array([1], dtype=np.int64), ARTICULATION)
     with pytest.raises(InvalidBackendRequest):
-        backend.read_joint_state(np.array([0.0]), ARTICULATION)
+        backend.read_articulation_joint_state(np.array([0.0]), ARTICULATION)
     with pytest.raises(UnknownEntityError):
-        backend.read_joint_state(None, "missing")
+        backend.read_articulation_joint_state(None, "missing")
     with pytest.raises(UnknownEntityError):
         backend.read_body_pose(None, ARTICULATION, "missing")
     with pytest.raises(UnknownEntityError):
-        backend.read_joint_state(None, ARTICULATION, ("missing",))
+        backend.read_articulation_joint_state(None, ARTICULATION, ("missing",))
 
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None, ARTICULATION, ("shoulder",), np.zeros((1, 2), dtype=np.float64)
         )
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION,
             ("shoulder", "shoulder"),
             np.zeros((1, 2), dtype=np.float64),
         )
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION,
             ("shoulder", "prism", "roll"),
             np.zeros((1, 3), dtype=np.float32),
         )
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION,
             JOINT_NAMES,
             np.zeros((1, 6), dtype=np.float64)[:, ::2],
         )
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION,
             JOINT_NAMES,
             np.full((1, 3), np.nan, dtype=np.float64),
         )
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION,
             ("shoulder",),
@@ -890,7 +896,7 @@ def test_close_is_idempotent_and_verbs_raise_after_close(scene: MujocoScene) -> 
     zero3 = np.zeros((1, 3), dtype=np.float64)
     identity = np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float64)
     closed_verbs = (
-        lambda: backend.read_joint_state(None, ARTICULATION),
+        lambda: backend.read_articulation_joint_state(None, ARTICULATION),
         lambda: backend.read_root_state(None, ARTICULATION),
         lambda: backend.read_body_pose(None, ARTICULATION, "arm"),
         lambda: backend.read_site_pose(None, ARTICULATION, "probe"),
@@ -900,7 +906,7 @@ def test_close_is_idempotent_and_verbs_raise_after_close(scene: MujocoScene) -> 
         lambda: backend.read_jacobian(None, ARTICULATION, "arm"),
         lambda: backend.read_geometry_aabb(None, ARTICULATION),
         lambda: backend.read_geometry_distance(None, ARTICULATION, "arm"),
-        lambda: backend.write_joint_state(
+        lambda: backend.write_articulation_joint_state(
             None,
             ARTICULATION,
             ("shoulder",),
@@ -935,4 +941,4 @@ def test_context_manager_closes_on_exit(scene: MujocoScene) -> None:
     with MujocoBackend(scene) as backend:
         assert backend.settings.num_envs == 1
     with pytest.raises(BackendClosedError):
-        backend.read_joint_state(None, ARTICULATION)
+        backend.read_articulation_joint_state(None, ARTICULATION)

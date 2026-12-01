@@ -11,11 +11,18 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests._support.fakes.backend_contract import ARTICULATION_NAME, make_backend
+from tests._support.fakes.backend_contract import (
+    ARTICULATION_NAME,
+    JOINTED_PROP_JOINTS,
+    JOINTED_PROP_NAME,
+    PROP_NAME,
+    make_backend,
+)
 from unigym.backend_contract import (
     BackendCapabilities,
     CapabilityNotSupported,
     InvalidBackendRequest,
+    UnknownEntityError,
 )
 from unigym.backend_contract._validation import (
     require_matrix,
@@ -194,10 +201,10 @@ def test_require_model_fields_rejects_non_mapping():
         require_model_fields([("damping", 0.5)])
 
 
-def test_write_joint_state_rejects_float32(backend):
+def test_write_articulation_joint_state_rejects_float32(backend):
     """A float32 joint position never reaches the engine buffers."""
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION_NAME,
             ("shoulder", "elbow"),
@@ -205,12 +212,12 @@ def test_write_joint_state_rejects_float32(backend):
         )
 
 
-def test_write_joint_state_rejects_non_c_contiguous(backend):
+def test_write_articulation_joint_state_rejects_non_c_contiguous(backend):
     """A non-contiguous joint position is rejected."""
     position = _zeros(2, 4)[:, ::2]
     assert not position.flags["C_CONTIGUOUS"]
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION_NAME,
             ("shoulder", "elbow"),
@@ -218,16 +225,16 @@ def test_write_joint_state_rejects_non_c_contiguous(backend):
         )
 
 
-def test_write_joint_state_rejects_empty_joint_names(backend):
+def test_write_articulation_joint_state_rejects_empty_joint_names(backend):
     """An empty joint-name selection is rejected."""
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(None, ARTICULATION_NAME, (), _zeros(2, 0))
+        backend.write_articulation_joint_state(None, ARTICULATION_NAME, (), _zeros(2, 0))
 
 
-def test_write_joint_state_rejects_duplicate_joint_names(backend):
+def test_write_articulation_joint_state_rejects_duplicate_joint_names(backend):
     """Duplicate joint names are rejected."""
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION_NAME,
             ("shoulder", "shoulder"),
@@ -236,16 +243,89 @@ def test_write_joint_state_rejects_duplicate_joint_names(backend):
 
 
 @pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
-def test_write_joint_state_rejects_non_finite(backend, bad):
+def test_write_articulation_joint_state_rejects_non_finite(backend, bad):
     """A NaN or Inf joint position is rejected before the write."""
     position = _zeros(2, 2)
     position[0, 1] = bad
     with pytest.raises(InvalidBackendRequest):
-        backend.write_joint_state(
+        backend.write_articulation_joint_state(
             None,
             ARTICULATION_NAME,
             ("shoulder", "elbow"),
             position,
+        )
+
+
+def test_write_prop_joint_state_rejects_float32(backend):
+    """A float32 prop joint position never reaches the engine buffers."""
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_prop_joint_state(
+            None,
+            JOINTED_PROP_NAME,
+            JOINTED_PROP_JOINTS,
+            _zeros(2, 1).astype(np.float32),
+        )
+
+
+def test_write_prop_joint_state_rejects_non_c_contiguous(backend):
+    """A non-contiguous prop joint position is rejected."""
+    position = _zeros(2, 2)[:, ::2]
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_prop_joint_state(
+            None,
+            JOINTED_PROP_NAME,
+            JOINTED_PROP_JOINTS,
+            position,
+        )
+
+
+def test_write_prop_joint_state_rejects_empty_joint_names(backend):
+    """An empty prop joint-name selection is rejected."""
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_prop_joint_state(None, JOINTED_PROP_NAME, (), _zeros(2, 0))
+
+
+def test_write_prop_joint_state_rejects_duplicate_joint_names(backend):
+    """Duplicate prop joint names are rejected."""
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_prop_joint_state(
+            None,
+            JOINTED_PROP_NAME,
+            ("drawer_slide", "drawer_slide"),
+            _zeros(2, 2),
+        )
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_write_prop_joint_state_rejects_non_finite(backend, bad):
+    """A NaN or Inf prop joint position is rejected before the write."""
+    position = _zeros(2, 1)
+    position[0, 0] = bad
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_prop_joint_state(
+            None,
+            JOINTED_PROP_NAME,
+            JOINTED_PROP_JOINTS,
+            position,
+        )
+
+
+def test_rigid_prop_write_rejects_joint_names(backend):
+    """A rigid prop rejects an empty write and an explicit joint name."""
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_prop_joint_state(None, PROP_NAME, (), _zeros(2, 0))
+    with pytest.raises(UnknownEntityError):
+        backend.write_prop_joint_state(None, PROP_NAME, ("drawer_slide",), _zeros(2, 1))
+
+
+def test_articulation_write_on_prop_name_raises_unknown_entity(backend):
+    """The articulation write path never resolves a prop owner."""
+    with pytest.raises(UnknownEntityError):
+        backend.write_articulation_joint_state(
+            None,
+            JOINTED_PROP_NAME,
+            JOINTED_PROP_JOINTS,
+            _zeros(2, 1),
         )
 
 
@@ -383,12 +463,12 @@ def test_write_model_parameter_rejects_invalid_fields(backend, fields):
         backend.write_model_parameter(ARTICULATION_NAME, fields)
 
 
-def test_write_joint_state_requires_state_write_capability():
+def test_write_articulation_joint_state_requires_state_write_capability():
     """With ``state_write=False`` a valid joint write raises capability error."""
     instance = make_backend(2, BackendCapabilities(multi_env=True, state_write=False))
     try:
         with pytest.raises(CapabilityNotSupported) as excinfo:
-            instance.write_joint_state(
+            instance.write_articulation_joint_state(
                 None,
                 ARTICULATION_NAME,
                 ("shoulder", "elbow"),

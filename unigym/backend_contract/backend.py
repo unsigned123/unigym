@@ -58,18 +58,33 @@ class Backend(ABC):
     def props(self) -> Mapping[str, BackendProp]:
         """Prop descriptors keyed by ``BackendProp.name``; empty iff unsupported."""
 
-    def read_joint_state(
+    def read_articulation_joint_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
         joint_names: Sequence[str] | None = None,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Return ``(position, velocity)`` as ``(N, J)`` float64 arrays.
+        """Return an articulation's ``(position, velocity)`` as ``(N, J)``.
 
         ``joint_names=None`` selects the articulation's declared joint order;
         otherwise the requested names fix the columns in request order.
         """
-        raise NotImplementedError(f"{type(self).__name__}.read_joint_state is not implemented")
+        raise NotImplementedError(
+            f"{type(self).__name__}.read_articulation_joint_state is not implemented"
+        )
+
+    def read_prop_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        prop: str,
+        joint_names: Sequence[str] | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return a prop's scalar-joint ``(position, velocity)`` as ``(N, J)``.
+
+        ``joint_names=None`` selects the prop's declared joint order; a rigid
+        prop has no joints and returns empty ``(N, 0)`` arrays.
+        """
+        raise NotImplementedError(f"{type(self).__name__}.read_prop_joint_state is not implemented")
 
     def read_root_state(
         self,
@@ -154,7 +169,7 @@ class Backend(ABC):
             f"{type(self).__name__}.read_geometry_distance is not implemented"
         )
 
-    def write_joint_state(
+    def write_articulation_joint_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
@@ -162,8 +177,23 @@ class Backend(ABC):
         position: NDArray[np.float64],
         velocity: NDArray[np.float64] | None = None,
     ) -> None:
-        """Write absolute joint position/velocity; gated by ``state_write``."""
-        raise NotImplementedError(f"{type(self).__name__}.write_joint_state is not implemented")
+        """Write absolute articulation joint position/velocity; gated by ``state_write``."""
+        raise NotImplementedError(
+            f"{type(self).__name__}.write_articulation_joint_state is not implemented"
+        )
+
+    def write_prop_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        prop: str,
+        joint_names: Sequence[str],
+        position: NDArray[np.float64],
+        velocity: NDArray[np.float64] | None = None,
+    ) -> None:
+        """Write absolute prop scalar-joint position/velocity; gated by ``state_write``."""
+        raise NotImplementedError(
+            f"{type(self).__name__}.write_prop_joint_state is not implemented"
+        )
 
     def write_root_state(
         self,

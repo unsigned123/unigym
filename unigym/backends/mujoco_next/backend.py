@@ -16,7 +16,7 @@ Frames and conventions:
   velocity.  ``read_root_state`` rotates the angular part by the root
   orientation so the contract's angular velocity is world-frame, matching
   ``mj_objectVelocity(..., local=0)``;
-* ``write_joint_state`` writes raw ``qpos``/``qvel``; it never calls
+* articulation/prop joint-state writes write raw ``qpos``/``qvel``; they never call
   ``mj_forward`` and never steps.  Derived state is stale until ``on_reset``;
 * ``write_root_state`` writes the free root as raw ``qpos``/``qvel`` and never
   forwards.  A fixed-root articulation or prop is rejected;
@@ -175,6 +175,10 @@ class MujocoBackend(Backend):
         require_name(name, field="articulation")
         return self._scene.get_articulation(name)
 
+    def _require_prop(self, name: str) -> MujocoProp:
+        require_name(name, field="prop")
+        return self._scene.get_prop(name)
+
     def _require_owner(self, name: str) -> MujocoArticulation | MujocoProp:
         require_name(name, field="name")
         articulation = self._scene.articulation_descriptors().get(name)
@@ -213,16 +217,38 @@ class MujocoBackend(Backend):
         mujoco.mju_quat2Mat(matrix, np.ascontiguousarray(quaternion, dtype=np.float64))
         return matrix.reshape(3, 3)
 
-    def read_joint_state(
+    def read_articulation_joint_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
         joint_names: Sequence[str] | None = None,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Return raw ``qpos``/``qvel`` for the selected joints, request order."""
+        """Return raw articulation ``qpos``/``qvel``, request order."""
         data = self._require_data()
         ids = self._normalize_env_ids(env_ids)
-        descriptor = self._require_owner(articulation)
+        descriptor = self._require_articulation(articulation)
+        return self._read_joint_state(data, ids, descriptor, joint_names)
+
+    def read_prop_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        prop: str,
+        joint_names: Sequence[str] | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return raw prop scalar-joint ``qpos``/``qvel``, request order."""
+        data = self._require_data()
+        ids = self._normalize_env_ids(env_ids)
+        descriptor = self._require_prop(prop)
+        return self._read_joint_state(data, ids, descriptor, joint_names)
+
+    def _read_joint_state(
+        self,
+        data: mujoco.MjData,
+        ids: EnvIds,
+        descriptor: MujocoArticulation | MujocoProp,
+        joint_names: Sequence[str] | None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Read one descriptor's scalar joints without owning a root."""
         names = require_optional_names(joint_names, field="joint_names")
         if names is None:
             indices = np.arange(len(descriptor.joint_names), dtype=np.int64)
@@ -309,7 +335,7 @@ class MujocoBackend(Backend):
         require_name(name, field="name")
         raise NotImplementedError(f"{type(self).__name__}.read_com_state is not implemented")
 
-    def write_joint_state(
+    def write_articulation_joint_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
         articulation: str,
@@ -317,10 +343,36 @@ class MujocoBackend(Backend):
         position: NDArray[np.float64],
         velocity: NDArray[np.float64] | None = None,
     ) -> None:
-        """Write absolute ``qpos``/``qvel`` for the named joints; no forward."""
+        """Write absolute articulation ``qpos``/``qvel``; no forward."""
         data = self._require_data()
         ids = self._normalize_env_ids(env_ids)
-        descriptor = self._require_owner(articulation)
+        descriptor = self._require_articulation(articulation)
+        self._write_joint_state(data, ids, descriptor, joint_names, position, velocity)
+
+    def write_prop_joint_state(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+        prop: str,
+        joint_names: Sequence[str],
+        position: NDArray[np.float64],
+        velocity: NDArray[np.float64] | None = None,
+    ) -> None:
+        """Write absolute prop scalar-joint ``qpos``/``qvel``; no forward."""
+        data = self._require_data()
+        ids = self._normalize_env_ids(env_ids)
+        descriptor = self._require_prop(prop)
+        self._write_joint_state(data, ids, descriptor, joint_names, position, velocity)
+
+    def _write_joint_state(
+        self,
+        data: mujoco.MjData,
+        ids: EnvIds,
+        descriptor: MujocoArticulation | MujocoProp,
+        joint_names: Sequence[str],
+        position: NDArray[np.float64],
+        velocity: NDArray[np.float64] | None,
+    ) -> None:
+        """Write one descriptor's scalar joints after shape validation."""
         names = require_names(joint_names, field="joint_names")
         indices = descriptor.resolve_joint_indices(names)
         rows = int(ids.shape[0])

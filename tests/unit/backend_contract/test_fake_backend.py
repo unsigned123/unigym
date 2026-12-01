@@ -12,6 +12,9 @@ from tests._support.fakes.backend_contract import (
     FakeArticulation,
     FakeProp,
     FakeScene,
+    JOINTED_PROP_BODIES,
+    JOINTED_PROP_JOINTS,
+    JOINTED_PROP_NAME,
     PROP_NAME,
     make_backend,
 )
@@ -60,15 +63,40 @@ def test_fake_prop_description():
     assert description.body_names == ("ball",)
 
 
+def test_fake_jointed_prop_description():
+    """The fake drawer prop is anchored and exposes one slide joint."""
+    prop = FakeProp(
+        name=JOINTED_PROP_NAME,
+        kind="articulation",
+        is_free=False,
+        body_names=JOINTED_PROP_BODIES,
+        joint_names=JOINTED_PROP_JOINTS,
+    )
+    description = prop.describe()
+    assert description.name == JOINTED_PROP_NAME
+    assert description.kind == "articulation"
+    assert description.is_free is False
+    assert description.body_names == JOINTED_PROP_BODIES
+    assert description.joint_names == JOINTED_PROP_JOINTS
+
+
 def test_fake_scene_inventory():
-    """The fake scene lists one arm articulation and one free ball prop."""
+    """The fake scene lists one arm and one rigid plus one jointed prop."""
     scene = FakeScene()
     assert scene.articulations() == (ARTICULATION_NAME,)
-    assert scene.props() == (PROP_NAME,)
+    assert scene.props() == (PROP_NAME, JOINTED_PROP_NAME)
     assert scene.bodies(articulation=ARTICULATION_NAME) == ARTICULATION_BODIES
+    assert scene.bodies(prop=PROP_NAME) == ("ball",)
+    assert scene.bodies(prop=JOINTED_PROP_NAME) == JOINTED_PROP_BODIES
     assert scene.sites(articulation=ARTICULATION_NAME) == ARTICULATION_SITES
     names = {entity.name for entity in scene.describes().entities}
-    assert {ARTICULATION_NAME, PROP_NAME, *ARTICULATION_BODIES} <= names
+    assert {
+        ARTICULATION_NAME,
+        PROP_NAME,
+        JOINTED_PROP_NAME,
+        *ARTICULATION_BODIES,
+        *JOINTED_PROP_BODIES,
+    } <= names
 
 
 def test_fake_backend_props_empty_when_capability_false():

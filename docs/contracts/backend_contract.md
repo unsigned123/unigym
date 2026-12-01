@@ -20,11 +20,13 @@ explicit typed methods below; this page is normative for the frozen v1 surface.
 
 - properties: `capabilities`, `settings`, `scene`, `articulations`, `props`;
 - lifecycle verbs: `step`, `on_reset`, `close`;
-- reads: `read_joint_state`, `read_root_state`, `read_body_pose`,
+- reads: `read_articulation_joint_state`, `read_prop_joint_state`,
+  `read_root_state`, `read_body_pose`,
   `read_site_pose`, `read_com_state`, `read_camera_frame`,
   `read_contact_manifold`, `read_jacobian`, `read_geometry_aabb`,
   `read_geometry_distance`;
-- writes: `write_joint_state`, `write_root_state`,
+- writes: `write_articulation_joint_state`, `write_prop_joint_state`,
+  `write_root_state`,
   `write_native_joint_position_target`, `write_native_joint_velocity_target`,
   `write_native_joint_torque_target`, `write_soft_joint_torque`,
   `write_model_parameter`;
@@ -55,7 +57,7 @@ defaulting to `False`:
 | Bool | Meaning |
 | --- | --- |
 | `multi_env` | native `N > 1` independent rows |
-| `state_write` | `write_joint_state` / `write_root_state` accepted |
+| `state_write` | articulation/prop joint state and root state writes accepted |
 | `native_position_control` | a native joint-position target path exists |
 | `native_velocity_control` | a native joint-velocity target path exists |
 | `native_torque_control` | a native joint-torque target path exists |
@@ -83,10 +85,15 @@ Reads return direct neutral data. Fixed-shape reads return tuples of arrays;
 camera frames and contact manifolds return the small frozen `CameraFrame` and
 `ContactManifold` records. No read returns a generic validated wrapper.
 
-- `read_joint_state(env_ids, articulation, joint_names=None)` ->
-  `(position, velocity)`, each `(N,J)` `float64`. `joint_names=None` uses the
-  articulation's declared order; explicit names fix the columns in request
-  order.
+- `read_articulation_joint_state(env_ids, articulation, joint_names=None)` ->
+  an articulation's `(position, velocity)`, each `(N,J)` `float64`. It resolves
+  only through the articulation owner. `joint_names=None` uses the declared
+  order; explicit names fix the columns in request order.
+- `read_prop_joint_state(env_ids, prop, joint_names=None)` ->
+  a prop's scalar-joint `(position, velocity)`, each `(N,J)` `float64`. It
+  resolves only through the prop owner. A rigid prop has no scalar joints and
+  returns empty `(N,0)` arrays for `joint_names=None`; an explicit name raises
+  `UnknownEntityError`.
 - `read_root_state(env_ids, name)` ->
   `(position, quaternion_wxyz, linear_velocity, angular_velocity)`, with shapes
   `(N,3)`, `(N,4)`, `(N,3)`, `(N,3)`.
@@ -121,9 +128,13 @@ Camera, contact, jacobian and geometry result shapes are provisional in v1.
 Writes return `None`. There is one method per neutral quantity; no heterogeneous
 batch and no receipt object.
 
-- `write_joint_state(env_ids, articulation, joint_names, position,
-  velocity=None)`: absolute joint position `(N,J)` and optional velocity
-  `(N,J)` in the explicit joint-name order.
+- `write_articulation_joint_state(env_ids, articulation, joint_names,
+  position, velocity=None)`: absolute articulation joint position `(N,J)` and
+  optional velocity `(N,J)` in the explicit joint-name order.
+- `write_prop_joint_state(env_ids, prop, joint_names, position, velocity=None)`:
+  absolute prop scalar-joint position `(N,J)` and optional velocity `(N,J)`. An
+  empty selection raises `InvalidBackendRequest`; a rigid prop has no writable
+  scalar joints.
 - `write_root_state(env_ids, name, position, quaternion_wxyz,
   linear_velocity, angular_velocity)`: world-frame root pose/velocity;
   quaternions are `wxyz`, non-zero, and normalized by the backend.
@@ -142,7 +153,8 @@ batch and no receipt object.
 - `write_model_parameter(name, fields)` (provisional): model parameters; gated
   by `model_edit`.
 
-`write_joint_state` and `write_root_state` require `state_write`. State/model
+`write_articulation_joint_state`, `write_prop_joint_state` and
+`write_root_state` require `state_write`. State/model
 writes require a follow-up `on_reset` before derived reads are fresh. Native
 control and soft torque writes persist until rewritten or `on_reset` clears
 them, and do not by themselves require a follow-up `on_reset`. Native writes
@@ -160,7 +172,10 @@ touching the engine.
   contact normals point A to B; jacobians are world-frame. Quaternions are
   `wxyz`.
 - Order: joint writes use the explicit request names mapped into the declared
-  `joint_names` order. Native control paths are backend-local and resolved by
+  `joint_names` order. Articulation methods resolve only articulation owners;
+  prop methods resolve only prop owners. The wrong owner kind raises
+  `UnknownEntityError` with the expected kind and available names; there is no
+  fallback between them. Native control paths are backend-local and resolved by
   joint name and target kind. There is no policy order in the contract.
 - Env order: `env_ids=None` means ascending `arange(num_envs)`. Explicit ids
   keep their order and must be duplicate-free; they must be one-dimensional
