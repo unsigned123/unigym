@@ -98,9 +98,13 @@ camera frames and contact manifolds return the small frozen `CameraFrame` and
   `(position, linear_velocity)`, each `(N,3)`.
 - `read_camera_frame(env_ids, camera)` -> `CameraFrame(rgb=(N,H,W,3) uint8,
   depth=(N,H,W) float64 | None)`; gated by `camera_read`.
-- `read_contact_manifold(env_ids, group)` -> `ContactManifold(position, normal,
-  force, body_a, body_b)` with each array `(K,3)` and per-contact body labels;
-  gated by `contact_read`.
+- `read_contact_manifold(env_ids, group)` ->
+  `ContactManifold(env_ids, counts, position, normal, force, body_a, body_b)`.
+  `env_ids` and `counts` are `(N,)` `int64`; `counts[i]` gives the env-major
+  rows for `env_ids[i]`. `position`/`normal`/`force` are `(K_total,3)` with
+  `K_total == counts.sum()`; `body_a`/`body_b` are row-aligned labels. A single
+  env has `N == 1`; an empty selection has zero counts, `(0,3)` arrays and no
+  labels. Gated by `contact_read`.
 - `read_jacobian(env_ids, articulation, name)` -> `(N,6,J)` `float64`; gated by
   `jacobian_read`.
 - `read_geometry_aabb(env_ids, name)` -> world AABB `(N,6)`

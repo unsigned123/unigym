@@ -95,6 +95,8 @@ def test_optional_read_payloads_are_small_frozen_records():
     """Camera/contact payloads are frozen data, not validated wrapper objects."""
     frame = CameraFrame(rgb=np.zeros((1, 2, 2, 3), dtype=np.uint8))
     manifold = ContactManifold(
+        env_ids=np.empty(0, dtype=np.int64),
+        counts=np.empty(0, dtype=np.int64),
         position=np.zeros((0, 3), dtype=np.float64),
         normal=np.zeros((0, 3), dtype=np.float64),
         force=np.zeros((0, 3), dtype=np.float64),

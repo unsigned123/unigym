@@ -375,6 +375,14 @@ def test_geometry_split_methods_are_gated(backend: FakeSceneBackend) -> None:
     assert "geometry_distance" in str(distance.value)
 
 
+def test_contact_manifold_read_stays_gated(backend: FakeSceneBackend) -> None:
+    """The fake never claims contacts; the read is behind ``contact_read``."""
+    with pytest.raises(CapabilityNotSupported) as excinfo:
+        backend.read_contact_manifold(None, "group")
+    assert "contact_read" in str(excinfo.value)
+    assert "contact_manifold" in str(excinfo.value)
+
+
 def test_unknown_entities_raise_with_available_names(backend: FakeSceneBackend) -> None:
     """Unknown articulation/body/root/joint targets list available names."""
     with pytest.raises(UnknownEntityError) as excinfo:
