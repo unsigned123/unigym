@@ -8,9 +8,8 @@ map; they never hold an ``MjData``, read or write physics, or step.
 A scene is built from neutral authoring data through
 :meth:`MujocoScene.from_descriptions`: ``Scene`` (scene IR) plus
 ``ArticulationConfig`` records become a ``MjSpec`` through the private
-``_MjSpecBuilder``, are compiled, and are resolved into descriptors here.  No
-path in this module interprets an arbitrary pre-existing ``MjModel`` as the
-main construction route.
+``_MjSpecBuilder``, are compiled, and are resolved into descriptors here.  There
+is no path in this module that interprets an arbitrary pre-existing ``MjModel``.
 """
 
 from __future__ import annotations
@@ -32,7 +31,6 @@ from unigym.scenes.articulation import ArticulationConfig
 from unigym.scenes.scene_ir import Scene
 
 from ._index import _free_joint_id, _joint_rows, _named, _object_id
-from ._layout import _MujocoSceneLayout
 from .articulation import MujocoArticulation
 from .native_actuator import _native_map
 from .prop import MujocoProp
@@ -148,8 +146,9 @@ class MujocoScene(BackendScene):
         ``scene`` is a :class:`unigym.scenes.scene_ir.Scene` and
         ``articulations`` is a sequence of
         :class:`unigym.scenes.articulation.ArticulationConfig`.  The private
-        builder turns both into one ``MjSpec``; this method compiles it and
-        resolves the descriptor/owner layout.  The scene name is the neutral
+        builder turns both into one ``MjSpec`` plus per-entity build plans;
+        this method compiles the spec and resolves the descriptors and owner
+        map against the compiled model.  The scene name is the neutral
         ``Scene.name`` and the compiled model is named from it.
 
         Raises:
@@ -159,27 +158,16 @@ class MujocoScene(BackendScene):
         from ._builder import _MjSpecBuilder
 
         builder = _MjSpecBuilder()
-        spec, layout = builder.build(scene, articulations)
+        spec, articulation_plans, prop_plans = builder.build(scene, articulations)
         model = spec.compile()
-        return cls._from_compiled(model, layout, name=scene.name)
-
-    @classmethod
-    def _from_compiled(
-        cls,
-        model: mujoco.MjModel,
-        layout: _MujocoSceneLayout,
-        *,
-        name: str,
-    ) -> MujocoScene:
-        """Resolve a compiled model against the builder's explicit layout."""
         if int(model.na) != 0:
             raise BackendInvariantError(
                 "the mujoco_next backend supports stateless joint actuators only; "
                 f"the model declares {int(model.na)} actuator activation state(s) "
-                "(actuator dyntype/filter; B2a stateless actuator rule)"
+                "(actuator dyntype/filter; a stateless actuator is required)"
             )
         articulation_map: dict[str, MujocoArticulation] = {}
-        for plan in layout.articulations:
+        for plan in articulation_plans:
             root_body_id = _object_id(
                 model, int(mujoco.mjtObj.mjOBJ_BODY), plan.root_body, kind="root body"
             )
@@ -217,7 +205,7 @@ class MujocoScene(BackendScene):
                 body_sets=plan.body_sets,
             )
         prop_map: dict[str, MujocoProp] = {}
-        for plan in layout.props:
+        for plan in prop_plans:
             root_body_id = _object_id(
                 model, int(mujoco.mjtObj.mjOBJ_BODY), plan.root_body, kind="prop body"
             )
@@ -246,7 +234,7 @@ class MujocoScene(BackendScene):
             )
         return cls(
             model=model,
-            name=name,
+            name=scene.name,
             articulations=articulation_map,
             props=prop_map,
         )

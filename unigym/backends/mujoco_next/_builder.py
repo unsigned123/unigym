@@ -3,7 +3,7 @@
 This module is intentionally private (leading underscore, never re-exported).
 The public construction surface is :meth:`MujocoScene.from_descriptions`; the
 builder exists only to translate the supported neutral authoring subset into
-one MuJoCo document and an explicit layout.
+one MuJoCo document and its explicit per-entity build plans.
 
 Supported today:
 
@@ -49,7 +49,7 @@ from unigym.scenes.primitives import (
 )
 from unigym.scenes.scene_ir import AssetInstance, Instance, Material, Scene
 
-from ._layout import _ArticulationPlan, _MujocoSceneLayout, _PropPlan
+from ._layout import _ArticulationPlan, _PropPlan
 from .scene import UnsupportedSceneFeature
 
 __all__: list[str] = []
@@ -223,7 +223,7 @@ class _GeneratedActuator:
 
 
 class _MjSpecBuilder:
-    """Private builder: neutral scene + articulations -> ``MjSpec`` + layout."""
+    """Private builder: neutral scene + articulations -> ``MjSpec`` + plans."""
 
     def __init__(self) -> None:
         self._materials: set[str] = set()
@@ -234,8 +234,8 @@ class _MjSpecBuilder:
         self,
         scene: Scene,
         articulations: Sequence[ArticulationConfig],
-    ) -> tuple[mujoco.MjSpec, _MujocoSceneLayout]:
-        """Build one pre-compile spec and its explicit layout."""
+    ) -> tuple[mujoco.MjSpec, tuple[_ArticulationPlan, ...], tuple[_PropPlan, ...]]:
+        """Build one pre-compile spec and its explicit per-entity plans."""
         if not isinstance(scene, Scene):
             raise _unsupported("scene", "non-Scene input", type(scene).__name__)
         if not isinstance(articulations, Sequence) or isinstance(articulations, (str, bytes)):
@@ -265,10 +265,7 @@ class _MjSpecBuilder:
             for index, asset in enumerate(scene.asset_instances)
         )
         self._assert_unique_names(spec)
-        return spec, _MujocoSceneLayout(
-            articulations=articulation_plans,
-            props=prop_plans,
-        )
+        return spec, articulation_plans, prop_plans
 
     def _validate_scene(self, scene: Scene) -> None:
         """Reject the neutral scene features this slice has no mapping for."""
@@ -444,7 +441,7 @@ class _MjSpecBuilder:
         spec: mujoco.MjSpec,
         config: ArticulationConfig,
     ) -> _ArticulationPlan:
-        """Attach one MJCF articulation and return its layout plan."""
+        """Attach one MJCF articulation and return its build plan."""
         field = f"articulations[{config.name!r}]"
         if config.contacts is not None and config.contacts.mode != "none":
             raise _unsupported(

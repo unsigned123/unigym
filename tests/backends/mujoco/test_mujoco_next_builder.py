@@ -1,4 +1,4 @@
-"""B2b scene-builder coverage for ``mujoco_next``.
+"""Scene-builder coverage for ``mujoco_next``.
 
 These are backend-lane tests: they exercise the private builder only through the
 public ``MujocoScene.from_descriptions`` surface and prove multi-articulation,

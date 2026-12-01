@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  tiny_backend.xml - self-authored, MIT-clean MuJoCo fixture for B2a.
+  tiny_backend.xml - self-authored, MIT-clean MuJoCo fixture for the backend contract tests.
 
   One free-rooted kinematic tree with a hinge joint, a slide joint and a second
   orthogonal hinge so the mujoco_next backend's descriptor mapping can be checked

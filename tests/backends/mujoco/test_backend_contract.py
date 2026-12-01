@@ -639,7 +639,6 @@ def test_actuator_activation_dynamics_are_rejected(tmp_path: Path) -> None:
     message = str(rejected.value)
     assert "stateless" in message
     assert "activation" in message
-    assert "B2a" in message
 
 
 def test_torque_only_model_rejects_absent_native_kinds(tmp_path: Path) -> None:

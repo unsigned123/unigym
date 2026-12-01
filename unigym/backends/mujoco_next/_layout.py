@@ -1,4 +1,4 @@
-"""Private build-layout records shared by the builder and compiled scene.
+"""Private build-plan records shared by the builder and compiled scene.
 
 The builder returns these names-only plans; the compiled scene resolves them
 against a compiled model.  They are implementation details and are never
@@ -47,11 +47,3 @@ class _PropPlan:
     site_names: tuple[str, ...]
     geom_names: tuple[str, ...]
     camera_names: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class _MujocoSceneLayout:
-    """Pure build layout handed from the builder to the compiled scene."""
-
-    articulations: tuple[_ArticulationPlan, ...]
-    props: tuple[_PropPlan, ...]

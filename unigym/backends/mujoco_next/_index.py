@@ -74,8 +74,8 @@ def _object_id(model: mujoco.MjModel, objtype: int, name: str, *, kind: str) -> 
     object_id = int(mujoco.mj_name2id(model, objtype, name))
     if object_id < 0:
         raise BackendInvariantError(
-            f"compiled scene is missing {kind} {name!r}; the builder layout and "
-            "the compiled model disagree"
+            f"compiled scene is missing {kind} {name!r}; the builder's declared "
+            "names and the compiled model disagree"
         )
     return object_id
 
