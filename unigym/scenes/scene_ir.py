@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar
 
 from unigym._typing import JsonValue
 from unigym.assets.asset_ref import ASSET_FORMATS, AssetRef
+from unigym.camera_contract import CameraConfig
 
 if TYPE_CHECKING:
     from .terrain import Terrain
@@ -424,6 +425,9 @@ class Scene:
     ``engine_hints`` is deliberately NOT neutral: it is the engine's escape
     hatch for solver/gravity/... knobs, kept out of every other member so the
     closed IR stays portable.
+
+    ``cameras`` are declaration-owned camera specs: world cameras on ``Scene``
+    (``body=None``); body cameras on ``ArticulationConfig`` / ``PropConfig``.
     """
 
     name: str
@@ -434,6 +438,7 @@ class Scene:
     engine_hints: _EngineHints = field(default_factory=_empty_hints)
     terrain: Terrain | None = None
     asset_instances: tuple[AssetInstance, ...] = ()
+    cameras: tuple[CameraConfig, ...] = ()
 
     def __post_init__(self):
         """Validate the name, the typed sequences, hints, terrain and uniqueness."""

@@ -33,6 +33,7 @@ from unigym.actuators.ir import (
     normalize_actuation_groups,
 )
 from unigym.assets.asset_ref import AssetRef, AssetRefError
+from unigym.camera_contract import CameraConfig
 from unigym.robots.base import (
     BodyBinding,
     BodyBindingError,
@@ -644,6 +645,8 @@ class ArticulationConfig:
     means inherit the profile, an explicit empty tuple/mapping means empty.
     ``contacts`` is the per-articulation contact sensor inventory; ``None``
     means omitted.  ``spawn`` is the only run-level robot-root spawn source.
+    ``cameras`` is the articulation-owned body-camera tuple; ownership and
+    body membership are checked by the declaring container/builder, not here.
     """
 
     name: str
@@ -658,6 +661,7 @@ class ArticulationConfig:
     passive_joints: tuple[str, ...] = ()
     actuation: tuple[ActuationGroup, ...] | None = None
     params: Mapping[str, JsonValue] = field(default_factory=_empty_json_map)
+    cameras: tuple[CameraConfig, ...] = ()
 
     def __post_init__(self):
         if not self.name:

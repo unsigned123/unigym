@@ -57,6 +57,8 @@ if TYPE_CHECKING:
 
     from unigym.assets.plan import AssetResolver
 
+from unigym.camera_contract import CameraConfig
+
 from .asset_ir import AssetDefinition, iter_asset_bodies, joint_names
 
 
@@ -184,6 +186,9 @@ class PropConfig:
     section fails fast on the mujoco backend listing the three tiers
     (the declaration is mandatory -- silent geometry substitution would
     hide the domain gap).  Ignored by the isaaclab backend."""
+    cameras: tuple[CameraConfig, ...] = ()
+    """The prop-owned body-camera tuple; ownership and body membership are
+    checked by the declaring container/builder, not by ``PropConfig``."""
 
 
 def _prop_shape(spec) -> str:

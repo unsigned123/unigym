@@ -524,6 +524,7 @@ class World:
             engine_hints=dict(base.engine_hints) if base is not None else {},
             terrain=terrain,
             asset_instances=tuple(base.asset_instances) if base is not None else (),
+            cameras=tuple(base.cameras) if base is not None else (),
         )
         validate_scene(scene)
         return scene
