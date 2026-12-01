@@ -1,9 +1,9 @@
 """Minimal MuJoCo backend implementation of the neutral backend contract.
 
 The backend owns one ``MujocoScene`` (the compiled ``MjModel`` plus pure
-articulation/prop descriptors and the scene owner map) and one ``MjData`` per
-backend instance.  It never interprets an arbitrary ``MjModel`` on the main
-path: construction takes a scene produced by
+articulation/prop descriptors and the scene owner map) and one independent
+``MjData`` per environment.  It never interprets an arbitrary ``MjModel`` on the
+main path: construction takes a scene produced by
 :meth:`MujocoScene.from_descriptions`, and every read/write resolves through the
 scene's explicit per-articulation/per-prop maps.
 
@@ -40,8 +40,10 @@ MJCF subtree with a free or fixed root and scalar hinge/slide joints; props are
 single-root file assets.  Actuator activation dynamics, non-joint
 transmissions and unnamed addressable entities are rejected at build time.
 
-The scene owns the compiled model; the backend owns its ``MjData`` and releases
-it on ``close``.
+The scene owns the compiled model; the backend owns one ``MjData`` per
+environment and releases them on ``close``.  Every read is env-major for the
+selected ``env_ids``, writes and ``on_reset`` touch only the selected env data,
+and ``step`` advances every env.
 """
 
 from __future__ import annotations
@@ -89,29 +91,29 @@ from unigym.backends.mujoco_next.scene import MujocoScene
 __all__ = ["MujocoBackend"]
 
 
-def _replicate_rows(values: NDArray[np.float64], rows: int) -> NDArray[np.float64]:
-    """Repeat one environment's vector for every requested (duplicate) env row."""
-    return np.ascontiguousarray(np.broadcast_to(values, (rows, values.shape[0])), dtype=np.float64)
-
-
 class MujocoBackend(Backend):
-    """One-environment MuJoCo backend (``mujoco_next``) for the neutral contract."""
+    """Multi-environment MuJoCo backend (``mujoco_next``) for the neutral contract."""
 
-    def __init__(self, scene: MujocoScene) -> None:
+    def __init__(self, scene: MujocoScene, *, num_envs: int = 1) -> None:
         if not isinstance(scene, MujocoScene):
             raise BackendInvariantError(
                 f"MujocoBackend requires a MujocoScene, got {type(scene).__name__}"
             )
         self._scene = scene
         self._model = scene.model
-        self._data: mujoco.MjData | None = mujoco.MjData(self._model)
-        # The backend owns a single MjData, so its runtime env count is one;
-        # the physics step is the compiled model's timestep.
+        # The runtime env count is owned by BackendSettings; the physics step is
+        # the compiled model's timestep.  Each env gets an independent MjData
+        # over the one shared compiled model.
         self._settings = BackendSettings(
             scene.name,
-            1,
+            num_envs,
             float(self._model.opt.timestep),
         )
+        datas = tuple(mujoco.MjData(self._model) for _ in range(self._settings.num_envs))
+        self._datas: tuple[mujoco.MjData, ...] = datas
+        for data in datas:
+            # Prime derived xpos/xquat so the first reads observe qpos0, not zeros.
+            mujoco.mj_forward(self._model, data)
         self._articulations: Mapping[str, BackendArticulation] = scene.articulation_descriptors()
         self._props: Mapping[str, BackendProp] = scene.prop_descriptors()
         native_kinds: set[NativeTargetKind] = set()
@@ -121,6 +123,7 @@ class MujocoBackend(Backend):
                 native_kinds.update(config.target_kind for config in native.values())
         self._native_kinds = frozenset(native_kinds)
         self._capabilities = BackendCapabilities(
+            multi_env=True,
             state_write=True,
             native_position_control="position" in native_kinds,
             native_velocity_control="velocity" in native_kinds,
@@ -130,8 +133,6 @@ class MujocoBackend(Backend):
         )
         self._closed = False
         self._stepping = False
-        # Prime derived xpos/xquat so the first reads observe qpos0, not zeros.
-        mujoco.mj_forward(self._model, self._require_data())
 
     @property
     def capabilities(self) -> BackendCapabilities:
@@ -158,10 +159,10 @@ class MujocoBackend(Backend):
         """The prop descriptors keyed by their names."""
         return self._props
 
-    def _require_data(self) -> mujoco.MjData:
-        if self._closed or self._data is None:
+    def _require_datas(self) -> tuple[mujoco.MjData, ...]:
+        if self._closed or not self._datas:
             raise BackendClosedError(self._settings.name)
-        return self._data
+        return self._datas
 
     def _normalize_env_ids(self, env_ids: EnvIds | Sequence[int] | None) -> EnvIds:
         """Normalize one request against this backend's env mode."""
@@ -224,10 +225,10 @@ class MujocoBackend(Backend):
         joint_names: Sequence[str] | None = None,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return raw articulation ``qpos``/``qvel``, request order."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_articulation(articulation)
-        return self._read_joint_state(data, ids, descriptor, joint_names)
+        return self._read_joint_state(datas, ids, descriptor, joint_names)
 
     def read_prop_joint_state(
         self,
@@ -236,14 +237,14 @@ class MujocoBackend(Backend):
         joint_names: Sequence[str] | None = None,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return raw prop scalar-joint ``qpos``/``qvel``, request order."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_prop(prop)
-        return self._read_joint_state(data, ids, descriptor, joint_names)
+        return self._read_joint_state(datas, ids, descriptor, joint_names)
 
     def _read_joint_state(
         self,
-        data: mujoco.MjData,
+        datas: tuple[mujoco.MjData, ...],
         ids: EnvIds,
         descriptor: MujocoArticulation | MujocoProp,
         joint_names: Sequence[str] | None,
@@ -257,8 +258,12 @@ class MujocoBackend(Backend):
         qpos_addresses = descriptor.joint_qpos_addr[indices]
         dof_addresses = descriptor.joint_dof_addr[indices]
         rows = int(ids.shape[0])
-        position = _replicate_rows(np.asarray(data.qpos[qpos_addresses], dtype=np.float64), rows)
-        velocity = _replicate_rows(np.asarray(data.qvel[dof_addresses], dtype=np.float64), rows)
+        position = np.empty((rows, len(indices)), dtype=np.float64)
+        velocity = np.empty((rows, len(indices)), dtype=np.float64)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            position[row] = data.qpos[qpos_addresses]
+            velocity[row] = data.qvel[dof_addresses]
         return position, velocity
 
     def read_root_state(
@@ -272,28 +277,29 @@ class MujocoBackend(Backend):
         NDArray[np.float64],
     ]:
         """Return world root pose plus world linear/angular velocity."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(name)
         rows = int(ids.shape[0])
-        position = _replicate_rows(
-            np.asarray(data.xpos[descriptor.root_body_id], dtype=np.float64), rows
-        )
-        quaternion = _replicate_rows(
-            np.asarray(data.xquat[descriptor.root_body_id], dtype=np.float64), rows
-        )
+        body_id = descriptor.root_body_id
+        position = np.empty((rows, 3), dtype=np.float64)
+        quaternion = np.empty((rows, 4), dtype=np.float64)
+        linear = np.zeros((rows, 3), dtype=np.float64)
+        angular = np.zeros((rows, 3), dtype=np.float64)
         if descriptor.free_joint_id is None:
-            linear = np.zeros((rows, 3), dtype=np.float64)
-            angular = np.zeros((rows, 3), dtype=np.float64)
+            for row, env in enumerate(ids.tolist()):
+                data = datas[env]
+                position[row] = data.xpos[body_id]
+                quaternion[row] = data.xquat[body_id]
             return position, quaternion, linear, angular
         dof = int(self._model.jnt_dofadr[descriptor.free_joint_id])
-        linear_world = np.array(data.qvel[dof : dof + 3], dtype=np.float64, copy=True)
-        angular_body = np.array(data.qvel[dof + 3 : dof + 6], dtype=np.float64, copy=True)
-        linear = _replicate_rows(linear_world, rows)
-        angular = np.empty((rows, 3), dtype=np.float64)
-        for row in range(rows):
-            angular[row] = self._quat_to_matrix(quaternion[row]) @ angular_body
-        return position, quaternion, linear, np.ascontiguousarray(angular)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            position[row] = data.xpos[body_id]
+            quaternion[row] = data.xquat[body_id]
+            linear[row] = data.qvel[dof : dof + 3]
+            angular[row] = self._quat_to_matrix(quaternion[row]) @ data.qvel[dof + 3 : dof + 6]
+        return position, quaternion, linear, angular
 
     def read_body_pose(
         self,
@@ -302,13 +308,17 @@ class MujocoBackend(Backend):
         body: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return one body's world ``(position, quaternion_wxyz)``."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(name)
         body_id = self._body_id(descriptor, body)
         rows = int(ids.shape[0])
-        position = _replicate_rows(np.asarray(data.xpos[body_id], dtype=np.float64), rows)
-        quaternion = _replicate_rows(np.asarray(data.xquat[body_id], dtype=np.float64), rows)
+        position = np.empty((rows, 3), dtype=np.float64)
+        quaternion = np.empty((rows, 4), dtype=np.float64)
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
+            position[row] = data.xpos[body_id]
+            quaternion[row] = data.xquat[body_id]
         return position, quaternion
 
     def read_site_pose(
@@ -318,7 +328,7 @@ class MujocoBackend(Backend):
         site: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Reject site reads: this slice only exposes joint/root/body reads."""
-        self._require_data()
+        self._require_datas()
         self._normalize_env_ids(env_ids)
         self._require_owner(name)
         require_name(site, field="site")
@@ -330,7 +340,7 @@ class MujocoBackend(Backend):
         name: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Reject centre-of-mass reads: this slice only exposes joint/root/body reads."""
-        self._require_data()
+        self._require_datas()
         self._normalize_env_ids(env_ids)
         require_name(name, field="name")
         raise NotImplementedError(f"{type(self).__name__}.read_com_state is not implemented")
@@ -344,10 +354,10 @@ class MujocoBackend(Backend):
         velocity: NDArray[np.float64] | None = None,
     ) -> None:
         """Write absolute articulation ``qpos``/``qvel``; no forward."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_articulation(articulation)
-        self._write_joint_state(data, ids, descriptor, joint_names, position, velocity)
+        self._write_joint_state(datas, ids, descriptor, joint_names, position, velocity)
 
     def write_prop_joint_state(
         self,
@@ -358,14 +368,14 @@ class MujocoBackend(Backend):
         velocity: NDArray[np.float64] | None = None,
     ) -> None:
         """Write absolute prop scalar-joint ``qpos``/``qvel``; no forward."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_prop(prop)
-        self._write_joint_state(data, ids, descriptor, joint_names, position, velocity)
+        self._write_joint_state(datas, ids, descriptor, joint_names, position, velocity)
 
     def _write_joint_state(
         self,
-        data: mujoco.MjData,
+        datas: tuple[mujoco.MjData, ...],
         ids: EnvIds,
         descriptor: MujocoArticulation | MujocoProp,
         joint_names: Sequence[str],
@@ -381,7 +391,8 @@ class MujocoBackend(Backend):
             require_matrix(velocity, field="velocity", rows=rows, columns=len(names))
         qpos_addresses = descriptor.joint_qpos_addr[indices]
         dof_addresses = descriptor.joint_dof_addr[indices]
-        for row, _env in enumerate(ids.tolist()):
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
             data.qpos[qpos_addresses] = position[row]
             if velocity is not None:
                 data.qvel[dof_addresses] = velocity[row]
@@ -396,7 +407,7 @@ class MujocoBackend(Backend):
         angular_velocity: NDArray[np.float64],
     ) -> None:
         """Write the free root's raw ``qpos``/``qvel``; no forward or step."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(name)
         rows = int(ids.shape[0])
@@ -413,7 +424,8 @@ class MujocoBackend(Backend):
             )
         qpos_address = int(self._model.jnt_qposadr[descriptor.free_joint_id])
         dof_address = int(self._model.jnt_dofadr[descriptor.free_joint_id])
-        for row, _env in enumerate(ids.tolist()):
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
             quaternion = np.asarray(quaternion_wxyz[row], dtype=np.float64)
             normalized = quaternion / np.linalg.norm(quaternion)
             rotation = self._quat_to_matrix(normalized)
@@ -431,19 +443,19 @@ class MujocoBackend(Backend):
         *,
         field: str,
     ) -> tuple[
-        mujoco.MjData,
+        tuple[mujoco.MjData, ...],
         EnvIds,
         tuple[str, ...],
         int,
     ]:
         """Validate a joint-addressed control write before touching the engine."""
-        data = self._require_data()
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         self._require_articulation(articulation)
         names = require_names(joint_names, field="joint_names")
         rows = int(ids.shape[0])
         require_matrix(values, field=field, rows=rows, columns=len(names))
-        return data, ids, names, rows
+        return datas, ids, names, rows
 
     def _native_config(
         self, descriptor: MujocoArticulation, joint_name: str, kind: NativeTargetKind
@@ -485,7 +497,7 @@ class MujocoBackend(Backend):
 
     def _write_native(
         self,
-        data: mujoco.MjData,
+        datas: tuple[mujoco.MjData, ...],
         ids: EnvIds,
         descriptor: MujocoArticulation,
         names: tuple[str, ...],
@@ -499,7 +511,8 @@ class MujocoBackend(Backend):
         if kind not in self._native_kinds:
             self._unsupported(capability, request_kind)
         configs = [self._native_config(descriptor, name, kind) for name in names]
-        for row, _env in enumerate(ids.tolist()):
+        for row, env in enumerate(ids.tolist()):
+            data = datas[env]
             for column, config in enumerate(configs):
                 data.ctrl[config.ctrl_index] = self._joint_target_to_ctrl(
                     float(target[row, column]), config, kind
@@ -513,12 +526,12 @@ class MujocoBackend(Backend):
         target: NDArray[np.float64],
     ) -> None:
         """Write joint-position targets to matching native position actuators."""
-        data, ids, names, _rows = self._prepare_joint_target_write(
+        datas, ids, names, _rows = self._prepare_joint_target_write(
             env_ids, articulation, joint_names, target, field="target"
         )
         descriptor = self._require_articulation(articulation)
         self._write_native(
-            data,
+            datas,
             ids,
             descriptor,
             names,
@@ -536,12 +549,12 @@ class MujocoBackend(Backend):
         target: NDArray[np.float64],
     ) -> None:
         """Write joint-velocity targets to matching native velocity actuators."""
-        data, ids, names, _rows = self._prepare_joint_target_write(
+        datas, ids, names, _rows = self._prepare_joint_target_write(
             env_ids, articulation, joint_names, target, field="target"
         )
         descriptor = self._require_articulation(articulation)
         self._write_native(
-            data,
+            datas,
             ids,
             descriptor,
             names,
@@ -559,12 +572,12 @@ class MujocoBackend(Backend):
         target: NDArray[np.float64],
     ) -> None:
         """Write joint-torque targets to matching native torque actuators."""
-        data, ids, names, _rows = self._prepare_joint_target_write(
+        datas, ids, names, _rows = self._prepare_joint_target_write(
             env_ids, articulation, joint_names, target, field="target"
         )
         descriptor = self._require_articulation(articulation)
         self._write_native(
-            data,
+            datas,
             ids,
             descriptor,
             names,
@@ -582,7 +595,7 @@ class MujocoBackend(Backend):
         torque: NDArray[np.float64],
     ) -> None:
         """Apply joint-space torques through ``qfrc_applied``."""
-        data, ids, names, _rows = self._prepare_joint_target_write(
+        datas, ids, names, _rows = self._prepare_joint_target_write(
             env_ids, articulation, joint_names, torque, field="torque"
         )
         if not self._capabilities.soft_torque_control:
@@ -590,8 +603,8 @@ class MujocoBackend(Backend):
         descriptor = self._require_articulation(articulation)
         indices = descriptor.resolve_joint_indices(names)
         dof_addresses = descriptor.joint_dof_addr[indices]
-        for row, _env in enumerate(ids.tolist()):
-            data.qfrc_applied[dof_addresses] = torque[row]
+        for row, env in enumerate(ids.tolist()):
+            datas[env].qfrc_applied[dof_addresses] = torque[row]
 
     def read_camera_frame(
         self,
@@ -599,7 +612,7 @@ class MujocoBackend(Backend):
         camera: str,
     ) -> CameraFrame:
         """Reject camera reads: this slice declares ``camera_read=False``."""
-        self._require_data()
+        self._require_datas()
         self._normalize_env_ids(env_ids)
         require_name(camera, field="camera")
         self._unsupported("camera_read", "camera_frame")
@@ -610,7 +623,7 @@ class MujocoBackend(Backend):
         group: str,
     ) -> ContactManifold:
         """Reject contact reads: this slice declares ``contact_read=False``."""
-        self._require_data()
+        self._require_datas()
         self._normalize_env_ids(env_ids)
         require_name(group, field="group")
         self._unsupported("contact_read", "contact_manifold")
@@ -622,7 +635,7 @@ class MujocoBackend(Backend):
         name: str,
     ) -> NDArray[np.float64]:
         """Reject jacobian reads: this slice declares ``jacobian_read=False``."""
-        self._require_data()
+        self._require_datas()
         self._normalize_env_ids(env_ids)
         self._require_owner(articulation)
         require_name(name, field="name")
@@ -634,7 +647,7 @@ class MujocoBackend(Backend):
         name: str,
     ) -> NDArray[np.float64]:
         """Reject geometry AABB reads: this slice declares ``geometry_read=False``."""
-        self._require_data()
+        self._require_datas()
         self._normalize_env_ids(env_ids)
         require_name(name, field="name")
         self._unsupported("geometry_read", "geometry_aabb")
@@ -646,7 +659,7 @@ class MujocoBackend(Backend):
         other: str,
     ) -> NDArray[np.float64]:
         """Reject geometry distance reads: this slice declares ``geometry_read=False``."""
-        self._require_data()
+        self._require_datas()
         self._normalize_env_ids(env_ids)
         require_name(name, field="name")
         require_name(other, field="other")
@@ -658,14 +671,14 @@ class MujocoBackend(Backend):
         fields: Mapping[str, float | NDArray[np.float64]],
     ) -> None:
         """Reject model edits: this slice declares ``model_edit=False``."""
-        self._require_data()
+        self._require_datas()
         require_name(name, field="name")
         require_model_fields(fields)
         self._unsupported("model_edit", "model_parameter")
 
     def step(self, steps: int = 1) -> None:
-        """Advance physics by ``steps`` ``mj_step`` calls; no observation or reset."""
-        data = self._require_data()
+        """Advance every env by ``steps`` ``mj_step`` calls; no observation or reset."""
+        datas = self._require_datas()
         if isinstance(steps, bool) or not isinstance(steps, int) or steps < 0:
             raise InvalidBackendRequest(
                 field="steps",
@@ -678,30 +691,34 @@ class MujocoBackend(Backend):
             raise BackendInvariantError(f"re-entrant step on backend {self._settings.name!r}")
         self._stepping = True
         try:
-            for _ in range(steps):
-                mujoco.mj_step(self._model, data)
-            # mj_step forwards before integrating, so xpos/xquat still describe
-            # the pre-step pose.  Refresh kinematics only (never the solver) so
-            # post-step pose reads are honest without perturbing warmstart.
-            mujoco.mj_kinematics(self._model, data)
+            for data in datas:
+                for _ in range(steps):
+                    mujoco.mj_step(self._model, data)
+                # mj_step forwards before integrating, so xpos/xquat still
+                # describe the pre-step pose.  Refresh kinematics only (never
+                # the solver) so post-step pose reads are honest without
+                # perturbing warmstart.
+                mujoco.mj_kinematics(self._model, data)
         finally:
             self._stepping = False
 
     def on_reset(self, env_ids: EnvIds) -> None:
-        """Clear the selected env's transients, then recompute derived state."""
-        data = self._require_data()
+        """Clear the selected envs' transients, then recompute derived state."""
+        datas = self._require_datas()
         ids = self._normalize_env_ids(env_ids)
         if ids.size == 0:
             return
-        data.ctrl[:] = 0.0
-        data.qfrc_applied[:] = 0.0
-        data.xfrc_applied[:] = 0.0
-        data.qacc_warmstart[:] = 0.0
-        mujoco.mj_forward(self._model, data)
+        for env in ids.tolist():
+            data = datas[env]
+            data.ctrl[:] = 0.0
+            data.qfrc_applied[:] = 0.0
+            data.xfrc_applied[:] = 0.0
+            data.qacc_warmstart[:] = 0.0
+            mujoco.mj_forward(self._model, data)
 
     def close(self) -> None:
-        """Release the owned ``MjData``; idempotent and a stale-use guard."""
+        """Release the owned ``MjData`` tuple; idempotent and a stale-use guard."""
         if self._closed:
             return
         self._closed = True
-        self._data = None
+        self._datas = ()

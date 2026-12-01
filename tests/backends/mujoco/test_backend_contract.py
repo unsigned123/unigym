@@ -176,6 +176,7 @@ def test_descriptors_match_the_mj_model(backend: MujocoBackend, model: mujoco.Mj
     assert backend.settings.num_envs == 1
     assert backend.settings.physics_dt == float(model.opt.timestep)
     assert backend.capabilities == BackendCapabilities(
+        multi_env=True,
         state_write=True,
         native_position_control=True,
         native_velocity_control=True,
@@ -324,8 +325,10 @@ def test_read_articulation_joint_state_preserves_request_order(
     )
 
 
-def test_env_ids_are_strict_for_a_single_env_backend(backend: MujocoBackend) -> None:
-    """A single-env backend accepts ``None``/``[0]`` and rejects the rest."""
+def test_env_ids_accept_none_zero_and_empty_for_a_multi_env_capable_backend(
+    backend: MujocoBackend,
+) -> None:
+    """An N=1 backend that declares ``multi_env`` accepts ``None``/``[0]``/``[]``."""
     assert backend.read_articulation_joint_state(None, ARTICULATION)[0].shape == (
         1,
         len(JOINT_NAMES),
@@ -334,11 +337,14 @@ def test_env_ids_are_strict_for_a_single_env_backend(backend: MujocoBackend) -> 
         1,
         len(JOINT_NAMES),
     )
-    for bad in ([], [0, 0], [1], [-1]):
+    assert backend.read_articulation_joint_state([], ARTICULATION)[0].shape == (
+        0,
+        len(JOINT_NAMES),
+    )
+    for bad in ([0, 0], [1], [-1]):
         with pytest.raises(InvalidBackendRequest):
             backend.read_articulation_joint_state(bad, ARTICULATION)
-    with pytest.raises(InvalidBackendRequest):
-        backend.on_reset(np.empty(0, dtype=np.int64))
+    backend.on_reset(np.empty(0, dtype=np.int64))
     with pytest.raises(InvalidBackendRequest):
         backend.on_reset(np.array([0, 0], dtype=np.int64))
 
@@ -468,7 +474,7 @@ def test_write_native_position_and_velocity_targets_write_ctrl(
     backend.write_native_joint_velocity_target(
         None, ARTICULATION, ("prism",), np.array([[-0.3]], dtype=np.float64)
     )
-    data = backend._require_data()
+    data = backend._require_datas()[0]
     shoulder = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), NATIVE_POSITION)
     prism = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), NATIVE_VELOCITY)
     np.testing.assert_allclose(data.ctrl[shoulder], 0.25, atol=1e-12)
@@ -482,7 +488,7 @@ def test_write_native_torque_target_writes_ctrl_and_step_advances_physics(
         None, ARTICULATION, ("roll",), np.array([[2.5]], dtype=np.float64)
     )
     roll = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), NATIVE_TORQUE)
-    data = backend._require_data()
+    data = backend._require_datas()[0]
     np.testing.assert_allclose(data.ctrl[roll], 2.5, atol=1e-12)
     direct.ctrl[roll] = 2.5
     for _ in range(20):
@@ -507,7 +513,7 @@ def test_native_target_uses_gear_and_enforces_ctrl_range(tmp_path: Path) -> None
         backend.write_native_joint_torque_target(
             None, ARTICULATION, ("hinge",), np.array([[2.0]], dtype=np.float64)
         )
-        data = backend._require_data()
+        data = backend._require_datas()[0]
         position = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), "pos")
         torque = _object_id(model, int(mujoco.mjtObj.mjOBJ_ACTUATOR), "mot")
         np.testing.assert_allclose(data.ctrl[position], 0.8, atol=1e-12)
@@ -529,7 +535,7 @@ def test_write_soft_joint_torque_uses_qfrc_applied_and_step(
 ) -> None:
     torque = np.array([[0.4, -0.2, 0.3]], dtype=np.float64)
     backend.write_soft_joint_torque(None, ARTICULATION, JOINT_NAMES, torque)
-    data = backend._require_data()
+    data = backend._require_datas()[0]
     dof_addresses = [_joint_dof_address(model, name) for name in JOINT_NAMES]
     np.testing.assert_array_equal(data.qfrc_applied[dof_addresses], torque[0])
     direct.qfrc_applied[dof_addresses] = torque[0]
@@ -557,7 +563,7 @@ def test_on_reset_clears_transients_and_preserves_state(
     )
     # The mujoco_next backend owns its MjData; inspect the engine transients
     # directly so the test proves on_reset clears them.
-    data = backend._require_data()
+    data = backend._require_datas()[0]
     data.xfrc_applied[:] = 5.0
     data.qacc_warmstart[:] = 3.0
 
@@ -689,7 +695,7 @@ def test_model_without_actuators_supports_only_soft_torque(tmp_path: Path) -> No
         dof = int(model.jnt_dofadr[hinge])
         torque = np.array([[0.5]], dtype=np.float64)
         backend.write_soft_joint_torque(None, ARTICULATION, ("hinge",), torque)
-        np.testing.assert_array_equal(backend._require_data().qfrc_applied[dof], torque[0])
+        np.testing.assert_array_equal(backend._require_datas()[0].qfrc_applied[dof], torque[0])
 
         zeros = np.zeros((1, 1), dtype=np.float64)
         for write in (
@@ -857,7 +863,7 @@ def test_capability_gating_rejects_unimplemented_optional_reads(
     assert capabilities.native_velocity_control is True
     assert capabilities.native_torque_control is True
     assert capabilities.soft_torque_control is True
-    assert capabilities.multi_env is False
+    assert capabilities.multi_env is True
     assert capabilities.props is False
     for name in (
         "camera_read",

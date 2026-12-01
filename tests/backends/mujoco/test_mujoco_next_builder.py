@@ -556,7 +556,7 @@ def test_generated_native_actuators_from_actuation_groups(tmp_path: Path) -> Non
             ("robot_b_joint",),
             np.array([[0.5]], dtype=np.float64),
         )
-        data = backend._require_data()
+        data = backend._require_datas()[0]
         torque = native["robot_b__robot_b_joint__torque"]
         np.testing.assert_allclose(data.ctrl[torque.ctrl_index], 0.5, atol=1e-12)
     finally:
