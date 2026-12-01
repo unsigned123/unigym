@@ -1,4 +1,4 @@
-"""Private ``Scene`` + ``ArticulationConfig`` -> ``MjSpec`` builder.
+"""Private ``Scene`` + ``ArticulationConfig`` + ``PropConfig`` -> ``MjSpec`` builder.
 
 This module is intentionally private (leading underscore, never re-exported).
 The public construction surface is :meth:`MujocoScene.from_descriptions`; the
@@ -20,7 +20,10 @@ Supported today:
   ``direct_velocity`` actuation groups;
 * ``standard_pd`` / ``computed_torque_pd`` groups are software laws: their
   driven joints are recorded as ``software_joint_names`` on the articulation
-  descriptor and generate no MjSpec actuator.
+  descriptor and generate no MjSpec actuator;
+* ``PropConfig`` articulation and free-articulation props with one MJCF
+  asset, an exact declared joint table, damping/range/init, and native
+  position servos for anchored actuated joints.
 
 Everything else fails fast with :class:`UnsupportedSceneFeature`; there is no
 silent drop, fallback or primitive downgrade.
@@ -38,6 +41,8 @@ import numpy as np
 from unigym._typing import JsonValue
 from unigym.actuators.ir import ActuationError, resolve_group_joints, validate_actuation_group
 from unigym.assets.asset_ref import AssetRefError, select_asset_format
+from unigym.props.articulation import validate_joints, validate_latch
+from unigym.props.base import PropConfig
 from unigym.scenes.articulation import ArticulationConfig, JointConfig, resolve_spawn_quat
 from unigym.scenes.generators import build_payload, generator_schema
 from unigym.scenes.primitives import (
@@ -115,6 +120,19 @@ def _named_actuators(spec: mujoco.MjSpec, *, field: str) -> tuple[str, ...]:
             )
         names.append(actuator.name)
     return tuple(names)
+
+
+_SUPPORTED_PROP_TYPES = ("articulation", "free_articulation")
+_UNSUPPORTED_PROP_ASSET_SUFFIXES = (".urdf", ".usd", ".usda", ".usdc")
+
+
+def _prop_asset_path(prop: PropConfig) -> str | None:
+    """Return a supported prop's declared MJCF asset path, if any."""
+    if prop.type not in _SUPPORTED_PROP_TYPES:
+        return None
+    if prop.asset is None:
+        return None
+    return os.fspath(prop.asset)
 
 
 def _subtree(root: mujoco.MjsBody) -> tuple[mujoco.MjsBody, ...]:
@@ -234,6 +252,7 @@ class _MjSpecBuilder:
         self,
         scene: Scene,
         articulations: Sequence[ArticulationConfig],
+        props: Sequence[PropConfig] = (),
     ) -> tuple[mujoco.MjSpec, tuple[_ArticulationPlan, ...], tuple[_PropPlan, ...]]:
         """Build one pre-compile spec and its explicit per-entity plans."""
         if not isinstance(scene, Scene):
@@ -247,9 +266,15 @@ class _MjSpecBuilder:
                 raise _unsupported(
                     "articulations", "a non-ArticulationConfig entry", type(articulation).__name__
                 )
+        if not isinstance(props, Sequence) or isinstance(props, (str, bytes)):
+            raise _unsupported("props", "a sequence of PropConfig")
+        for prop in props:
+            if not isinstance(prop, PropConfig):
+                raise _unsupported("props", "a non-PropConfig entry", type(prop).__name__)
         names = [articulation.name for articulation in articulations]
         if len(set(names)) != len(names):
             raise _unsupported("articulations", "duplicate articulation names", repr(names))
+        self._validate_prop_sources(scene, articulations, props)
 
         self._validate_scene(scene)
         spec = mujoco.MjSpec.from_string(_SCENE_MODEL.format(name=scene.name))
@@ -260,12 +285,59 @@ class _MjSpecBuilder:
         articulation_plans = tuple(
             self._add_articulation(spec, articulation) for articulation in articulations
         )
-        prop_plans = tuple(
+        asset_prop_plans = tuple(
             self._add_asset_instance(spec, index, asset)
             for index, asset in enumerate(scene.asset_instances)
         )
+        config_prop_plans = tuple(
+            self._add_prop(spec, index, prop) for index, prop in enumerate(props)
+        )
+        prop_plans = asset_prop_plans + config_prop_plans
         self._assert_unique_names(spec)
         return spec, articulation_plans, prop_plans
+
+    def _validate_prop_sources(
+        self,
+        scene: Scene,
+        articulations: Sequence[ArticulationConfig],
+        props: Sequence[PropConfig],
+    ) -> None:
+        """Reject duplicate identities and assets across the two prop sources."""
+        prop_names = [prop.name for prop in props]
+        if len(set(prop_names)) != len(prop_names):
+            raise _unsupported("props", "duplicate prop names", repr(prop_names))
+        asset_ids = [asset.id for asset in scene.asset_instances]
+        if len(set(asset_ids)) != len(asset_ids):
+            raise _unsupported("asset_instances", "duplicate asset instance ids", repr(asset_ids))
+        name_conflicts = sorted(
+            (set(prop_names) & set(asset_ids))
+            | (set(prop_names) & {articulation.name for articulation in articulations})
+        )
+        if name_conflicts:
+            raise _unsupported(
+                "props",
+                "duplicate prop names across Scene.asset_instances, props and articulations",
+                repr(name_conflicts),
+            )
+        asset_paths: dict[str, str] = {}
+        for asset in scene.asset_instances:
+            path = asset.asset.mjcf
+            if path is not None:
+                asset_paths[os.path.abspath(os.fspath(path))] = asset.id
+        duplicates: list[str] = []
+        for prop in props:
+            path = _prop_asset_path(prop)
+            if path is None:
+                continue
+            key = os.path.abspath(path)
+            if key in asset_paths:
+                duplicates.append(key)
+        if duplicates:
+            raise _unsupported(
+                "props",
+                "duplicate prop assets across Scene.asset_instances and props",
+                repr(sorted(duplicates)),
+            )
 
     def _validate_scene(self, scene: Scene) -> None:
         """Reject the neutral scene features this slice has no mapping for."""
@@ -845,6 +917,198 @@ class _MjSpecBuilder:
         if not declared:
             raise _unsupported(f"{field}.joints", "an articulation with no scalar joints")
         return declared
+
+    def _add_prop(
+        self,
+        spec: mujoco.MjSpec,
+        index: int,
+        config: PropConfig,
+    ) -> _PropPlan:
+        """Attach one interactive ``PropConfig`` and return its build plan."""
+        field = f"props[{index}][{config.name!r}]"
+        if config.type not in _SUPPORTED_PROP_TYPES:
+            raise _unsupported(
+                f"{field}.type",
+                f"prop type {config.type!r}",
+                f"supported prop types are {list(_SUPPORTED_PROP_TYPES)}",
+            )
+        asset = config.asset
+        if asset is None:
+            raise _unsupported(f"{field}.asset", "a missing articulation asset path")
+        suffix = os.path.splitext(os.fspath(asset))[1].lower()
+        if suffix in _UNSUPPORTED_PROP_ASSET_SUFFIXES:
+            raise _unsupported(
+                f"{field}.asset",
+                "prop asset format",
+                f"{suffix!r} assets are not supported; provide an MJCF asset",
+            )
+        try:
+            child = mujoco.MjSpec.from_file(os.fspath(asset))
+        except ValueError as exc:
+            raise _unsupported(f"{field}.asset", "MJCF prop asset", str(exc)) from exc
+        self._align_options(spec, child)
+        root = _single_root(child, field=f"{field}.asset", feature="a single-root prop asset")
+        if list(child.worldbody.geoms):
+            raise _unsupported(f"{field}.asset", "worldbody-level geometry in a prop asset")
+        try:
+            declared = validate_joints(config)
+        except ValueError as exc:
+            raise _unsupported(
+                f"{field}.joints",
+                "articulation prop joint declaration",
+                str(exc),
+            ) from exc
+        try:
+            latch = validate_latch(config, declared)
+        except ValueError as exc:
+            raise _unsupported(
+                f"{field}.latch",
+                "articulation prop latch declaration",
+                str(exc),
+            ) from exc
+        is_free = config.type == "free_articulation"
+        all_free = [
+            joint for joint in child.joints if int(joint.type) == int(mujoco.mjtJoint.mjJNT_FREE)
+        ]
+        root_free = [
+            joint for joint in root.joints if int(joint.type) == int(mujoco.mjtJoint.mjJNT_FREE)
+        ]
+        if is_free:
+            if len(all_free) != 1 or len(root_free) != 1 or len(list(root.joints)) != 1:
+                raise _unsupported(
+                    f"{field}.type",
+                    "a free articulation asset without exactly one root free joint",
+                    f"root joints {[(joint.name, int(joint.type)) for joint in root.joints]!r}",
+                )
+        elif all_free:
+            raise _unsupported(
+                f"{field}.type",
+                "an anchored articulation asset with a free joint",
+                "use type: free_articulation for a free root",
+            )
+        asset_joints = tuple(
+            joint.name
+            for joint in child.joints
+            if int(joint.type) != int(mujoco.mjtJoint.mjJNT_FREE)
+        )
+        if any(not name for name in asset_joints):
+            raise _unsupported(f"{field}.asset", "unnamed prop joint")
+        missing = sorted(set(declared) - set(asset_joints))
+        if missing:
+            raise _unsupported(
+                f"{field}.joints",
+                "declared joints missing from the prop asset",
+                repr(missing),
+            )
+        undeclared = sorted(set(asset_joints) - set(declared))
+        if undeclared:
+            raise _unsupported(
+                f"{field}.joints",
+                "prop asset joints not declared in PropConfig.joints",
+                repr(undeclared),
+            )
+        for joint_name, params in declared.items():
+            joint = child.joint(joint_name)
+            if joint is None:
+                raise _unsupported(
+                    f"{field}.joints[{joint_name!r}]",
+                    "a joint missing from the prop asset",
+                )
+            joint_type = int(joint.type)
+            if joint_type not in (
+                int(mujoco.mjtJoint.mjJNT_HINGE),
+                int(mujoco.mjtJoint.mjJNT_SLIDE),
+            ):
+                raise _unsupported(
+                    f"{field}.joints[{joint_name!r}]",
+                    "a non-scalar prop joint",
+                    f"type {joint_type}",
+                )
+            joint.ref = float(params["init"])
+            if params.get("damping_declared"):
+                joint.damping = np.array([float(params["damping"]), 0.0, 0.0], dtype=np.float64)
+            declared_range = params["range"]
+            if declared_range is not None:
+                joint.range = np.array(
+                    [float(declared_range[0]), float(declared_range[1])],
+                    dtype=np.float64,
+                )
+                joint.limited = int(mujoco.mjtLimited.mjLIMITED_TRUE)
+        actuated = [name for name, params in declared.items() if params["mode"] == "actuated"]
+        if is_free and actuated:
+            raise _unsupported(
+                f"{field}.joints",
+                "actuated free-articulation joints",
+                "free-articulation props are passive-only in this slice",
+            )
+        existing_actuators = _named_actuators(child, field=f"{field}.asset")
+        if existing_actuators and actuated:
+            raise _unsupported(
+                f"{field}.joints",
+                "actuated prop joints mixed with asset actuators",
+                f"asset declares {list(existing_actuators)!r}",
+            )
+        generated: list[_GeneratedActuator] = []
+        for joint_name in actuated:
+            params = declared[joint_name]
+            generated.append(
+                _GeneratedActuator(
+                    name=f"{config.name}__{joint_name}__position",
+                    joint_name=joint_name,
+                    kind="position",
+                    gain=float(params["stiffness"]),
+                )
+            )
+        for actuator in generated:
+            self._add_generated_actuator(child, actuator)
+        self._apply_prop_effort_limits(child, declared, field)
+        actuator_names = (
+            tuple(actuator.name for actuator in generated) if generated else existing_actuators
+        )
+        body_names = _subtree_body_names(root, field=f"{field}.asset")
+        frame = spec.worldbody.add_frame(name=f"__prop_{config.name}_attach")
+        spec.attach(child, prefix="", suffix="", frame=frame)
+        return _PropPlan(
+            name=config.name,
+            kind="free_articulation" if is_free else "articulation",
+            is_free=is_free,
+            root_body=root.name,
+            body_names=body_names,
+            joint_names=tuple(declared),
+            actuator_names=actuator_names,
+            site_names=_root_sites(root),
+            geom_names=_root_geoms(root),
+            camera_names=_root_cameras(root),
+            latch=latch,
+        )
+
+    def _apply_prop_effort_limits(
+        self,
+        child: mujoco.MjSpec,
+        declared: dict[str, dict],
+        field: str,
+    ) -> None:
+        """Apply declared prop effort limits to matching child actuators."""
+        for joint_name, params in declared.items():
+            limit = params["effort_limit"]
+            if limit is None:
+                continue
+            targets = [
+                actuator
+                for actuator in child.actuators
+                if actuator.trntype == int(mujoco.mjtTrn.mjTRN_JOINT)
+                and actuator.target == joint_name
+            ]
+            if not targets:
+                if params["mode"] == "actuated":
+                    raise _unsupported(
+                        f"{field}.joints[{joint_name!r}].effort_limit",
+                        "actuated joint effort_limit without a native actuator",
+                    )
+                continue
+            for actuator in targets:
+                actuator.forcelimited = int(mujoco.mjtLimited.mjLIMITED_TRUE)
+                actuator.forcerange = [-float(limit), float(limit)]
 
     def _add_asset_instance(
         self,

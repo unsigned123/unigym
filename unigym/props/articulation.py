@@ -56,8 +56,12 @@ JOINT_MODES = ("passive", "actuated")
 def validate_joints(spec: PropConfig) -> dict[str, dict]:
     """Normalize + validate ``spec.joints``; returns the declared table.
 
-    Each entry becomes ``{mode, damping, stiffness, effort_limit, range,
-    init}`` with float coercion.  Declaration-level fail-fast: mode must
+    Each entry becomes ``{mode, damping, damping_declared, stiffness,
+    effort_limit, range, init}`` with float coercion.  ``damping`` stays
+    ``0.0`` when the declaration omits it, while ``damping_declared`` records
+    the raw presence so backends that can preserve asset-authored dynamics
+    never silently override an omitted declaration.  Declaration-level
+    fail-fast: mode must
     be ``passive`` or ``actuated``; ``actuated`` requires ``stiffness``;
     ``range`` (when given) is ``[lo,
     hi]`` with lo <= hi.  BOTH modes accept optional ``stiffness`` (a
@@ -126,6 +130,7 @@ def validate_joints(spec: PropConfig) -> dict[str, dict]:
             "mode": mode,
             "stiffness": float(stiffness) if stiffness is not None else 0.0,
             "damping": float(damping) if damping is not None else 0.0,
+            "damping_declared": damping is not None,
             "effort_limit": (None if p.get("effort_limit") is None else float(p["effort_limit"])),
             "range": rng,
             "init": init,

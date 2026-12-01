@@ -6,8 +6,8 @@ declared joint order, compiled addresses and the backend-local native actuator
 map; they never hold an ``MjData``, read or write physics, or step.
 
 A scene is built from neutral authoring data through
-:meth:`MujocoScene.from_descriptions`: ``Scene`` (scene IR) plus
-``ArticulationConfig`` records become a ``MjSpec`` through the private
+:meth:`MujocoScene.from_descriptions`: ``Scene`` (scene IR), plus
+``ArticulationConfig`` and ``PropConfig`` records, become a ``MjSpec`` through the private
 ``_MjSpecBuilder``, are compiled, and are resolved into descriptors here.  There
 is no path in this module that interprets an arbitrary pre-existing ``MjModel``.
 """
@@ -27,6 +27,7 @@ from unigym.backend_contract import (
     SceneEntity,
     UnknownEntityError,
 )
+from unigym.props.base import PropConfig
 from unigym.scenes.articulation import ArticulationConfig
 from unigym.scenes.scene_ir import Scene
 
@@ -140,16 +141,18 @@ class MujocoScene(BackendScene):
         cls,
         scene: Scene,
         articulations: Sequence[ArticulationConfig],
+        props: Sequence[PropConfig] = (),
     ) -> MujocoScene:
         """Build, compile and describe a scene from neutral authoring data.
 
-        ``scene`` is a :class:`unigym.scenes.scene_ir.Scene` and
+        ``scene`` is a :class:`unigym.scenes.scene_ir.Scene`,
         ``articulations`` is a sequence of
-        :class:`unigym.scenes.articulation.ArticulationConfig`.  The private
-        builder turns both into one ``MjSpec`` plus per-entity build plans;
-        this method compiles the spec and resolves the descriptors and owner
-        map against the compiled model.  The scene name is the neutral
-        ``Scene.name`` and the compiled model is named from it.
+        :class:`unigym.scenes.articulation.ArticulationConfig`, and ``props``
+        is a sequence of interactive :class:`unigym.props.base.PropConfig`
+        records.  The private builder turns all three into one ``MjSpec`` plus
+        per-entity build plans; this method compiles the spec and resolves the
+        descriptors and owner map against the compiled model.  The scene name
+        is the neutral ``Scene.name`` and the compiled model is named from it.
 
         Raises:
             UnsupportedSceneFeature: an authoring feature has no MuJoCo
@@ -158,7 +161,7 @@ class MujocoScene(BackendScene):
         from ._builder import _MjSpecBuilder
 
         builder = _MjSpecBuilder()
-        spec, articulation_plans, prop_plans = builder.build(scene, articulations)
+        spec, articulation_plans, prop_plans = builder.build(scene, articulations, props)
         model = spec.compile()
         if int(model.na) != 0:
             raise BackendInvariantError(
@@ -231,6 +234,8 @@ class MujocoScene(BackendScene):
                 site_names=plan.site_names,
                 geom_names=plan.geom_names,
                 camera_names=plan.camera_names,
+                native_actuators=_native_map(model, plan.actuator_names, plan.joint_names),
+                latch=plan.latch,
             )
         return cls(
             model=model,

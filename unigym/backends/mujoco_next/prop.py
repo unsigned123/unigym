@@ -13,6 +13,7 @@ from types import MappingProxyType
 import numpy as np
 from numpy.typing import NDArray
 
+from unigym._typing import JsonValue
 from unigym.backend_contract import (
     BackendInvariantError,
     BackendProp,
@@ -27,6 +28,7 @@ from ._index import (
     _resolve_joint_indices,
     _to_joint_vector,
 )
+from .native_actuator import MujocoNativeActuatorConfig, _require_native_actuators
 
 __all__ = ["MujocoProp"]
 
@@ -60,6 +62,8 @@ class MujocoProp(BackendProp):
         site_names: Sequence[str] = (),
         geom_names: Sequence[str] = (),
         camera_names: Sequence[str] = (),
+        native_actuators: Mapping[str, MujocoNativeActuatorConfig] | None = None,
+        latch: Mapping[str, JsonValue] | None = None,
     ) -> None:
         if not isinstance(name, str) or not name:
             raise BackendInvariantError(f"prop name must be non-empty, got {name!r}")
@@ -78,6 +82,14 @@ class MujocoProp(BackendProp):
         self._site_names = _require_names(site_names, field="site_names", allow_empty=True)
         self._geom_names = _require_names(geom_names, field="geom_names", allow_empty=True)
         self._camera_names = _require_names(camera_names, field="camera_names", allow_empty=True)
+        self._native_actuators = _require_native_actuators(
+            native_actuators, joint_names=self._joint_names
+        )
+        if latch is not None and not isinstance(latch, Mapping):
+            raise BackendInvariantError(
+                f"prop latch must be a mapping or None, got {type(latch).__name__}"
+            )
+        self._latch = None if latch is None else MappingProxyType(dict(latch))
         if not isinstance(root_body, str) or not root_body:
             raise BackendInvariantError(f"prop root_body must be non-empty, got {root_body!r}")
         if isinstance(root_body_id, bool) or not isinstance(root_body_id, int):
@@ -141,6 +153,16 @@ class MujocoProp(BackendProp):
     def actuator_names(self) -> tuple[str, ...]:
         """Actuator names in declared order."""
         return self._actuator_names
+
+    @property
+    def native_actuators(self) -> Mapping[str, MujocoNativeActuatorConfig] | None:
+        """Compiled native joint actuators, or ``None`` when the prop has none."""
+        return self._native_actuators
+
+    @property
+    def latch(self) -> Mapping[str, JsonValue] | None:
+        """Declared latch metadata, or ``None`` when the prop has no latch."""
+        return self._latch
 
     @property
     def site_names(self) -> tuple[str, ...]:

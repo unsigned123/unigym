@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from unigym._typing import JsonValue
 from unigym.backend_contract import PropKind
 
 __all__: list[str] = []
@@ -35,7 +36,7 @@ class _ArticulationPlan:
 
 @dataclass(frozen=True, slots=True)
 class _PropPlan:
-    """Names of one built dynamic/static file-asset prop subtree."""
+    """Names and optional runtime metadata of one built prop subtree."""
 
     name: str
     kind: PropKind
@@ -47,3 +48,4 @@ class _PropPlan:
     site_names: tuple[str, ...]
     geom_names: tuple[str, ...]
     camera_names: tuple[str, ...]
+    latch: Mapping[str, JsonValue] | None = None
