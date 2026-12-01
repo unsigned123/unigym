@@ -294,6 +294,8 @@ class FakeSceneBackend(Backend):
                 f"fake backend does not implement capabilities {unsupported!r}"
             )
         self._settings = BackendSettings("fake", num_envs, 0.01)
+        if not capabilities.multi_env and num_envs != 1:
+            raise BackendInvariantError(f"multi_env=False requires num_envs == 1, got {num_envs!r}")
         self._capabilities = capabilities
         self._scene = FakeScene(has_props=capabilities.props)
         self._articulation = FakeArticulation()
@@ -351,12 +353,20 @@ class FakeSceneBackend(Backend):
 
     def has_stale_state(self, env_ids: EnvIds | Sequence[int] | None = None) -> bool:
         """Report whether any selected env has derived state older than a write."""
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         return bool(self._stale[ids].any())
 
     def _ensure_open(self) -> None:
         if self._closed:
             raise BackendClosedError(self._settings.name)
+
+    def _normalize(self, env_ids: EnvIds | Sequence[int] | None) -> EnvIds:
+        """Normalize one request against this fake's env mode."""
+        return normalize_env_ids(
+            env_ids,
+            self._settings.num_envs,
+            multi_env=self._capabilities.multi_env,
+        )
 
     def _require_capability(self, enabled: bool, *, capability: str, kind: str) -> None:
         if enabled is not True:
@@ -418,7 +428,7 @@ class FakeSceneBackend(Backend):
         joint_names: Sequence[str] | None = None,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         descriptor = self._require_articulation(articulation)
         names = require_optional_names(joint_names, field="joint_names")
         if names is None:
@@ -440,7 +450,7 @@ class FakeSceneBackend(Backend):
         NDArray[np.float64],
     ]:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         owner_kind, owner = self._require_owner(name)
         if owner_kind == "prop" and not self._props[owner].is_free:
             raise InvalidBackendRequest(
@@ -462,7 +472,7 @@ class FakeSceneBackend(Backend):
         body: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         owner_kind, owner = self._require_owner(name)
         body_name = require_name(body, field="body")
         available = self._owner_bodies(owner_kind, owner)
@@ -484,7 +494,7 @@ class FakeSceneBackend(Backend):
         site: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         owner_kind, owner = self._require_owner(name)
         site_name = require_name(site, field="site")
         available = self._owner_sites(owner_kind, owner)
@@ -505,7 +515,7 @@ class FakeSceneBackend(Backend):
         name: str,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         owner_kind, owner = self._require_owner(name)
         bodies = self._owner_bodies(owner_kind, owner)
         positions = np.stack(
@@ -521,7 +531,7 @@ class FakeSceneBackend(Backend):
         camera: str,
     ) -> CameraFrame:
         self._ensure_open()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize(env_ids)
         require_name(camera, field="camera")
         self._require_capability(
             self._capabilities.camera_read,
@@ -536,7 +546,7 @@ class FakeSceneBackend(Backend):
         group: str,
     ) -> ContactManifold:
         self._ensure_open()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize(env_ids)
         require_name(group, field="group")
         self._require_capability(
             self._capabilities.contact_read,
@@ -552,7 +562,7 @@ class FakeSceneBackend(Backend):
         name: str,
     ) -> NDArray[np.float64]:
         self._ensure_open()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize(env_ids)
         require_name(articulation, field="articulation")
         require_name(name, field="name")
         self._require_capability(
@@ -569,7 +579,7 @@ class FakeSceneBackend(Backend):
         other: str | None = None,
     ) -> NDArray[np.float64]:
         self._ensure_open()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize(env_ids)
         require_name(name, field="name")
         if other is not None:
             require_name(other, field="other")
@@ -589,7 +599,7 @@ class FakeSceneBackend(Backend):
         velocity: NDArray[np.float64] | None = None,
     ) -> None:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         descriptor = self._require_articulation(articulation)
         names = require_names(joint_names, field="joint_names")
         columns = descriptor.resolve_joint_indices(names)
@@ -618,7 +628,7 @@ class FakeSceneBackend(Backend):
         angular_velocity: NDArray[np.float64],
     ) -> None:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         owner_kind, owner = self._require_owner(name)
         if owner_kind == "prop" and not self._props[owner].is_free:
             raise InvalidBackendRequest(
@@ -673,7 +683,7 @@ class FakeSceneBackend(Backend):
         enabled: bool,
     ) -> tuple[EnvIds, NDArray[np.int64], int]:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
         descriptor = self._require_articulation(articulation)
         names = require_names(joint_names, field="joint_names")
         columns = descriptor.resolve_joint_indices(names)
@@ -830,7 +840,9 @@ class FakeSceneBackend(Backend):
 
     def on_reset(self, env_ids: EnvIds) -> None:
         self._ensure_open()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize(env_ids)
+        if ids.size == 0:
+            return
         self._native_position[ids] = 0.0
         self._native_velocity[ids] = 0.0
         self._native_torque[ids] = 0.0

@@ -163,6 +163,14 @@ class MujocoBackend(Backend):
             raise BackendClosedError(self._settings.name)
         return self._data
 
+    def _normalize_env_ids(self, env_ids: EnvIds | Sequence[int] | None) -> EnvIds:
+        """Normalize one request against this backend's env mode."""
+        return normalize_env_ids(
+            env_ids,
+            self._settings.num_envs,
+            multi_env=self._capabilities.multi_env,
+        )
+
     def _require_articulation(self, name: str) -> MujocoArticulation:
         require_name(name, field="articulation")
         return self._scene.get_articulation(name)
@@ -213,7 +221,7 @@ class MujocoBackend(Backend):
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return raw ``qpos``/``qvel`` for the selected joints, request order."""
         data = self._require_data()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(articulation)
         names = require_optional_names(joint_names, field="joint_names")
         if names is None:
@@ -239,7 +247,7 @@ class MujocoBackend(Backend):
     ]:
         """Return world root pose plus world linear/angular velocity."""
         data = self._require_data()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(name)
         rows = int(ids.shape[0])
         position = _replicate_rows(
@@ -269,7 +277,7 @@ class MujocoBackend(Backend):
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return one body's world ``(position, quaternion_wxyz)``."""
         data = self._require_data()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(name)
         body_id = self._body_id(descriptor, body)
         rows = int(ids.shape[0])
@@ -285,7 +293,7 @@ class MujocoBackend(Backend):
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Reject site reads: this slice only exposes joint/root/body reads."""
         self._require_data()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize_env_ids(env_ids)
         self._require_owner(name)
         require_name(site, field="site")
         raise NotImplementedError(f"{type(self).__name__}.read_site_pose is not implemented")
@@ -297,7 +305,7 @@ class MujocoBackend(Backend):
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Reject centre-of-mass reads: this slice only exposes joint/root/body reads."""
         self._require_data()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize_env_ids(env_ids)
         require_name(name, field="name")
         raise NotImplementedError(f"{type(self).__name__}.read_com_state is not implemented")
 
@@ -311,7 +319,7 @@ class MujocoBackend(Backend):
     ) -> None:
         """Write absolute ``qpos``/``qvel`` for the named joints; no forward."""
         data = self._require_data()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(articulation)
         names = require_names(joint_names, field="joint_names")
         indices = descriptor.resolve_joint_indices(names)
@@ -337,7 +345,7 @@ class MujocoBackend(Backend):
     ) -> None:
         """Write the free root's raw ``qpos``/``qvel``; no forward or step."""
         data = self._require_data()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_owner(name)
         rows = int(ids.shape[0])
         require_matrix(position, field="position", rows=rows, columns=3)
@@ -378,7 +386,7 @@ class MujocoBackend(Backend):
     ]:
         """Validate a joint-addressed control write before touching the engine."""
         data = self._require_data()
-        ids = normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize_env_ids(env_ids)
         self._require_articulation(articulation)
         names = require_names(joint_names, field="joint_names")
         rows = int(ids.shape[0])
@@ -540,7 +548,7 @@ class MujocoBackend(Backend):
     ) -> CameraFrame:
         """Reject camera reads: this slice declares ``camera_read=False``."""
         self._require_data()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize_env_ids(env_ids)
         require_name(camera, field="camera")
         self._unsupported("camera_read", "camera_frame")
 
@@ -551,7 +559,7 @@ class MujocoBackend(Backend):
     ) -> ContactManifold:
         """Reject contact reads: this slice declares ``contact_read=False``."""
         self._require_data()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize_env_ids(env_ids)
         require_name(group, field="group")
         self._unsupported("contact_read", "contact_manifold")
 
@@ -563,7 +571,7 @@ class MujocoBackend(Backend):
     ) -> NDArray[np.float64]:
         """Reject jacobian reads: this slice declares ``jacobian_read=False``."""
         self._require_data()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize_env_ids(env_ids)
         self._require_owner(articulation)
         require_name(name, field="name")
         self._unsupported("jacobian_read", "jacobian")
@@ -576,7 +584,7 @@ class MujocoBackend(Backend):
     ) -> NDArray[np.float64]:
         """Reject geometry reads: this slice declares ``geometry_read=False``."""
         self._require_data()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        self._normalize_env_ids(env_ids)
         require_name(name, field="name")
         if other is not None:
             require_name(other, field="other")
@@ -618,9 +626,11 @@ class MujocoBackend(Backend):
             self._stepping = False
 
     def on_reset(self, env_ids: EnvIds) -> None:
-        """Clear engine transients, then recompute derived state with ``mj_forward``."""
+        """Clear the selected env's transients, then recompute derived state."""
         data = self._require_data()
-        normalize_env_ids(env_ids, self._settings.num_envs)
+        ids = self._normalize_env_ids(env_ids)
+        if ids.size == 0:
+            return
         data.ctrl[:] = 0.0
         data.qfrc_applied[:] = 0.0
         data.xfrc_applied[:] = 0.0

@@ -63,22 +63,60 @@ def test_settings_is_frozen():
 
 
 def test_normalize_env_ids_none_selects_all_in_order():
-    """None selects every env as ascending int64."""
-    ids = normalize_env_ids(None, 4)
+    """None selects every env as ascending int64 when multi-env is enabled."""
+    ids = normalize_env_ids(None, 4, multi_env=True)
     np.testing.assert_array_equal(ids, np.array([0, 1, 2, 3], dtype=np.int64))
 
 
-def test_normalize_env_ids_preserves_order_and_duplicates():
-    """Explicit ids keep their order and duplicate rows."""
-    ids = normalize_env_ids([2, 0, 2], 3)
+def test_normalize_env_ids_preserves_order_without_duplicates():
+    """A duplicate-free explicit selection keeps its order."""
+    ids = normalize_env_ids([2, 0, 1], 3, multi_env=True)
     assert ids.dtype == np.dtype(np.int64)
     assert ids.flags["C_CONTIGUOUS"]
-    np.testing.assert_array_equal(ids, np.array([2, 0, 2], dtype=np.int64))
+    np.testing.assert_array_equal(ids, np.array([2, 0, 1], dtype=np.int64))
 
 
-def test_normalize_env_ids_accepts_empty_selection():
-    """An empty selection normalizes to an empty int64 vector."""
-    ids = normalize_env_ids([], 2)
+@pytest.mark.parametrize("duplicates", [[0, 0], [1, 1, 0]])
+def test_normalize_env_ids_rejects_duplicates(duplicates):
+    """Duplicate ids are rejected in every mode so writes cannot be last-wins."""
+    with pytest.raises(ValueError) as excinfo:
+        normalize_env_ids(duplicates, 3, multi_env=True)
+    message = str(excinfo.value)
+    assert "env_ids" in message
+    assert "duplicate-free env ids" in message
+
+
+def test_normalize_env_ids_single_env_accepts_none_and_zero():
+    """A single-env backend accepts only ``None`` or ``[0]``."""
+    np.testing.assert_array_equal(
+        normalize_env_ids(None, 1),
+        np.array([0], dtype=np.int64),
+    )
+    np.testing.assert_array_equal(
+        normalize_env_ids([0], 1),
+        np.array([0], dtype=np.int64),
+    )
+
+
+def test_normalize_env_ids_single_env_rejects_empty_selection():
+    """An empty selection is rejected for a single-env backend."""
+    with pytest.raises(ValueError) as excinfo:
+        normalize_env_ids([], 1)
+    message = str(excinfo.value)
+    assert "env_ids" in message
+    assert "single-env backend" in message
+
+
+def test_normalize_env_ids_single_env_rejects_multiple_envs():
+    """``multi_env=False`` cannot be combined with more than one env."""
+    with pytest.raises(BackendInvariantError) as excinfo:
+        normalize_env_ids(None, 2)
+    assert "num_envs" in str(excinfo.value)
+
+
+def test_normalize_env_ids_multi_env_accepts_empty_selection():
+    """An empty selection is an explicit no-op when multi-env is enabled."""
+    ids = normalize_env_ids([], 2, multi_env=True)
     assert ids.dtype == np.dtype(np.int64)
     assert ids.shape == (0,)
 
@@ -98,7 +136,7 @@ def test_normalize_env_ids_accepts_empty_selection():
 def test_normalize_env_ids_rejects_bad_inputs(bad):
     """Strings, 2-D, float, bool and out-of-range ids fail fast."""
     with pytest.raises(ValueError) as excinfo:
-        normalize_env_ids(bad, 3)
+        normalize_env_ids(bad, 3, multi_env=True)
     message = str(excinfo.value)
     assert "env_ids" in message
     assert "expected" in message

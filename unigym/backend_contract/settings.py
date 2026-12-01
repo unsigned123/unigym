@@ -28,17 +28,25 @@ def normalize_env_ids(
     env_ids: EnvIds | Sequence[int] | None,
     num_envs: int,
     *,
+    multi_env: bool = False,
     field: str = "env_ids",
 ) -> EnvIds:
     """Return CPU ``int64`` env ids for a request, preserving order.
 
     ``None`` selects every env as ``arange(num_envs)``.  Explicit ids keep their
-    given order and duplicates; they must be one-dimensional, integer and in
+    given order and must be duplicate-free, one-dimensional, integer and in
     ``[0, num_envs)``.  Strings, bytes, floats, bools, objects and 2-D inputs
     are rejected.
+
+    A single-env backend (``multi_env=False``) accepts only ``None`` or ``[0]``
+    and cannot be combined with ``num_envs > 1``; an empty selection is
+    rejected.  Optional backends (``multi_env=True``) accept any order-preserving
+    duplicate-free subset, including the empty no-op.
     """
     if isinstance(num_envs, bool) or not isinstance(num_envs, int) or num_envs < 1:
         raise BackendInvariantError(f"num_envs must be an int >= 1, got {num_envs!r}")
+    if not multi_env and num_envs != 1:
+        raise BackendInvariantError(f"multi_env=False requires num_envs == 1, got {num_envs!r}")
     if env_ids is None:
         return np.arange(num_envs, dtype=np.int64)
     if isinstance(env_ids, (str, bytes)):
@@ -49,6 +57,12 @@ def normalize_env_ids(
         )
     array = np.asarray(env_ids)
     if array.ndim == 1 and array.size == 0:
+        if not multi_env:
+            raise InvalidBackendRequest(
+                field=field,
+                expected="None or [0] for a single-env backend",
+                actual=np.array2string(array),
+            )
         return np.empty(0, dtype=np.int64)
     if array.ndim != 1:
         raise InvalidBackendRequest(
@@ -68,6 +82,19 @@ def normalize_env_ids(
             expected=f"ids in [0, {num_envs})",
             actual=np.array2string(array),
         )
+    if np.unique(array).size != array.size:
+        raise InvalidBackendRequest(
+            field=field,
+            expected="duplicate-free env ids",
+            actual=np.array2string(array),
+        )
+    if not multi_env:
+        if array.size != 1 or int(array[0]) != 0:
+            raise InvalidBackendRequest(
+                field=field,
+                expected="None or [0] for a single-env backend",
+                actual=np.array2string(array),
+            )
     return np.array(array, dtype=np.int64, copy=True, order="C")
 
 

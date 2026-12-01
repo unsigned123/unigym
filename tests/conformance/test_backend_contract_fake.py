@@ -19,6 +19,7 @@ from tests._support.fakes.backend_contract import (
 )
 from unigym.backend_contract import (
     Backend,
+    BackendCapabilities,
     BackendClosedError,
     BackendInvariantError,
     CapabilityNotSupported,
@@ -146,15 +147,57 @@ def test_read_joint_state_can_select_columns(backend: FakeSceneBackend) -> None:
     np.testing.assert_array_equal(velocity, np.zeros((count, 1)))
 
 
-def test_read_explicit_ids_preserve_order_and_duplicates(backend: FakeSceneBackend) -> None:
-    """Explicit ids keep order; duplicate ids duplicate rows."""
+def test_read_explicit_ids_preserve_order(backend: FakeSceneBackend) -> None:
+    """A duplicate-free explicit id selection keeps its order."""
     count = backend.settings.num_envs
     rows = np.arange(1, count + 1, dtype=np.float64).reshape(count, 1)
     position = rows * np.ones((1, 2), dtype=np.float64)
     _write_joint(backend, None, position)
-    ids = np.array([count - 1, 0, count - 1], dtype=np.int64)
+    ids = np.arange(count - 1, -1, -1, dtype=np.int64)
     result, _ = backend.read_joint_state(ids, ARTICULATION_NAME)
     np.testing.assert_array_equal(result, position[ids])
+
+
+def test_duplicate_env_ids_are_rejected(backend: FakeSceneBackend) -> None:
+    """Every id-accepting verb rejects a duplicate selection."""
+    count = backend.settings.num_envs
+    duplicates = np.array([count - 1, count - 1], dtype=np.int64)
+    with pytest.raises(InvalidBackendRequest) as excinfo:
+        backend.read_joint_state(duplicates, ARTICULATION_NAME)
+    assert "duplicate-free env ids" in str(excinfo.value)
+    with pytest.raises(InvalidBackendRequest):
+        backend.read_root_state(duplicates, ARTICULATION_NAME)
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_joint_state(
+            duplicates,
+            ARTICULATION_NAME,
+            ("shoulder", "elbow"),
+            np.zeros((2, 2), dtype=np.float64),
+        )
+    with pytest.raises(InvalidBackendRequest):
+        backend.write_root_state(
+            duplicates,
+            ARTICULATION_NAME,
+            np.zeros((2, 3), dtype=np.float64),
+            np.tile(np.array([[1.0, 0.0, 0.0, 0.0]]), (2, 1)),
+            np.zeros((2, 3), dtype=np.float64),
+            np.zeros((2, 3), dtype=np.float64),
+        )
+    with pytest.raises(InvalidBackendRequest):
+        backend.on_reset(duplicates)
+
+
+def test_single_env_backend_accepts_only_none_or_zero() -> None:
+    """A multi-env-disabled backend accepts ``None``/``[0]`` and nothing else."""
+    backend = make_backend(1, BackendCapabilities(multi_env=False))
+    try:
+        assert backend.read_joint_state(None, ARTICULATION_NAME)[0].shape == (1, 2)
+        assert backend.read_joint_state([0], ARTICULATION_NAME)[0].shape == (1, 2)
+        for bad in ([], [0, 0]):
+            with pytest.raises(InvalidBackendRequest):
+                backend.read_joint_state(bad, ARTICULATION_NAME)
+    finally:
+        backend.close()
 
 
 def test_write_joint_state_round_trips_through_read(backend: FakeSceneBackend) -> None:
@@ -282,6 +325,31 @@ def test_on_reset_clears_transients_without_moving_state(backend: FakeSceneBacke
     assert backend.contact_cache_epoch == 0
     np.testing.assert_array_equal(backend.read_joint_state(None, ARTICULATION_NAME)[0], q_before)
     np.testing.assert_array_equal(backend.read_root_state(None, ARTICULATION_NAME)[0], root_before)
+
+
+def test_on_reset_clears_only_the_selected_env(backend_n2: FakeSceneBackend) -> None:
+    """on_reset clears transients for the selected rows and leaves the rest."""
+    backend = backend_n2
+    dt = backend.settings.physics_dt
+    _write_native_torque(backend, np.array([[1.0, 1.0], [2.0, 2.0]]))
+    backend.step(1)
+    before, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    backend.on_reset(np.array([0], dtype=np.int64))
+    unchanged, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    np.testing.assert_array_equal(unchanged, before)
+    backend.step(1)
+    after, _ = backend.read_joint_state(None, ARTICULATION_NAME)
+    np.testing.assert_allclose(after[0], before[0], atol=1e-12)
+    np.testing.assert_allclose(after[1], before[1] + 2.0 * dt, atol=1e-12)
+
+
+def test_on_reset_empty_selection_is_a_noop(backend_n2: FakeSceneBackend) -> None:
+    """An empty on_reset selection does not touch transients or the epoch."""
+    backend = backend_n2
+    backend.step(2)
+    assert backend.contact_cache_epoch == 2
+    backend.on_reset(np.empty(0, dtype=np.int64))
+    assert backend.contact_cache_epoch == 2
 
 
 def test_capability_gating_rejects_camera_read(backend: FakeSceneBackend) -> None:

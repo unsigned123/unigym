@@ -307,7 +307,7 @@ def test_reads_match_direct_mjdata(
         np.testing.assert_array_equal(body_quaternion[0], direct.xquat[body_id])
 
 
-def test_read_joint_state_preserves_request_order_and_duplicates(
+def test_read_joint_state_preserves_request_order(
     backend: MujocoBackend, model: mujoco.MjModel, direct: mujoco.MjData
 ) -> None:
     position, _ = backend.read_joint_state(None, ARTICULATION, ("roll", "shoulder"))
@@ -323,11 +323,18 @@ def test_read_joint_state_preserves_request_order_and_duplicates(
         ),
     )
 
-    ids = np.array([0, 0], dtype=np.int64)
-    position, velocity = backend.read_joint_state(ids, ARTICULATION)
-    assert position.shape == (2, len(JOINT_NAMES))
-    assert velocity.shape == (2, len(JOINT_NAMES))
-    np.testing.assert_array_equal(position[0], position[1])
+
+def test_env_ids_are_strict_for_a_single_env_backend(backend: MujocoBackend) -> None:
+    """A single-env backend accepts ``None``/``[0]`` and rejects the rest."""
+    assert backend.read_joint_state(None, ARTICULATION)[0].shape == (1, len(JOINT_NAMES))
+    assert backend.read_joint_state([0], ARTICULATION)[0].shape == (1, len(JOINT_NAMES))
+    for bad in ([], [0, 0], [1], [-1]):
+        with pytest.raises(InvalidBackendRequest):
+            backend.read_joint_state(bad, ARTICULATION)
+    with pytest.raises(InvalidBackendRequest):
+        backend.on_reset(np.empty(0, dtype=np.int64))
+    with pytest.raises(InvalidBackendRequest):
+        backend.on_reset(np.array([0, 0], dtype=np.int64))
 
 
 def test_write_joint_state_subset_uses_request_order(

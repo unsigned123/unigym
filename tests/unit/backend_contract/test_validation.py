@@ -356,7 +356,7 @@ _CONTROL_CAPABILITIES = {
 @pytest.mark.parametrize("method", _CONTROL_WRITES)
 def test_control_write_requires_its_capability(method):
     """A control write whose capability is off raises CapabilityNotSupported."""
-    instance = make_backend(2, BackendCapabilities())
+    instance = make_backend(2, BackendCapabilities(multi_env=True))
     try:
         with pytest.raises(CapabilityNotSupported) as excinfo:
             getattr(instance, method)(None, ARTICULATION_NAME, ("shoulder",), _zeros(2, 1))
@@ -385,7 +385,7 @@ def test_write_model_parameter_rejects_invalid_fields(backend, fields):
 
 def test_write_joint_state_requires_state_write_capability():
     """With ``state_write=False`` a valid joint write raises capability error."""
-    instance = make_backend(2, BackendCapabilities(state_write=False))
+    instance = make_backend(2, BackendCapabilities(multi_env=True, state_write=False))
     try:
         with pytest.raises(CapabilityNotSupported) as excinfo:
             instance.write_joint_state(
@@ -404,7 +404,7 @@ def test_write_joint_state_requires_state_write_capability():
 
 def test_write_root_state_requires_state_write_capability():
     """With ``state_write=False`` a valid root write raises capability error."""
-    instance = make_backend(2, BackendCapabilities(state_write=False))
+    instance = make_backend(2, BackendCapabilities(multi_env=True, state_write=False))
     try:
         with pytest.raises(CapabilityNotSupported) as excinfo:
             instance.write_root_state(

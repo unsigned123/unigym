@@ -156,16 +156,22 @@ touching the engine.
   `joint_names` order. Native control paths are backend-local and resolved by
   joint name and target kind. There is no policy order in the contract.
 - Env order: `env_ids=None` means ascending `arange(num_envs)`. Explicit ids
-  keep their order and duplicates; they must be one-dimensional integer ids in
-  `[0, num_envs)`.
+  keep their order and must be duplicate-free; they must be one-dimensional
+  integer ids in `[0, num_envs)`. A duplicate selection is rejected so a write
+  can address each env at most once. A backend with `multi_env=False` accepts
+  only `None` or `[0]` and cannot report `num_envs > 1`, so an empty selection
+  is rejected there; when `multi_env=True`, an empty selection is an explicit
+  no-op for every verb.
 - Stale rule: after a state write, raw joint/root values read back immediately,
   but derived state (COM, FK body poses, contacts, jacobians, geometry, camera
   poses) is stale until `on_reset` for the written ids. After `step`, all reads
   are post-step.
 - Reset split: the runner chooses which envs reset and writes the neutral
   disposition; `on_reset` only clears engine transients and recomputes derived
-  state for the selected envs. It never advances the engine or sets `qpos`.
-  `close` is idempotent; every lifecycle/read/write verb after it raises
+  state for the selected envs. Unselected envs keep their transients; an empty
+  selection is a no-op when `multi_env=True` and is rejected when
+  `multi_env=False`. It never advances the engine or sets `qpos`. `close` is
+  idempotent; every lifecycle/read/write verb after it raises
   `BackendClosedError`.
 
 ## Errors
