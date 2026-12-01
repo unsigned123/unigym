@@ -12,11 +12,11 @@ data.  The private ``_MjSpecBuilder`` is deliberately not re-exported.
 
 from __future__ import annotations
 
+from unigym.backends.mujoco_next.articulation import MujocoArticulation
 from unigym.backends.mujoco_next.backend import MujocoBackend
+from unigym.backends.mujoco_next.native_actuator import MujocoNativeActuatorConfig
+from unigym.backends.mujoco_next.prop import MujocoProp
 from unigym.backends.mujoco_next.scene import (
-    MujocoArticulation,
-    MujocoNativeActuatorConfig,
-    MujocoProp,
     MujocoScene,
     MujocoSceneOptions,
     UnsupportedSceneFeature,

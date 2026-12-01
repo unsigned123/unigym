@@ -78,13 +78,13 @@ from unigym.backend_contract._validation import (
     require_optional_names,
     require_quaternion_rows,
 )
-from unigym.backends.mujoco_next.scene import (
-    MujocoArticulation,
+from unigym.backends.mujoco_next.articulation import MujocoArticulation
+from unigym.backends.mujoco_next.native_actuator import (
     MujocoNativeActuatorConfig,
-    MujocoProp,
-    MujocoScene,
     NativeTargetKind,
 )
+from unigym.backends.mujoco_next.prop import MujocoProp
+from unigym.backends.mujoco_next.scene import MujocoScene
 
 __all__ = ["MujocoBackend"]
 

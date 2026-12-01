@@ -49,13 +49,8 @@ from unigym.scenes.primitives import (
 )
 from unigym.scenes.scene_ir import AssetInstance, Instance, Material, Scene
 
-from .scene import (
-    MujocoSceneOptions,
-    UnsupportedSceneFeature,
-    _ArticulationPlan,
-    _MujocoSceneLayout,
-    _PropPlan,
-)
+from ._layout import _ArticulationPlan, _MujocoSceneLayout, _PropPlan
+from .scene import MujocoSceneOptions, UnsupportedSceneFeature
 
 __all__: list[str] = []
 
