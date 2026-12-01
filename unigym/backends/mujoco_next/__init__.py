@@ -3,11 +3,31 @@
 The package is a proving ground, not a product backend: it is deliberately not
 wired into ``Run``/``Runner``, observations, queries or the existing
 ``unigym.backends.mujoco.MujocoEnv``.  Import it directly when exercising the
-neutral contract against a real ``MjModel``.
+neutral contract against a real compiled scene.
+
+Construction goes through :meth:`MujocoScene.from_descriptions`, which builds a
+compiled scene from the neutral ``Scene`` + ``ArticulationConfig`` authoring
+data.  The private ``_MjSpecBuilder`` is deliberately not re-exported.
 """
 
 from __future__ import annotations
 
 from unigym.backends.mujoco_next.backend import MujocoBackend
+from unigym.backends.mujoco_next.scene import (
+    MujocoArticulation,
+    MujocoNativeActuatorConfig,
+    MujocoProp,
+    MujocoScene,
+    MujocoSceneOptions,
+    UnsupportedSceneFeature,
+)
 
-__all__ = ["MujocoBackend"]
+__all__ = [
+    "MujocoArticulation",
+    "MujocoBackend",
+    "MujocoNativeActuatorConfig",
+    "MujocoProp",
+    "MujocoScene",
+    "MujocoSceneOptions",
+    "UnsupportedSceneFeature",
+]

@@ -17,6 +17,7 @@ import mujoco
 import numpy as np
 import pytest
 
+from unigym.assets.asset_ref import AssetRef
 from unigym.backend_contract import (
     BackendCapabilities,
     BackendClosedError,
@@ -25,7 +26,9 @@ from unigym.backend_contract import (
     InvalidBackendRequest,
     UnknownEntityError,
 )
-from unigym.backends.mujoco_next import MujocoBackend
+from unigym.backends.mujoco_next import MujocoBackend, MujocoScene
+from unigym.scenes.articulation import ArticulationConfig
+from unigym.scenes.scene_ir import Scene
 
 FIXTURE = Path(__file__).parent / "fixtures" / "tiny_backend.xml"
 ARTICULATION = "base"
@@ -102,6 +105,32 @@ def _load_fixture() -> mujoco.MjModel:
     return mujoco.MjModel.from_xml_string(FIXTURE.read_text(encoding="utf-8"))
 
 
+def _scene_from_xml(
+    xml: str,
+    tmp_path: Path,
+    *,
+    root: str = "free",
+    articulation: str = ARTICULATION,
+) -> MujocoScene:
+    path = tmp_path / "model.xml"
+    path.write_text(xml, encoding="utf-8")
+    authoring = Scene(name="mujoco_next")
+    config = ArticulationConfig(
+        name=articulation,
+        model=AssetRef(mjcf=str(path)),
+        root=root,
+    )
+    return MujocoScene.from_descriptions(authoring, [config])
+
+
+def _scene_from_fixture(tmp_path: Path, *, root: str = "free") -> MujocoScene:
+    return _scene_from_xml(
+        FIXTURE.read_text(encoding="utf-8"),
+        tmp_path,
+        root=root,
+    )
+
+
 def _object_id(model: mujoco.MjModel, objtype: int, name: str) -> int:
     return int(mujoco.mj_name2id(model, objtype, name))
 
@@ -122,8 +151,13 @@ def model() -> mujoco.MjModel:
 
 
 @pytest.fixture
-def backend(model: mujoco.MjModel) -> Iterator[MujocoBackend]:
-    instance = MujocoBackend(model)
+def scene(tmp_path: Path) -> MujocoScene:
+    return _scene_from_fixture(tmp_path)
+
+
+@pytest.fixture
+def backend(scene: MujocoScene) -> Iterator[MujocoBackend]:
+    instance = MujocoBackend(scene)
     try:
         yield instance
     finally:
@@ -450,9 +484,10 @@ def test_write_native_torque_target_writes_ctrl_and_step_advances_physics(
     np.testing.assert_allclose(velocity[0], direct.qvel[dof_addresses], atol=1e-12)
 
 
-def test_native_target_uses_gear_and_enforces_ctrl_range() -> None:
+def test_native_target_uses_gear_and_enforces_ctrl_range(tmp_path: Path) -> None:
     model = mujoco.MjModel.from_xml_string(GEARED_XML)
-    backend = MujocoBackend(model)
+    scene = _scene_from_xml(GEARED_XML, tmp_path, root="fixed")
+    backend = MujocoBackend(scene)
     try:
         backend.write_native_joint_position_target(
             None, ARTICULATION, ("hinge",), np.array([[0.4]], dtype=np.float64)
@@ -571,9 +606,10 @@ def test_root_velocity_maps_body_angular_to_world_frame(
     assert np.linalg.norm(read_quaternion[0]) == pytest.approx(1.0)
 
 
-def test_fixed_root_reports_none_and_zero_velocity() -> None:
+def test_fixed_root_reports_none_and_zero_velocity(tmp_path: Path) -> None:
     model = mujoco.MjModel.from_xml_string(FIXED_ROOT_XML)
-    backend = MujocoBackend(model)
+    scene = _scene_from_xml(FIXED_ROOT_XML, tmp_path, root="fixed")
+    backend = MujocoBackend(scene)
     try:
         articulation = backend.articulations[ARTICULATION]
         assert articulation.root_body is None
@@ -596,20 +632,20 @@ def test_fixed_root_reports_none_and_zero_velocity() -> None:
         backend.close()
 
 
-def test_actuator_activation_dynamics_are_rejected() -> None:
+def test_actuator_activation_dynamics_are_rejected(tmp_path: Path) -> None:
     model = mujoco.MjModel.from_xml_string(ACTIVE_ACTUATOR_XML)
     assert int(model.na) == 1
     with pytest.raises(BackendInvariantError) as rejected:
-        MujocoBackend(model)
+        _scene_from_xml(ACTIVE_ACTUATOR_XML, tmp_path, root="fixed")
     message = str(rejected.value)
     assert "stateless" in message
     assert "activation" in message
     assert "B2a" in message
 
 
-def test_torque_only_model_rejects_absent_native_kinds() -> None:
-    model = mujoco.MjModel.from_xml_string(FIXED_ROOT_XML)
-    backend = MujocoBackend(model)
+def test_torque_only_model_rejects_absent_native_kinds(tmp_path: Path) -> None:
+    scene = _scene_from_xml(FIXED_ROOT_XML, tmp_path, root="fixed")
+    backend = MujocoBackend(scene)
     try:
         capabilities = backend.capabilities
         assert capabilities.native_torque_control is True
@@ -625,9 +661,10 @@ def test_torque_only_model_rejects_absent_native_kinds() -> None:
         backend.close()
 
 
-def test_model_without_actuators_supports_only_soft_torque() -> None:
+def test_model_without_actuators_supports_only_soft_torque(tmp_path: Path) -> None:
     model = mujoco.MjModel.from_xml_string(SOFT_ONLY_XML)
-    backend = MujocoBackend(model)
+    scene = _scene_from_xml(SOFT_ONLY_XML, tmp_path, root="fixed")
+    backend = MujocoBackend(scene)
     try:
         articulation = backend.articulations[ARTICULATION]
         assert articulation.native_actuators is None
@@ -655,9 +692,8 @@ def test_model_without_actuators_supports_only_soft_torque() -> None:
         backend.close()
 
 
-def test_non_shortcut_affine_actuator_is_rejected() -> None:
-    model = mujoco.MjModel.from_xml_string(
-        """
+def test_non_shortcut_affine_actuator_is_rejected(tmp_path: Path) -> None:
+    xml = """
         <mujoco>
           <compiler angle="radian"/>
           <worldbody>
@@ -672,22 +708,21 @@ def test_non_shortcut_affine_actuator_is_rejected() -> None:
           </actuator>
         </mujoco>
         """
-    )
+    model = mujoco.MjModel.from_xml_string(xml)
     assert int(model.actuator_gaintype[0]) == int(mujoco.mjtGain.mjGAIN_FIXED)
     assert int(model.actuator_biastype[0]) == int(mujoco.mjtBias.mjBIAS_AFFINE)
     assert float(model.actuator_gainprm[0, 0]) == 2.0
     assert float(model.actuator_biasprm[0, 1]) == -5.0
     assert float(model.actuator_gainprm[0, 0]) != -float(model.actuator_biasprm[0, 1])
     with pytest.raises(BackendInvariantError) as rejected:
-        MujocoBackend(model)
+        _scene_from_xml(xml, tmp_path, root="fixed")
     message = str(rejected.value)
     assert "actuator id 0" in message
     assert "native position" in message
 
 
-def test_duplicate_native_joint_kind_is_rejected() -> None:
-    model = mujoco.MjModel.from_xml_string(
-        """
+def test_duplicate_native_joint_kind_is_rejected(tmp_path: Path) -> None:
+    xml = """
         <mujoco>
           <worldbody>
             <body name="base">
@@ -701,9 +736,8 @@ def test_duplicate_native_joint_kind_is_rejected() -> None:
           </actuator>
         </mujoco>
         """
-    )
     with pytest.raises(BackendInvariantError) as rejected:
-        MujocoBackend(model)
+        _scene_from_xml(xml, tmp_path, root="fixed")
     assert "ambiguous" in str(rejected.value)
 
 
@@ -841,10 +875,8 @@ def test_capability_gating_rejects_unimplemented_optional_reads(
         backend.write_model_parameter(ARTICULATION, {"damping": 0.5})
 
 
-def test_close_is_idempotent_and_verbs_raise_after_close(
-    model: mujoco.MjModel,
-) -> None:
-    backend = MujocoBackend(model)
+def test_close_is_idempotent_and_verbs_raise_after_close(scene: MujocoScene) -> None:
+    backend = MujocoBackend(scene)
     backend.close()
     backend.close()
 
@@ -891,8 +923,8 @@ def test_close_is_idempotent_and_verbs_raise_after_close(
     assert backend.scene.describes().name == "mujoco_next"
 
 
-def test_context_manager_closes_on_exit(model: mujoco.MjModel) -> None:
-    with MujocoBackend(model) as backend:
+def test_context_manager_closes_on_exit(scene: MujocoScene) -> None:
+    with MujocoBackend(scene) as backend:
         assert backend.settings.num_envs == 1
     with pytest.raises(BackendClosedError):
         backend.read_joint_state(None, ARTICULATION)
