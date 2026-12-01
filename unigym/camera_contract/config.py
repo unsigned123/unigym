@@ -6,8 +6,10 @@ backend.  This module is a pure leaf: it imports only the standard library and
 never imports ``unigym.*``, an engine, a backend or the legacy camera stack.
 
 The extrinsics are relative to the mount body's local frame.  A world camera
-uses the world frame with ``body=None``; body membership and world-vs-body
-ownership are checked by the declaring container and the builder, not here.
+uses the world frame with ``body=None``; a body camera names a mount body.
+Mount presence (world vs body) is enforced by the declaring container.  Body
+membership, cross-owner mounts and global camera-name uniqueness need the
+compiled body tree and are enforced by the builder, not here.
 """
 
 from __future__ import annotations
