@@ -15,6 +15,7 @@ from tests._support.fakes.backend_contract import (
 from unigym.backend_contract import BackendCapabilities
 from unigym.env.neutral import NeutralEnv
 from unigym.env.obs import ObservationConfig
+from unigym.runtime.actions import NamedAction
 from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
 ARTICULATION = "arm"
@@ -252,5 +253,164 @@ def test_neutral_env_omits_applied_torque_from_the_schema() -> None:
     env, _ = _build()
     try:
         assert f"articulation/{ARTICULATION}/applied_torque" not in env.obs.schema
+    finally:
+        env.close()
+
+
+def _action(
+    values: list[list[float]],
+    joint_names: tuple[str, ...] = JOINT_NAMES,
+    kind: str = "position",
+) -> NamedAction:
+    return NamedAction(
+        ARTICULATION,
+        torch.tensor(values, dtype=torch.float32),
+        joint_names,
+        kind,
+    )
+
+
+def test_neutral_env_step_routes_joints_by_name_not_entry_order() -> None:
+    """A permuted entry order still scatters each column to its own joint."""
+    straight, backend_a = _build(decimation=2)
+    reversed_env, backend_b = _build(decimation=2)
+    try:
+        straight.step((_action([[0.1, 0.2]]),))
+        reversed_env.step((_action([[0.2, 0.1]], ("elbow", "shoulder")),))
+        q_a, _ = backend_a.read_articulation_joint_state(None, ARTICULATION)
+        q_b, _ = backend_b.read_articulation_joint_state(None, ARTICULATION)
+        assert q_a.tolist() == q_b.tolist()
+        assert q_a[0, 0] > 0.0
+        assert q_a[0, 1] > 0.0
+    finally:
+        straight.close()
+        reversed_env.close()
+
+
+def test_neutral_env_position_pd_recomputes_every_substep() -> None:
+    """Software PD advances one engine substep per decimation step."""
+    env, backend = _build(decimation=3)
+    try:
+        step = env.step((_action([[1.0, 1.0]]),))
+        assert backend.step_count == 3
+        position, _ = backend.read_articulation_joint_state(None, ARTICULATION)
+        assert bool((position > 0.0).all())
+        assert step.should_reset is False
+        assert step.reset_env_ids.numel() == 0
+    finally:
+        env.close()
+
+
+def test_neutral_env_native_position_target_advances_one_decimation_call() -> None:
+    """A native position drive lowers to one target write plus one step batch."""
+    caps = BackendCapabilities(
+        multi_env=True,
+        state_write=True,
+        native_position_control=True,
+        soft_torque_control=True,
+    )
+    env, backend = _build(
+        controls=[_control(drive="position_servo")],
+        capabilities=caps,
+        decimation=4,
+    )
+    try:
+        env.step((_action([[0.5, -0.5]]),))
+        assert backend.step_count == 4
+        assert env.capabilities.native_position_control is True
+        assert env.capabilities.soft_torque_control is False
+    finally:
+        env.close()
+
+
+def test_neutral_env_native_torque_target_integrates_each_substep() -> None:
+    """A native torque drive writes a torque target and steps the batch."""
+    caps = BackendCapabilities(
+        multi_env=True,
+        state_write=True,
+        native_torque_control=True,
+        soft_torque_control=True,
+    )
+    env, backend = _build(
+        controls=[_control(drive="torque", target="torque")],
+        capabilities=caps,
+        decimation=2,
+    )
+    try:
+        env.step(
+            (
+                _action(
+                    [[2.0, -2.0]],
+                    kind="torque",
+                ),
+            )
+        )
+        assert backend.step_count == 2
+        position, _ = backend.read_articulation_joint_state(None, ARTICULATION)
+        assert bool((position != 0.0).all())
+    finally:
+        env.close()
+
+
+def test_neutral_env_step_advances_time_and_tick_once_per_policy_tick() -> None:
+    """time_in_episode advances by step_dt once, not once per substep."""
+    env, _ = _build(decimation=3)
+    try:
+        first = env.step((_action([[0.0, 0.0]]),))
+        second = env.step((_action([[0.0, 0.0]]),))
+        assert first.t == 0
+        assert second.t == 1
+        assert first.record["time_in_episode"].tolist() == pytest.approx([env.step_dt])
+        assert second.record["time_in_episode"].tolist() == pytest.approx([2 * env.step_dt])
+    finally:
+        env.close()
+
+
+def test_neutral_env_step_is_not_reentrant() -> None:
+    """A control call that re-enters step fails instead of corrupting state."""
+    holder: list[NeutralEnv] = []
+
+    def reenter() -> None:
+        holder[0].step((_action([[0.0, 0.0]]),))
+
+    backend = make_backend(step_hook=reenter)
+    env = NeutralEnv(
+        backend,
+        articulations={ARTICULATION: _articulation()},
+        controls=[_control()],
+        observations=ObservationConfig(robot=(ARTICULATION,)),
+        decimation=2,
+        pd_gains=_pd_gains(),
+    )
+    holder.append(env)
+    try:
+        with pytest.raises(RuntimeError, match="re-entrant"):
+            env.step((_action([[0.0, 0.0]]),))
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize(
+    ("action", "error"),
+    [
+        (_action([[0.1]], ("shoulder",)), ValueError),
+        (_action([[0.1, 0.2]], ("shoulder", "wrist")), ValueError),
+        (
+            NamedAction(
+                ARTICULATION,
+                torch.zeros(1, 2),
+                JOINT_NAMES,
+                "torque",
+            ),
+            ValueError,
+        ),
+    ],
+)
+def test_neutral_env_step_rejects_invalid_actions(action, error) -> None:
+    """Routing rejects missing, unknown and kind-mismatched action columns."""
+    env, _ = _build()
+    try:
+        with pytest.raises(error):
+            env.step((action,))
     finally:
         env.close()

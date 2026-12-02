@@ -172,6 +172,9 @@ class NeutralEnv:
         )
 
         self._joint_index = JointActionIndex.from_controls(self.controls, label="NeutralEnv")
+        self._owner_keys = {
+            id(control): (control.articulation, control.name) for control in self.controls.values()
+        }
         self.action_groups = tuple(action_groups)
         self.control_plan = control_plan
         self._pd_gains = self._normalize_pd_gains(pd_gains)
@@ -522,7 +525,7 @@ class NeutralEnv:
         return self.reset_envs(torch.arange(self.num_envs, dtype=torch.int64))
 
     # ------------------------------------------------------------------ #
-    # step / record (implemented by later slices)
+    # step
     # ------------------------------------------------------------------ #
     def step(
         self,
@@ -532,7 +535,86 @@ class NeutralEnv:
     ) -> EnvStep:
         """Advance one policy tick."""
         self._ensure_open()
-        raise NotImplementedError("NeutralEnv.step is not implemented")
+        if self._stepping:
+            raise RuntimeError("NeutralEnv.step is not re-entrant")
+        self._stepping = True
+        try:
+            targets = self._lower_actions(actions)
+            self._write_native_targets(targets)
+            if self._has_software_pd:
+                for _ in range(self._decimation):
+                    self._write_software_pd(targets)
+                    self._backend.step(1)
+            else:
+                self._backend.step(self._decimation)
+            self._time_in_episode += self.step_dt
+            self._refresh_obs(raw_action, cmd)
+            due = torch.empty(0, dtype=torch.int64, device=self.device)
+            step = EnvStep(
+                t=self._t,
+                obs=self.obs.snapshot(),
+                record=self.record(),
+                reset_env_ids=due,
+                should_reset=False,
+            )
+            self._t += 1
+            return step
+        finally:
+            self._stepping = False
+
+    def _lower_actions(
+        self,
+        actions: Sequence[NamedAction],
+    ) -> dict[tuple[str, str], np.ndarray]:
+        routed = self._joint_index.route(actions, self.num_envs)
+        targets = {
+            key: np.zeros((self.num_envs, len(control.joint_names)), dtype=np.float64)
+            for key, control in self.controls.items()
+        }
+        for column in routed:
+            key = self._owner_keys.get(id(column.slot.owner))
+            if key is None:
+                raise RuntimeError("routed action slot has no owning control")
+            values = column.entry.values.detach().to("cpu", torch.float64).numpy()
+            targets[key][:, column.slot.column] = values[:, column.source_index]
+        return targets
+
+    def _write_native_targets(self, targets: dict[tuple[str, str], np.ndarray]) -> None:
+        for key, control in self.controls.items():
+            target = targets[key]
+            if control.drive == "position_servo":
+                self._backend.write_native_joint_position_target(
+                    None, control.articulation, control.joint_names, target
+                )
+            elif control.drive == "torque":
+                self._backend.write_native_joint_torque_target(
+                    None, control.articulation, control.joint_names, target
+                )
+
+    def _write_software_pd(self, targets: dict[tuple[str, str], np.ndarray]) -> None:
+        for key, control in self.controls.items():
+            if control.drive != "position_pd":
+                continue
+            q, qd = self._backend.read_articulation_joint_state(
+                None,
+                control.articulation,
+                joint_names=control.joint_names,
+            )
+            kp = np.asarray(
+                [self._pd_gains[(control.articulation, joint)][0] for joint in control.joint_names],
+                dtype=np.float64,
+            )
+            kd = np.asarray(
+                [self._pd_gains[(control.articulation, joint)][1] for joint in control.joint_names],
+                dtype=np.float64,
+            )
+            tau = kp[None, :] * (targets[key] - q) - kd[None, :] * qd
+            self._backend.write_soft_joint_torque(
+                None,
+                control.articulation,
+                control.joint_names,
+                tau,
+            )
 
     def record(self) -> Record:
         """Return the canonical record plus episode bookkeeping."""
@@ -541,5 +623,11 @@ class NeutralEnv:
         record["episode_id"] = self._episode_id.clone()
         return record
 
-    def _refresh_obs(self) -> None:
+    def _refresh_obs(
+        self,
+        raw_action: torch.Tensor | None = None,
+        cmd: torch.Tensor | None = None,
+    ) -> None:
         self.obs.t = int(self._t)
+        self.obs.set_command(cmd)
+        self.obs.set_prev_action(raw_action)
