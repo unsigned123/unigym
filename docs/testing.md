@@ -573,7 +573,7 @@ modes that are most likely to break the contract:
 - exactly at a boundary and just past it;
 - one articulation versus many articulations;
 - N=1 versus N>1;
-- reset, rewind, close and reopen;
+- reset, close and reopen;
 - malformed JSON, missing fields, version mismatch;
 - missing optional dependency;
 - unsupported backend capability;
