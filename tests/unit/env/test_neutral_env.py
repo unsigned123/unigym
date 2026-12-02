@@ -14,7 +14,7 @@ from tests._support.fakes.backend_contract import (
 )
 from unigym.backend_contract import BackendCapabilities
 from unigym.env.neutral import NeutralEnv
-from unigym.env.obs import ObservationConfig
+from unigym.env.obs import ObservationConfig, ObsConfigError
 from unigym.runtime.actions import NamedAction
 from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
@@ -414,3 +414,91 @@ def test_neutral_env_step_rejects_invalid_actions(action, error) -> None:
             env.step((action,))
     finally:
         env.close()
+
+
+def test_neutral_env_publishes_joint_and_base_leaves() -> None:
+    """Observation leaves project the backend joint/root reads as float32."""
+    env, _ = _build()
+    try:
+        env.set_joint_state(
+            None,
+            articulation=ARTICULATION,
+            joint_names=JOINT_NAMES,
+            position=torch.tensor([[0.5, -0.25]]),
+        )
+        env.set_root_state(
+            None,
+            name=ARTICULATION,
+            pos_w=torch.tensor([[4.0, 5.0, 6.0]]),
+            quat_wxyz=torch.tensor([[math.cos(math.pi / 4), 0.0, 0.0, math.sin(math.pi / 4)]]),
+            lin_vel_w=torch.tensor([[1.0, 0.0, 0.0]]),
+            ang_vel_w=torch.tensor([[0.0, 0.0, 2.0]]),
+        )
+        env.settle(None)
+
+        robot = env.obs.robot(ARTICULATION)
+        torch.testing.assert_close(robot.joint_pos, torch.tensor([[0.5, -0.25]]))
+        torch.testing.assert_close(robot.joint_pos_rel, torch.tensor([[0.5, -0.25]]))
+        assert robot.joint_vel.tolist() == [[0.0, 0.0]]
+        assert robot.joint_vel_full.tolist() == [[0.0, 0.0]]
+        assert robot.base_pos_w.tolist() == [[4.0, 5.0, 6.0]]
+        assert robot.base_quat_w.dtype == torch.float32
+        torch.testing.assert_close(robot.base_lin_vel_b, torch.tensor([[0.0, -1.0, 0.0]]))
+        torch.testing.assert_close(robot.base_ang_vel_b, torch.tensor([[0.0, 0.0, 2.0]]))
+        torch.testing.assert_close(robot.gravity_b, torch.tensor([[0.0, 0.0, -1.0]]))
+        yaw = env.obs.snapshot().value(f"articulation/{ARTICULATION}/base_yaw")
+        torch.testing.assert_close(yaw, torch.tensor([[math.pi / 2]]), atol=1e-6, rtol=0)
+    finally:
+        env.close()
+
+
+def test_neutral_env_record_contains_only_recorded_schema_keys() -> None:
+    """The record carries canonical leaves and bookkeeping, not derived leaves."""
+    env, _ = _build()
+    try:
+        record = env.record()
+        assert set(record) == {
+            f"articulation/{ARTICULATION}/joint_pos",
+            f"articulation/{ARTICULATION}/joint_vel",
+            f"articulation/{ARTICULATION}/gravity_b",
+            f"articulation/{ARTICULATION}/base_pos_w",
+            f"articulation/{ARTICULATION}/base_quat_w",
+            f"articulation/{ARTICULATION}/base_lin_vel_w",
+            f"articulation/{ARTICULATION}/base_ang_vel_w",
+            f"articulation/{ARTICULATION}/base_lin_vel_b",
+            f"articulation/{ARTICULATION}/base_ang_vel_b",
+            "time_in_episode",
+            "episode_id",
+        }
+        assert f"articulation/{ARTICULATION}/joint_pos_rel" not in record
+        assert f"articulation/{ARTICULATION}/joint_vel_full" not in record
+        assert f"articulation/{ARTICULATION}/base_yaw" not in record
+        assert all(isinstance(value, torch.Tensor) for value in record.values())
+    finally:
+        env.close()
+
+
+def test_neutral_env_step_publishes_command_and_previous_action() -> None:
+    """Declared runner-owned slots receive the step's cmd and raw_action."""
+    observations = ObservationConfig(robot=(ARTICULATION,), command=True, prev_action=True)
+    env, _ = _build(observations=observations)
+    try:
+        cmd = torch.tensor([[0.25, -0.5]])
+        raw = torch.tensor([[0.75]])
+        step = env.step((_action([[0.0, 0.0]]),), raw_action=raw, cmd=cmd)
+        assert torch.equal(step.obs.command.value, cmd)
+        assert torch.equal(step.obs.prev_action.value, raw)
+        assert torch.equal(env.obs.command.value, cmd)
+    finally:
+        env.close()
+
+
+def test_neutral_env_rejects_explicit_applied_torque_selection() -> None:
+    """The omitted torque leaf fails honestly when selected."""
+    with pytest.raises(ObsConfigError, match="applied_torque"):
+        _build(
+            observations=ObservationConfig(
+                robot=(ARTICULATION,),
+                values=(f"articulation/{ARTICULATION}/applied_torque",),
+            )
+        )

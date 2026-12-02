@@ -24,6 +24,7 @@ from unigym.backend_contract import (
     BackendCapabilities,
     normalize_env_ids,
 )
+from unigym.core import quat
 from unigym.env.backends.base import (
     EnvStep,
     Record,
@@ -629,5 +630,35 @@ class NeutralEnv:
         cmd: torch.Tensor | None = None,
     ) -> None:
         self.obs.t = int(self._t)
+        for name in self.observations.robot:
+            positions, velocities = self._backend.read_articulation_joint_state(None, name)
+            q = torch.as_tensor(positions, dtype=torch.float32, device=self.device)
+            v = torch.as_tensor(velocities, dtype=torch.float32, device=self.device)
+            columns = self._policy_columns.to(self.device)
+            self.obs.set_robot(name, "joint_pos", q.index_select(-1, columns))
+            self.obs.set_robot(name, "joint_pos_rel", q - self._articulation.q0[None, :])
+            self.obs.set_robot(name, "joint_vel", v.index_select(-1, columns))
+            self.obs.set_robot(name, "joint_vel_full", v)
+
+            position, orientation, linear, angular = self._backend.read_root_state(None, name)
+            p = torch.as_tensor(position, dtype=torch.float32, device=self.device)
+            base_quat = torch.as_tensor(orientation, dtype=torch.float32, device=self.device)
+            lin = torch.as_tensor(linear, dtype=torch.float32, device=self.device)
+            ang = torch.as_tensor(angular, dtype=torch.float32, device=self.device)
+            rot = quat.to_rotmat(base_quat)
+            rot_t = rot.transpose(-1, -2)
+            self.obs.set_robot(name, "base_pos_w", p)
+            self.obs.set_robot(name, "base_quat_w", base_quat)
+            self.obs.set_robot(name, "base_lin_vel_w", lin)
+            self.obs.set_robot(name, "base_ang_vel_w", ang)
+            self.obs.set_robot(name, "base_lin_vel_b", (rot_t @ lin.unsqueeze(-1)).squeeze(-1))
+            self.obs.set_robot(name, "base_ang_vel_b", (rot_t @ ang.unsqueeze(-1)).squeeze(-1))
+            gravity = torch.tensor([0.0, 0.0, -1.0], dtype=torch.float32, device=self.device)
+            self.obs.set_robot(name, "gravity_b", rot_t @ gravity)
+            self.obs.set_robot(
+                name,
+                "base_yaw",
+                torch.atan2(rot[..., 1, 0], rot[..., 0, 0]).unsqueeze(-1),
+            )
         self.obs.set_command(cmd)
         self.obs.set_prev_action(raw_action)
