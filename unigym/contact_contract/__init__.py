@@ -1,4 +1,4 @@
-"""Neutral, engine-free contact contract (``CONTRACT_API_VERSION = 1``).
+"""Neutral, engine-free contact contract (``CONTRACT_API_VERSION = 2``).
 
 This package is a pure leaf: it imports only the standard library, numpy and
 its own modules.  It describes raw contact snapshots and a build-time capture
@@ -15,7 +15,7 @@ from unigym.contact_contract.data import (
 )
 from unigym.contact_contract.validation import ContactContractError
 
-CONTRACT_API_VERSION = 1
+CONTRACT_API_VERSION = 2
 
 __all__ = [
     "CONTRACT_API_VERSION",

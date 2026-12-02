@@ -7,6 +7,7 @@ import pytest
 
 from unigym.contact_contract.validation import (
     ContactContractError,
+    require_body_match,
     require_bool,
     require_bool_mask,
     require_counts,
@@ -22,6 +23,7 @@ from unigym.contact_contract.validation import (
     require_optional_name_rows,
     require_optional_positive_int,
     require_point_ids,
+    require_positive_float,
     require_positive_int,
 )
 
@@ -90,6 +92,39 @@ def test_optional_positive_int_passes_none_and_validates_value() -> None:
     for bad in (0, -1, True, 2.0):
         with pytest.raises(ContactContractError):
             require_optional_positive_int(bad, field="cap")
+
+
+def test_require_body_match_accepts_exact_strings() -> None:
+    """Only the exact literals ``any`` and ``both`` pass."""
+    assert require_body_match("any", field="body_match") == "any"
+    assert require_body_match("both", field="body_match") == "both"
+
+
+@pytest.mark.parametrize("bad", ["ANY", "Both", "either", "", 1, None, ["any"]])
+def test_require_body_match_rejects_everything_else(bad: object) -> None:
+    """Other strings and non-strings fail naming the field."""
+    with pytest.raises(ContactContractError) as excinfo:
+        require_body_match(bad, field="body_match")
+    _assert_error(excinfo, "body_match")
+
+
+def test_require_positive_float_accepts_positive_finite_numbers() -> None:
+    """Positive int/float values are returned as floats."""
+    assert require_positive_float(1, field="physics_dt") == 1.0
+    assert require_positive_float(0.002, field="physics_dt") == pytest.approx(0.002)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [0, -1, 0.0, -0.002, float("nan"), float("inf"), -float("inf"), True, False, "1", None],
+)
+def test_require_positive_float_rejects_non_positive_bool_or_non_numeric(
+    bad: object,
+) -> None:
+    """Zero, negative, non-finite, bool and non-numeric values fail."""
+    with pytest.raises(ContactContractError) as excinfo:
+        require_positive_float(bad, field="physics_dt")
+    _assert_error(excinfo, "physics_dt")
 
 
 def test_require_name_accepts_non_empty_trimmed_str() -> None:

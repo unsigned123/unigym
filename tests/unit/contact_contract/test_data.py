@@ -24,12 +24,12 @@ def _rows(count: int, *, value: float = 0.0) -> np.ndarray:
 
 def _body_info(
     *,
-    snapshot_step: int = 4,
+    snapshot_id: int = 4,
     env_ids: np.ndarray | None = None,
     bodies: tuple[str, ...] = ("palm", "floor"),
     active: np.ndarray | None = None,
     force: np.ndarray | None = None,
-    moment: np.ndarray | None = None,
+    net_moment: np.ndarray | None = None,
 ) -> ContactBodyInfo:
     env_ids = _ids(0) if env_ids is None else env_ids
     rows = len(env_ids)
@@ -39,26 +39,29 @@ def _body_info(
     if force is None:
         force = np.zeros((rows, columns, 3), dtype=np.float64)
     return ContactBodyInfo(
-        snapshot_step=snapshot_step,
+        snapshot_id=snapshot_id,
         env_ids=env_ids,
         bodies=bodies,
         active=active,
         force=force,
-        moment=moment,
+        net_moment=net_moment,
     )
 
 
 def _point_info(
     *,
-    snapshot_step: int = 7,
+    snapshot_id: int = 7,
     env_ids: np.ndarray | None = None,
     counts: np.ndarray | None = None,
     point_id: np.ndarray | None = None,
     body_a: tuple[str, ...] | None = None,
     body_b: tuple[str, ...] | None = None,
     position: np.ndarray | None = None,
-    normal: np.ndarray | None = None,
-    force: np.ndarray | None = None,
+    normal_a_to_b: np.ndarray | None = None,
+    force_on_b: np.ndarray | None = None,
+    impulse_on_b: np.ndarray | None = None,
+    physics_dt: float = 0.002,
+    truncated: bool = False,
     separation: np.ndarray | None = None,
     friction: np.ndarray | None = None,
     collider_a: tuple[str | None, ...] | None = None,
@@ -75,20 +78,31 @@ def _point_info(
         body_b = tuple(f"b{index}" for index in range(total))
     if position is None:
         position = _rows(total)
-    if normal is None:
-        normal = _rows(total)
-    if force is None:
-        force = _rows(total)
+    if normal_a_to_b is None:
+        normal_a_to_b = _rows(total)
+    if force_on_b is None:
+        force_on_b = _rows(total)
+    if impulse_on_b is None:
+        valid_dt = (
+            not isinstance(physics_dt, bool)
+            and isinstance(physics_dt, (int, float))
+            and np.isfinite(physics_dt)
+            and physics_dt > 0
+        )
+        impulse_on_b = force_on_b * float(physics_dt) if valid_dt else np.zeros_like(force_on_b)
     return ContactPointInfo(
-        snapshot_step=snapshot_step,
+        snapshot_id=snapshot_id,
         env_ids=env_ids,
         counts=counts,
         point_id=point_id,
         body_a=body_a,
         body_b=body_b,
         position=position,
-        normal=normal,
-        force=force,
+        normal_a_to_b=normal_a_to_b,
+        force_on_b=force_on_b,
+        impulse_on_b=impulse_on_b,
+        physics_dt=physics_dt,
+        truncated=truncated,
         separation=separation,
         friction=friction,
         collider_a=collider_a,
@@ -99,10 +113,12 @@ def _point_info(
 def test_body_info_single_env_shapes() -> None:
     """One env and two bodies produce the declared row/column shapes."""
     info = _body_info()
+    assert info.snapshot_id == 4
     assert info.env_ids.shape == (1,)
     assert info.bodies == ("palm", "floor")
     assert info.active.shape == (1, 2)
     assert info.force.shape == (1, 2, 3)
+    assert info.net_moment is None
     np.testing.assert_array_equal(info.active[0], np.array([True, True]))
 
 
@@ -126,25 +142,27 @@ def test_body_info_empty_selection_keeps_declared_bodies() -> None:
         env_ids=_ids(),
         active=np.empty((0, 2), dtype=np.bool_),
         force=np.empty((0, 2, 3), dtype=np.float64),
-        moment=np.empty((0, 2, 3), dtype=np.float64),
+        net_moment=np.empty((0, 2, 3), dtype=np.float64),
     )
     assert info.env_ids.shape == (0,)
     assert info.bodies == ("palm", "floor")
     assert info.active.shape == (0, 2)
     assert info.force.shape == (0, 2, 3)
-    assert info.moment is not None
-    assert info.moment.shape == (0, 2, 3)
+    assert info.net_moment is not None
+    assert info.net_moment.shape == (0, 2, 3)
 
 
 @pytest.mark.parametrize(
     "arguments",
     [
+        {"snapshot_id": -1},
+        {"snapshot_id": True},
         {"env_ids": _ids(0, 0), "bodies": ("palm",)},
         {"bodies": ("palm", "palm")},
         {"bodies": ("palm", "")},
         {"active": np.ones((1, 2), dtype=np.uint8)},
         {"force": np.zeros((1, 2, 2), dtype=np.float64)},
-        {"moment": np.zeros((1, 2, 2), dtype=np.float64)},
+        {"net_moment": np.zeros((1, 2, 2), dtype=np.float64)},
         {"force": np.full((1, 2, 3), np.nan, dtype=np.float64)},
     ],
 )
@@ -180,8 +198,9 @@ def test_point_info_empty_selection() -> None:
         body_a=(),
         body_b=(),
         position=np.empty((0, 3), dtype=np.float64),
-        normal=np.empty((0, 3), dtype=np.float64),
-        force=np.empty((0, 3), dtype=np.float64),
+        normal_a_to_b=np.empty((0, 3), dtype=np.float64),
+        force_on_b=np.empty((0, 3), dtype=np.float64),
+        impulse_on_b=np.empty((0, 3), dtype=np.float64),
         separation=np.empty((0,), dtype=np.float64),
         friction=np.empty((0, 3), dtype=np.float64),
         collider_a=(),
@@ -191,6 +210,8 @@ def test_point_info_empty_selection() -> None:
     assert info.counts.shape == (0,)
     assert info.point_id.shape == (0,)
     assert info.position.shape == (0, 3)
+    assert info.impulse_on_b.shape == (0, 3)
+    assert info.truncated is False
     assert info.separation is not None
     assert info.separation.shape == (0,)
 
@@ -198,23 +219,73 @@ def test_point_info_empty_selection() -> None:
 @pytest.mark.parametrize(
     "arguments",
     [
+        {"snapshot_id": -1},
+        {"snapshot_id": 1.5},
         {"counts": _ids(1, 1)},
         {"counts": _ids(-1)},
         {"body_a": ("only",)},
         {"body_b": ("only",)},
         {"collider_a": ("only",)},
         {"collider_b": ("only",)},
+        {"normal_a_to_b": np.zeros((2, 2), dtype=np.float64)},
+        {"force_on_b": np.zeros((2, 2), dtype=np.float64)},
+        {"impulse_on_b": np.zeros((2, 2), dtype=np.float64)},
         {"friction": np.zeros((2, 2), dtype=np.float64)},
         {"separation": np.zeros((1,), dtype=np.float64)},
         {"point_id": np.array([0, 1], dtype=np.int32)},
         {"point_id": _ids(0, 0)},
         {"position": np.full((2, 3), np.inf, dtype=np.float64)},
+        {"truncated": 1},
     ],
 )
 def test_point_info_rejects_bad_payload(arguments: dict[str, object]) -> None:
     """Bad counts, labels, optional shapes, point ids, and values fail."""
     with pytest.raises(ContactContractError):
         _point_info(**arguments)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"physics_dt": 0},
+        {"physics_dt": -0.002},
+        {"physics_dt": float("nan")},
+        {"physics_dt": float("inf")},
+        {"physics_dt": -float("inf")},
+        {"physics_dt": True},
+        {"physics_dt": "0.002"},
+        {"physics_dt": None},
+    ],
+)
+def test_point_info_rejects_bad_physics_dt(arguments: dict[str, object]) -> None:
+    """``physics_dt`` is a finite positive number, never a bool or sentinel."""
+    with pytest.raises(ContactContractError) as excinfo:
+        _point_info(**arguments)
+    assert excinfo.value.field == "physics_dt"
+
+
+def test_point_info_accepts_positive_physics_dt() -> None:
+    """A positive int or float is a valid one-substep physics period."""
+    for value in (1, 0.002):
+        info = _point_info(physics_dt=value)
+        assert float(info.physics_dt) == pytest.approx(float(value))
+        assert info.impulse_on_b.shape == (2, 3)
+
+
+def test_point_info_stores_normal_and_force_without_rewriting() -> None:
+    """Normal/force arrays are stored exactly; no normalization or sign flip."""
+    normal = np.array([[0.0, 0.0, 2.0], [0.0, -3.0, 0.0]], dtype=np.float64)
+    force = np.array([[1.0, 2.0, 3.0], [-4.0, 5.0, -6.0]], dtype=np.float64)
+    info = _point_info(normal_a_to_b=normal, force_on_b=force)
+    np.testing.assert_array_equal(info.normal_a_to_b, normal)
+    np.testing.assert_array_equal(info.force_on_b, force)
+    np.testing.assert_array_equal(info.impulse_on_b, force * 0.002)
+
+
+def test_point_info_truncated_is_data() -> None:
+    """``truncated`` is an explicit bool, not inferred from counts."""
+    assert _point_info(truncated=True).truncated is True
+    assert _point_info().truncated is False
 
 
 def test_point_info_optional_fields_are_honest() -> None:
@@ -233,6 +304,6 @@ def test_point_info_optional_fields_are_honest() -> None:
 def test_records_are_frozen_and_slotted(record: object) -> None:
     """A record cannot rebind an attribute and has no instance ``__dict__``."""
     with pytest.raises(dataclasses.FrozenInstanceError):
-        setattr(record, "snapshot_step", 1)
+        setattr(record, "snapshot_id", 1)
     with pytest.raises(AttributeError):
         getattr(record, "__dict__")

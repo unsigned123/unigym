@@ -26,6 +26,7 @@ from unigym.backend_contract.data import CameraFrame
 from unigym.backend_contract.props import BackendProp
 from unigym.backend_contract.scene import BackendScene
 from unigym.backend_contract.settings import BackendSettings, EnvIds
+from unigym.contact_contract import ContactBodyInfo, ContactPointInfo
 
 __all__ = ["Backend"]
 
@@ -124,6 +125,20 @@ class Backend(ABC):
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return ``(position, linear_velocity)`` for an entity's centre of mass."""
         raise NotImplementedError(f"{type(self).__name__}.read_com_state is not implemented")
+
+    def read_contact_body(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+    ) -> ContactBodyInfo:
+        """Return the L0 per-body contact snapshot; gated by contact_body_read."""
+        raise NotImplementedError(f"{type(self).__name__}.read_contact_body is not implemented")
+
+    def read_contact_points(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+    ) -> ContactPointInfo:
+        """Return the L1 raw contact points; gated by contact_read."""
+        raise NotImplementedError(f"{type(self).__name__}.read_contact_points is not implemented")
 
     def read_camera_frame(
         self,

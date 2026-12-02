@@ -107,7 +107,12 @@ def test_capabilities_settings_and_props_are_stable(backend: FakeSceneBackend) -
     assert caps.soft_torque_control is True
     assert caps.props is True
     assert caps.camera_read is False
+    assert caps.contact_body_read is False
     assert caps.contact_read is False
+    assert caps.contact_detail_read is False
+    assert caps.contact_moment_read is False
+    assert caps.contact_constraint_read is False
+    assert caps.contact_wrench_read is False
     assert backend.settings.name == "fake"
     assert backend.settings.num_envs == int(backend.settings.env_ids.shape[0])
     assert set(backend.props) == {PROP_NAME, JOINTED_PROP_NAME}

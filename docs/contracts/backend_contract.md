@@ -22,7 +22,8 @@ explicit typed methods below; this page is normative for the frozen v1 surface.
 - lifecycle verbs: `step`, `on_reset`, `close`;
 - reads: `read_articulation_joint_state`, `read_prop_joint_state`,
   `read_root_state`, `read_body_pose`,
-  `read_site_pose`, `read_com_state`, `read_camera_frame`,
+  `read_site_pose`, `read_com_state`, `read_contact_body`,
+  `read_contact_points`, `read_camera_frame`,
   `read_jacobian`, `read_geometry_aabb`,
   `read_geometry_distance`;
 - writes: `write_articulation_joint_state`, `write_prop_joint_state`,
@@ -63,8 +64,10 @@ defaulting to `False`:
 | `native_torque_control` | a native joint-torque target path exists |
 | `soft_torque_control` | `write_soft_joint_torque` is accepted |
 | `camera_read` | `read_camera_frame` accepted |
+| `contact_body_read` | L0 `read_contact_body` accepted; the record is `contact_contract.ContactBodyInfo` |
 | `contact_read` | L1 core contact point read accepted; the canonical raw record is `contact_contract.ContactPointInfo` |
 | `contact_detail_read` | L1 optional detail fields accepted |
+| `contact_moment_read` | L0 net moment accepted; always `False` in C2 (no pivot/frame semantics) |
 | `contact_constraint_read` | L2a constraint rows/Jacobian accepted |
 | `contact_wrench_read` | L2b per-contact/joint wrench accepted |
 | `jacobian_read` | `read_jacobian` accepted |
@@ -109,6 +112,32 @@ canonical raw type. No read returns a generic validated wrapper.
   `(position, linear_velocity)`, each `(N,3)`. The position is the mass centre
   of the entity's whole body subtree; the velocity is its world linear
   velocity.
+- `read_contact_body(env_ids)` -> `ContactBodyInfo`, the L0 per-body net
+  contact snapshot; gated by `contact_body_read`.  `force[i, b]` is the net
+  world-frame force on body `b` in newtons, including every contact touching
+  that body (the other side receives the negation).  Columns are scene bodies
+  excluding the MuJoCo world body; static fixtures are scene bodies and are
+  included.  An explicit `"world"` L0 request is an `UnknownEntityError`.
+  `net_moment` is always `None` in C2 and `contact_moment_read` is `False`.
+- `read_contact_points(env_ids)` -> `ContactPointInfo`, the L1 raw point
+  snapshot; gated by `contact_read`.  `body_a`/`body_b` are the two contact
+  bodies (L1 may label the world body).  `position` is the world contact point,
+  `normal_a_to_b` points from A to B, `force_on_b` is the world force on
+  `body_b`, and `impulse_on_b = force_on_b * physics_dt`.  `impulse_on_b` is a
+  derived one-substep impulse, not an independent solver buffer.
+  `physics_dt` is the compiled one-substep period.  `separation` is signed
+  (negative is penetration); `friction` is the world tangential force on
+  `body_b`; `collider_a`/`collider_b` are compiled geom names or `None` for an
+  unnamed geom.  The optional fields are `None` unless `contact_detail_read` is
+  true.  `snapshot_id` is the cumulative backend `mj_step` count at capture and
+  does not advance on `on_reset`; `truncated` is true when `max_points` capped
+  at least one env block, so a truncated read is a sample, not exhaustive.
+  `efc_address` is not exposed in C2.
+- The build-time `BackendContactConfig` body filter uses exact scene-body names
+  in request order.  `body_match="any"` (the default) keeps an L1 point when
+  either side is selected; `"both"` keeps it only when both sides are selected
+  and requires `point_info=True` plus a non-empty filter.  L0 always aggregates
+  any side and is unaffected by `body_match`.
 - `read_camera_frame(env_ids, camera)` -> `CameraFrame(rgb=(N,H,W,3) uint8,
   depth=(N,H,W) float64 | None)`; gated by `camera_read`.
 - `read_jacobian(env_ids, articulation, name)` -> `(N,6,J)` `float64`; gated by
@@ -127,7 +156,10 @@ canonical raw type. No read returns a generic validated wrapper.
 
 `name` in `read_root_state`/`read_com_state` is an articulation or prop name;
 `read_body_pose`/`read_site_pose` accept that owner plus one body/site name.
-Camera and contact result shapes are provisional in v1.
+Camera result shapes are provisional in v1.  Contact records follow
+`unigym.contact_contract.CONTRACT_API_VERSION = 2`; note that C2 is a breaking
+contact-contract change (`normal` -> `normal_a_to_b`, `force` -> `force_on_b`,
+`moment` -> `net_moment`, `snapshot_step` -> `snapshot_id`) with no aliases.
 
 ## Write methods
 
@@ -194,6 +226,13 @@ touching the engine.
   but derived state (COM, FK body poses, contacts, jacobians, geometry, camera
   poses) is stale until `on_reset` for the written ids. After `step`, all reads
   are post-step.
+- Contact snapshots follow the same rule: a normal `step` captures every env
+  once at the end of the step; a partial `on_reset` refreshes only the selected
+  envs after `mj_forward`; a state write invalidates only the written envs.  A
+  read of a stale or never-captured env raises `BackendInvariantError` naming
+  the env; a mixed selection fails as a whole rather than dropping rows.
+  `snapshot_id` does not advance on `on_reset`, so two snapshots on either side
+  of a reset can share it (C2 limitation).
 - Reset split: the runner chooses which envs reset and writes the neutral
   disposition; `on_reset` only clears engine transients and recomputes derived
   state for the selected envs. Unselected envs keep their transients; an empty

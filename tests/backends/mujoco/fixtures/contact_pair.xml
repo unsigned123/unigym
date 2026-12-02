@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!--
+  contact_pair.xml - self-authored, MIT-clean MuJoCo fixture for raw contact tests.
+
+  A named world plane and one free-rooted `ball` articulation.  The root body
+  `ball` carries the named sphere geom; a tiny non-colliding child body carries
+  the scalar hinge the neutral articulation builder requires.  The ball starts
+  exactly on the plane so a settled step produces a ball/floor contact.  A
+  second scene body (the fixed `pad` asset in contact_pad.xml) lets tests create
+  a scene-body-to-scene-body contact for the both-sides filter.  MuJoCo
+  primitives only: no mesh, texture, heightfield, include or network.
+-->
+<mujoco model="contact_pair">
+  <compiler angle="radian"/>
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 0.1"/>
+    <body name="ball" pos="0 0 0.1">
+      <freejoint name="ball_root"/>
+      <geom name="ball_geom" type="sphere" size="0.1" mass="1.0"/>
+      <body name="ball_spin" pos="0 0 0">
+        <joint name="ball_spin_joint" type="hinge" axis="0 0 1" range="-0.01 0.01"/>
+        <geom name="ball_spin_geom" type="sphere" size="0.001" mass="0.001"
+              contype="0" conaffinity="0"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>

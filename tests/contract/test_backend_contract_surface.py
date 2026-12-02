@@ -63,8 +63,10 @@ _EXPECTED_CAPABILITY_FIELDS = (
     "native_torque_control",
     "soft_torque_control",
     "camera_read",
+    "contact_body_read",
     "contact_read",
     "contact_detail_read",
+    "contact_moment_read",
     "contact_constraint_read",
     "contact_wrench_read",
     "jacobian_read",
@@ -104,3 +106,12 @@ def test_backend_contract_no_longer_owns_the_raw_contact_point_record():
     """The canonical raw contact point record lives in ``contact_contract``."""
     assert not hasattr(contract, "ContactManifold")
     assert not hasattr(contract.Backend, "read_contact_manifold")
+
+
+def test_backend_declares_the_two_raw_contact_verbs() -> None:
+    """L0/L1 contact reads exist and are not silent no-ops by default."""
+    for name in ("read_contact_body", "read_contact_points"):
+        method = getattr(contract.Backend, name)
+        assert callable(method)
+        with pytest.raises(NotImplementedError):
+            method(None, None)

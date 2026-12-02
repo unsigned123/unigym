@@ -7,11 +7,14 @@ numpy; it never imports an engine, a backend or another ``unigym`` package.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from numpy.typing import NDArray
 
 __all__ = [
     "ContactContractError",
+    "require_body_match",
     "require_bool",
     "require_bool_mask",
     "require_counts",
@@ -27,6 +30,7 @@ __all__ = [
     "require_optional_name_rows",
     "require_optional_positive_int",
     "require_point_ids",
+    "require_positive_float",
     "require_positive_int",
 ]
 
@@ -53,6 +57,35 @@ def require_bool(value: object, *, field: str) -> bool:
     if type(value) is not bool:
         raise ContactContractError(field=field, expected="bool", actual=type(value).__name__)
     return value
+
+
+def require_body_match(value: object, *, field: str) -> str:
+    """Return ``"any"`` or ``"both"``; reject every other value."""
+    if not isinstance(value, str) or value not in ("any", "both"):
+        raise ContactContractError(
+            field=field,
+            expected='"any" or "both"',
+            actual=_describe(value),
+        )
+    return value
+
+
+def require_positive_float(value: object, *, field: str) -> float:
+    """Return a finite float > 0; reject bool and non-numeric values."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ContactContractError(
+            field=field,
+            expected="a finite positive float",
+            actual=_describe(value),
+        )
+    number = float(value)
+    if not math.isfinite(number) or number <= 0.0:
+        raise ContactContractError(
+            field=field,
+            expected="a finite positive float",
+            actual=repr(number),
+        )
+    return number
 
 
 def _require_int(value: object, *, field: str) -> int:

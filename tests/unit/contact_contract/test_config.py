@@ -17,6 +17,7 @@ def test_default_config_captures_nothing() -> None:
     assert config.point_info is False
     assert config.point_detail is False
     assert config.bodies == ()
+    assert config.body_match == "any"
     assert config.max_points is None
 
 
@@ -72,6 +73,30 @@ def test_bodies_reject_duplicates_blanks_or_non_tuple(bad: object) -> None:
     with pytest.raises(ContactContractError) as excinfo:
         BackendContactConfig(body_info=True, bodies=bad)
     assert excinfo.value.field == "bodies"
+
+
+@pytest.mark.parametrize("bad", ["ANY", "either", "Both", "", 0, None, ["any"]])
+def test_body_match_rejects_anything_but_any_or_both(bad: object) -> None:
+    """``body_match`` is the literal string ``"any"`` or ``"both"``."""
+    with pytest.raises(ContactContractError) as excinfo:
+        BackendContactConfig(point_info=True, body_match=bad)
+    assert excinfo.value.field == "body_match"
+
+
+def test_body_match_both_requires_point_info_and_bodies() -> None:
+    """The both-sides filter is only meaningful for an L1 point filter."""
+    with pytest.raises(ContactContractError) as excinfo:
+        BackendContactConfig(body_info=True, bodies=("palm",), body_match="both")
+    assert excinfo.value.field == "body_match"
+    with pytest.raises(ContactContractError) as excinfo:
+        BackendContactConfig(point_info=True, body_match="both")
+    assert excinfo.value.field == "body_match"
+    config = BackendContactConfig(
+        point_info=True,
+        bodies=("palm", "box"),
+        body_match="both",
+    )
+    assert config.body_match == "both"
 
 
 def test_non_empty_bodies_require_a_capture_flag() -> None:

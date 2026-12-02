@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!--
+  contact_pad.xml - self-authored, MIT-clean static fixture for contact tests.
+
+  A single jointless `pad` body with a named box geom.  It is attached as a
+  `static_rigid` scene asset, so it is a scene body (an L0 column) welded to the
+  world and available as one side of a scene-body-to-scene-body contact.
+-->
+<mujoco model="contact_pad">
+  <worldbody>
+    <body name="pad">
+      <geom name="pad_geom" type="box" size="0.2 0.2 0.05" mass="10"/>
+    </body>
+  </worldbody>
+</mujoco>

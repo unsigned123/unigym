@@ -114,3 +114,21 @@ def test_fake_backend_rejects_unsupported_capability():
     with pytest.raises(BackendInvariantError) as excinfo:
         make_backend(1, BackendCapabilities(camera_read=True))
     assert "camera_read" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [
+        "contact_body_read",
+        "contact_read",
+        "contact_detail_read",
+        "contact_moment_read",
+        "contact_constraint_read",
+        "contact_wrench_read",
+    ],
+)
+def test_fake_backend_rejects_every_contact_capability(capability: str) -> None:
+    """The fake cannot silently claim any contact read level."""
+    with pytest.raises(BackendInvariantError) as excinfo:
+        make_backend(1, BackendCapabilities(**{capability: True}))
+    assert capability in str(excinfo.value)

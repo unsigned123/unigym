@@ -33,7 +33,13 @@ Frames and conventions:
 * ``step`` advances physics only and then refreshes body kinematics, because
   ``mj_step`` forwards before integrating and would otherwise leave pose reads
   one substep stale.  There is no action application, observation, query, reset
-  policy or policy timing in the backend.
+  policy or policy timing in the backend;
+* raw contact capture is opt-in through :class:`BackendContactConfig` at
+  construction.  L0 ``read_contact_body`` returns per-body net world forces and
+  L1 ``read_contact_points`` returns raw point rows; ``impulse_on_b`` is derived
+  as ``force_on_b * physics_dt`` and ``net_moment`` is always ``None`` in C2.
+  Snapshots are captured once at the end of ``step``, refreshed for selected
+  envs after ``on_reset``, and invalidated by geometry-changing state writes.
 
 The scene builder validates the supported topology: every articulation is one
 MJCF subtree with a free or fixed root and scalar hinge/slide joints; props are
@@ -80,12 +86,18 @@ from unigym.backend_contract._validation import (
     require_quaternion_rows,
 )
 from unigym.backends.mujoco_next.articulation import MujocoArticulation
+from unigym.backends.mujoco_next.contact import _MujocoContactSource
 from unigym.backends.mujoco_next.native_actuator import (
     MujocoNativeActuatorConfig,
     NativeTargetKind,
 )
 from unigym.backends.mujoco_next.prop import MujocoProp
 from unigym.backends.mujoco_next.scene import MujocoScene
+from unigym.contact_contract import (
+    BackendContactConfig,
+    ContactBodyInfo,
+    ContactPointInfo,
+)
 
 __all__ = ["MujocoBackend"]
 
@@ -93,7 +105,13 @@ __all__ = ["MujocoBackend"]
 class MujocoBackend(Backend):
     """Multi-environment MuJoCo backend (``mujoco_next``) for the neutral contract."""
 
-    def __init__(self, scene: MujocoScene, *, num_envs: int = 1) -> None:
+    def __init__(
+        self,
+        scene: MujocoScene,
+        *,
+        num_envs: int = 1,
+        contact: BackendContactConfig | None = None,
+    ) -> None:
         if not isinstance(scene, MujocoScene):
             raise BackendInvariantError(
                 f"MujocoBackend requires a MujocoScene, got {type(scene).__name__}"
@@ -113,6 +131,17 @@ class MujocoBackend(Backend):
         for data in datas:
             # Prime derived xpos/xquat so the first reads observe qpos0, not zeros.
             mujoco.mj_forward(self._model, data)
+        contact_config = BackendContactConfig() if contact is None else contact
+        if not isinstance(contact_config, BackendContactConfig):
+            raise BackendInvariantError(
+                f"MujocoBackend contact must be BackendContactConfig, got "
+                f"{type(contact_config).__name__}"
+            )
+        self._contacts: _MujocoContactSource | None = (
+            _MujocoContactSource(scene, contact_config, self._settings.physics_dt)
+            if (contact_config.body_info or contact_config.point_info)
+            else None
+        )
         self._articulations: Mapping[str, BackendArticulation] = scene.articulation_descriptors()
         self._props: Mapping[str, BackendProp] = scene.prop_descriptors()
         native_kinds: set[NativeTargetKind] = set()
@@ -128,6 +157,10 @@ class MujocoBackend(Backend):
             native_velocity_control="velocity" in native_kinds,
             native_torque_control="torque" in native_kinds,
             soft_torque_control=True,
+            contact_body_read=contact_config.body_info,
+            contact_read=contact_config.point_info,
+            contact_detail_read=contact_config.point_detail,
+            contact_moment_read=False,
             jacobian_read=True,
             geometry_read=True,
             props=bool(self._props),
@@ -383,6 +416,28 @@ class MujocoBackend(Backend):
             velocity[row] = jacp @ data.qvel
         return position, velocity
 
+    def read_contact_body(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+    ) -> ContactBodyInfo:
+        """Return the L0 per-body snapshot; gated by ``contact_body_read``."""
+        self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
+        if not self._capabilities.contact_body_read or self._contacts is None:
+            self._unsupported("contact_body_read", "contact_body")
+        return self._contacts.read_body(ids)
+
+    def read_contact_points(
+        self,
+        env_ids: EnvIds | Sequence[int] | None,
+    ) -> ContactPointInfo:
+        """Return the L1 raw point snapshot; gated by ``contact_read``."""
+        self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
+        if not self._capabilities.contact_read or self._contacts is None:
+            self._unsupported("contact_read", "contact_points")
+        return self._contacts.read_points(ids)
+
     def write_articulation_joint_state(
         self,
         env_ids: EnvIds | Sequence[int] | None,
@@ -396,6 +451,8 @@ class MujocoBackend(Backend):
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_articulation(articulation)
         self._write_joint_state(datas, ids, descriptor, joint_names, position, velocity)
+        if self._contacts is not None:
+            self._contacts.invalidate(ids)
 
     def write_prop_joint_state(
         self,
@@ -410,6 +467,8 @@ class MujocoBackend(Backend):
         ids = self._normalize_env_ids(env_ids)
         descriptor = self._require_prop(prop)
         self._write_joint_state(datas, ids, descriptor, joint_names, position, velocity)
+        if self._contacts is not None:
+            self._contacts.invalidate(ids)
 
     def _write_joint_state(
         self,
@@ -471,6 +530,8 @@ class MujocoBackend(Backend):
             data.qpos[qpos_address + 3 : qpos_address + 7] = normalized
             data.qvel[dof_address : dof_address + 3] = linear_velocity[row]
             data.qvel[dof_address + 3 : dof_address + 6] = rotation.T @ angular_velocity[row]
+        if self._contacts is not None:
+            self._contacts.invalidate(ids)
 
     def _prepare_joint_target_write(
         self,
@@ -774,6 +835,8 @@ class MujocoBackend(Backend):
                 # and subtree Jacobian caches that mj_kinematics leaves stale.
                 mujoco.mj_kinematics(self._model, data)
                 mujoco.mj_comPos(self._model, data)
+            if self._contacts is not None:
+                self._contacts.capture(datas, steps=steps)
         finally:
             self._stepping = False
 
@@ -790,10 +853,14 @@ class MujocoBackend(Backend):
             data.xfrc_applied[:] = 0.0
             data.qacc_warmstart[:] = 0.0
             mujoco.mj_forward(self._model, data)
+        if self._contacts is not None:
+            self._contacts.refresh(ids, datas)
 
     def close(self) -> None:
         """Release the owned ``MjData`` tuple; idempotent and a stale-use guard."""
         if self._closed:
             return
         self._closed = True
+        if self._contacts is not None:
+            self._contacts.clear()
         self._datas = ()

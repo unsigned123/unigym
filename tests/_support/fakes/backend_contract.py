@@ -61,7 +61,12 @@ JOINTED_PROP_BODIES = ("drawer",)
 
 _UNSUPPORTED_CAPABILITIES = (
     "camera_read",
+    "contact_body_read",
     "contact_read",
+    "contact_detail_read",
+    "contact_moment_read",
+    "contact_constraint_read",
+    "contact_wrench_read",
     "jacobian_read",
     "geometry_read",
     "model_edit",

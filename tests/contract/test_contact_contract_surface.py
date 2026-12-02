@@ -17,23 +17,26 @@ _EXPECTED_EXPORTS = (
 
 _EXPECTED_FIELDS = {
     "ContactBodyInfo": (
-        "snapshot_step",
+        "snapshot_id",
         "env_ids",
         "bodies",
         "active",
         "force",
-        "moment",
+        "net_moment",
     ),
     "ContactPointInfo": (
-        "snapshot_step",
+        "snapshot_id",
         "env_ids",
         "counts",
         "point_id",
         "body_a",
         "body_b",
         "position",
-        "normal",
-        "force",
+        "normal_a_to_b",
+        "force_on_b",
+        "impulse_on_b",
+        "physics_dt",
+        "truncated",
         "separation",
         "friction",
         "collider_a",
@@ -44,6 +47,7 @@ _EXPECTED_FIELDS = {
         "point_info",
         "point_detail",
         "bodies",
+        "body_match",
         "max_points",
     ),
 }
@@ -58,9 +62,9 @@ _LEGACY_NAMES = (
 )
 
 
-def test_contact_contract_api_version_is_one() -> None:
-    """The contract is frozen at API version 1."""
-    assert contract.CONTRACT_API_VERSION == 1
+def test_contact_contract_api_version_is_two() -> None:
+    """The contract is frozen at API version 2."""
+    assert contract.CONTRACT_API_VERSION == 2
 
 
 def test_public_exports_are_exact() -> None:
