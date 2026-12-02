@@ -14,10 +14,10 @@ active runner object, not a selector method.
 - `external` owns no output.  It constructs one standalone `ExternalRunner`
   over the env and nothing else: no sink, writer, logger, recorder, collect
   output dir or bridge stack.  The caller owns commands, termination,
-  reset and output.  Configuring `sink:`/`sinks:`, `recorder.enabled`, a
-  director (`--direct`) or bridge wiring (`--serve-camera`,
-  `--serve-state-dir`, `--run-log`, `--pause`) with `runner="external"` fails
-  fast with a teaching `ConfigError` instead of silently half-building.
+  reset and output.  Configuring `sink:`/`sinks:`, `recorder.enabled` or
+  bridge wiring (`--serve-state-dir`, `--run-log`, `--pause`) with
+  `runner="external"` fails fast with a teaching `ConfigError` instead of
+  silently half-building.
 - `Run.step(actions=None, command=None)`: for `external`, `actions` is
   required and `command` is forwarded to `env.step(..., cmd=command)`; no auto
   reset or termination evaluation happens.  For `sync`, `command` is rejected
@@ -312,9 +312,9 @@ consumes them as `SyncConfig` and never stores them on `RunConfig`.
 
 A custom sink therefore never silently gains or loses a `CollectSink`; declare
 both entries in `sinks:` when both are wanted.  Adapter `extra_sinks` stay
-prepended and the director/timeline/bridge tail remains appended.  `Director`,
-`Bridge`, `MetricsWriter` and adapter `extra_sinks` are internal privileged
-runtime hooks, not part of the public Sink surface or custom-Sink examples.
+prepended and the bridge tail remains appended.  `Bridge`, `MetricsWriter` and
+adapter `extra_sinks` are internal privileged runtime hooks, not part of the
+public Sink surface or custom-Sink examples.
 
 The removed `mode:` and top-level `benchmark:` config keys fail with teaching
 `ConfigError`s: there is no compatibility alias and no built-in
@@ -367,8 +367,7 @@ exactly one runner kind, so nothing can rebind the store later.  A custom sink
 must not expose the store as a provider.  Watchers are debug-only: they receive
 no value publisher.  The
 command-sampler lifecycle is documented in `command_sampler_contract.md`; the
-transport is documented in `value_store_contract.md`; watcher lifecycle/values
-are documented in `watchers_contract.md`.
+transport is documented in `value_store_contract.md`.
 
 Core-neutral rule: the runner and core sinks never use Gymnasium
 `terminated/truncated` vocabulary.  An upper task layer maps core outcomes

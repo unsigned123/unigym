@@ -4,9 +4,8 @@ Status: frozen at `unigym.backend_contract.CONTRACT_API_VERSION = 1`.
 
 The neutral backend contract makes a backend a pure steppable physics engine.
 It is engine-free: importing `unigym.backend_contract` loads neither a simulator
-nor torch. It is the target that MuJoCo, MuJoCo Warp and Isaac Lab backends
-implement in later phases; the older `unigym.env.backends` contract stays live
-until the runner is cut over.
+nor torch.  The one supported implementation is `MujocoBackend`, consumed by
+`NeutralEnv` through this contract.
 
 Design record:
 `unigym-plan/plans/drafts/backend-contract-design-brief.md` (B1:
@@ -262,20 +261,16 @@ re-entrancy invariant violations.
 
 ## Compatibility and migration
 
-- B1 is additive: `unigym/backend_contract/` is a new subpackage; no existing
-  public name changed and no runtime behaviour changed.
-- `unigym.env.backends.base.EnvBackend` / `BackendCapabilities` and the
-  query/camera/prop capability machinery stay untouched until the runner
-  cutover. New code imports from `unigym.backend_contract`; the contract never
-  imports the old package.
+- The neutral `EnvBackend` surface (`unigym.env.backends.base`) is the
+  torch-facing layer above this contract; `NeutralEnv` is its only
+  implementation.
 - The backend no longer performs episode resets, observation refresh or
-  policy-order mapping. That becomes runner-owned at cutover; this contract is
-  not a drop-in replacement for `EnvBackend` until then.
+  policy-order mapping: that is runner/env-owned above this contract.
 - The import gate is a `pyproject.toml` forbidden contract for `unigym.*`
   layers plus a subprocess meta test that also forbids the external engine
-  roots (`torch`, `mujoco`, `mujoco_warp`, `warp`, `isaaclab`, `omni`), because
-  import-linter 2.15 needs `include_external_packages` for external forbidden
-  modules and this repository does not enable it globally.
+  roots (`torch`, `mujoco`, `omni`), because import-linter 2.15 needs
+  `include_external_packages` for external forbidden modules and this
+  repository does not enable it globally.
 
 
 ## Camera rendering (B2c-4 slice 2)

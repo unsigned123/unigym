@@ -690,123 +690,17 @@ is the run-level spawn authority; when it is absent, an explicit
 `env.params.spawn_height` wins over the profile `base_height`, whose final
 fallback is `0.0`.
 
-Contact groups are declared with explicit typed body references
-(Scheme A; `docs/contracts/contacts_contract.md`):
-
-```yaml
-contacts:
-  - name: crate_left_hand
-    sensor_refs:
-      - {owner: object, name: crate}
-    filter_refs:
-      - {owner: robot, articulation: left_hand, body: ".*"}
-    frame: world
-    format: contact
-    threshold: 0.5
-    aggregation: sum_magnitudes
-```
-
-- The only body address is `ContactBodyRef`:
-  `{owner: robot|object|support|fixture|environment, articulation?, name?,
-  body?, body_set?, path?, match?}`. Unknown keys and invalid combinations
-  fail fast.
-- `robot` refs take exactly one of `body` / `body_set`; `articulation` is
-  required in a multi-articulation run. `body: "*"` means every body in that
-  articulation's scope; `match: exact` makes the body literal.
-- `object` / `support` / `fixture` refs require `name` (the declared prop or
-  scene-support scope) and may name a `body` (default: the scope root).
-- `environment` refs take exactly one of `body` / `path` (native world body or
-  explicit backend path).
-- `mode` is derived (non-empty `filter_refs` -> pairwise) and `owner` is
-  derived metadata from the refs (one owner, otherwise `mixed`). There are no
-  group-level `owner`, `mode`, `articulation`, `sensor_bodies` or
-  `filter_bodies` keys; the legacy reference forms are rejected with teaching
-  errors.
-- B/F axes follow ref declaration order, then backend-native body order inside
-  each ref. There is no global regex union. Duplicate resolved bodies,
-  unknown scopes and ambiguous robot refs fail at bind with the candidate
-  canonical keys.
-- Object/fixture props used as sensors must enable their contact reporter on
-  the IsaacLab family: the run calls `PropManager.require_contact_sensors(...)`
-  for the referenced object props, and the prop spawners pass
-  `activate_contact_sensors=True`. Static support/ground filters are refused
-  at build on the IsaacLab family (run those groups on the MuJoCo family).
-- Per-articulation `contacts:` declarations still feed the named robot body
-  sets (`body_set` refs) and the `all` inventory mode; see below. They are
-  declarations, not a runtime resolver.
-
-```yaml
-articulations:
-  - name: g1
-    contacts: all          # every rigid-body link under the robot asset
-    # contacts:
-    #   - {name: feet, bodies: [left_ankle_roll, right_ankle_roll]}
-```
-
-- A robot ref with `body: "*"` resolves against the articulation's measured
-  runtime body set at bind (the compiled MuJoCo model bodies, or the live
-  PhysX articulation bodies on IsaacLab2). On IsaacLab2 and IsaacLab3 the live
-  runtime source is exactly `robot.data.body_names`; `articulation.body_names`
-  is only a convenience over the same PhysX view and `asset.body_names` is not
-  a live source. An absent or empty `data.body_names` fails fast.
-- The authored USD inventory
-  (`unigym/backends/isaaclab2/body_inventory.py`) is used only for the pre-clone
-  per-parent sensor prim scopes on IsaacLab2 (`Robot/(.*)`,
-  `Robot/left_hand/(.*)`, `Robot/right_hand/(.*)`); it is asset inspection, not
-  runtime truth, and is never used to remove fixed-joint authored links such as
-  the G1 palms at bind. The contact sensor union is asserted set-equal to the
-  live `data.body_names` set. Declared `contacts:` groups and the profile
-  `body_sets` are available as `body_set` names.
-- `contacts: none` declares no body sets; explicit refs remain legal.
-- Adapter contact-observation requests never synthesize contact groups; they
-  only pre-register requests on a manager built from the run config.
+Contact groups, prop-manager lifecycle and runtime contact sensors are not
+served by the N1 MuJoCo `NeutralEnv` path.  A config that declares `contacts:`
+or `objects:` fails fast with a teaching error; there is no contact-manager
+compatibility surface.
 
 `RobotProfile` carries no backend object and no backend
 switch. There is no `with_isaaclab`, no `articulation_cfg`, no `body_parts`
 and no `RobotAsset` field.
 
-A backend that needs an engine object declares `BackendBindings.robot_realizer`:
-
-```text
-realizer(profile, *, spec, params, asset_plan) -> backend realization
-```
-
-`spec` is the run-level `ArticulationConfig`; its `spawn` mapping is the only
-robot-root spawn authority.
-
-- isaaclab2/isaaclab3_* build the `ArticulationCfg` from the neutral profile in
-  `unigym/backends/isaaclab2/robots/`;
-- mujoco/mjwarp consume the neutral profile directly and build no engine robot
-  object;
-- the run layer validates the realizer callable and passes the same
-  profile/params/asset plan; no engine import happens in `unigym.robots`.
-
-G1's isaaclab realization is built through the generic builder: the neutral
-profile supplies q0/body facts, the effective `AssetRef` (`spec.model` when
-set, otherwise the profile's `assets`) is the spawn asset (the 43-DoF
-with-hand `g1.usd` from an installed robot/asset pack), and the run-level
-`ArticulationConfig.actuation` groups are the only actuator source. The realizer
-selects the first backend-preferred format present on that effective asset:
-IsaacLab prefers USD and also accepts URDF (`UrdfFileCfg`), with no MJCF
-conversion or template. There is no `G1_29DOF_CFG` template and no hardcoded
-G1 actuator table and no `profile.name` dispatch: any effective profile with a
-USD or URDF asset and run-level actuation builds through the same generic path.
-The realizer resolves each
-group's `joint_set` through the profile vocabulary (`resolve_group_joints`)
-without a coverage check; the run layer owns driven-joint coverage.
-Realizer-only robot-section params (`prim_path`, `spawn_options`,
-`collision_group`, `debug_vis`, `soft_joint_pos_limit_factor`) are split off
-before the neutral profile factory.  `soft_joint_pos_limit_factor` defaults to
-the generic `1.0`; a profile that wants the old G1 parity declares `0.9`
-explicitly.  When `spec.spawn` is absent, `default_pos` is
-`(0, 0, profile.base_height)` only when `base_height` is not `None`; otherwise
-the builder fails because there is no spawn default.  Neutral actuation is
-declared on the articulation (`ArticulationConfig.actuation`) and translated by
-the backend; `env.params.actuators`, the articulation `actuation` gains and the top-level
-`actuator:` override are removed.  A profile that declares no neutral
-USD/URDF asset is rejected by the backend realizer because its effective
-asset has no compatible format, not because of its name.  A pack-owned MJCF
-remains a scene resource, not a neutral robot asset.
+The neutral robot profile is consumed directly by the run layer; there is no
+backend robot-realizer seam and no backend-specific `ArticulationCfg` builder.
 
 The drive/law matrix is explicit and closed:
 
@@ -839,10 +733,8 @@ and additionally requires an affine `kv * (ctrl - qvel)` servo
 (`gain == -bias[2]`, no constant bias).  A model that cannot honor the named
 joint-space unit fails at build with a teaching error rather than silently
 commanding a different plant.  Both laws require an empty `gains`/`parts`
-payload (the compiled actuator owns the plant) and are supported by the
-MuJoCo family only.  The IsaacLab backends have no native direct-drive
-actuator mapping and reject these laws with a teaching error; direct drive is
-never approximated with a position PD.  `BACKEND_LAW_CAPABILITIES` is the
+payload (the compiled actuator owns the plant) and are supported by the one
+MuJoCo backend only; direct drive is never approximated with a position PD.  `BACKEND_LAW_CAPABILITIES` is the
 machine-readable backend capability matrix.
 
 Dynamic `register_robot` / manifest `kind: robot` registration is the explicit

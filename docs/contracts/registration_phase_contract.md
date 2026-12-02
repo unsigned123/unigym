@@ -41,9 +41,7 @@ MANIFEST -> ACTIVATE -> SPEC -> ASSEMBLE -> BACKEND_BUILD -> RUNTIME
 
 | Backend | Window |
 |---|---|
-| `mujoco` / `mjwarp` | `BACKEND_BUILD .. BACKEND_BUILD` |
-| `isaaclab2` | `ASSEMBLE .. ASSEMBLE` |
-| `isaaclab3_physx` / `isaaclab3_newton` | `ASSEMBLE .. ASSEMBLE` |
+| `mujoco` | `BACKEND_BUILD .. BACKEND_BUILD` |
 
 A backend policy may only narrow a global window, never widen it.  The
 canonical mapping lives in `unigym.registration.BACKEND_REGISTRATION_POLICIES`

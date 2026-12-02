@@ -1,9 +1,9 @@
 # Documentation
 
 N1 status: the supported runtime is the MuJoCo `NeutralEnv` path only.
-Documents that describe MuJoCo Warp, Isaac Lab, cameras, contact groups,
-props, director, model IR, query or native handles are historical and do not
-describe the current runtime.
+The retired model-edit, runtime-query, native-handle, contact-manager and
+watcher contracts were removed with their runtime surfaces; stale documents
+for those features are deleted rather than kept as misleading history.
 
 The full documentation is being rewritten.
 English and Chinese versions will live under `docs/en/` and `docs/zh/`.
@@ -30,7 +30,7 @@ Process documents:
 - [Backend contract (v1)](contracts/backend_contract.md) - the neutral,
   engine-free `unigym.backend_contract` package: explicit typed read/write
   methods, capability bools, dtype/frame/order/stale/reset rules and the
-  old-`EnvBackend` compatibility note.
+  `NeutralEnv` layer above it.
 - [Report templates](templates/) - design brief, completion, review and blocked
   reports.
 

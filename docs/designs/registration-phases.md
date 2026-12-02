@@ -45,10 +45,8 @@ The actuator surface is split into two registries:
    merged payload reaches every factory through
    `ActuatorBuildContext.params`.
 2. **Implementation** (`unigym.actuators.implementations`): a late-bound
-   factory keyed by `(law, backend)`.  MuJoCo/mjWarp factories return an
-   `ActuatorBase` and are materialized at `BACKEND_BUILD`; IsaacLab2/3
-   factories return a native cfg object or mapping and are materialized at
-   `ASSEMBLE`.
+   factory keyed by `(law, backend)`.  The MuJoCo factory returns an
+   `ActuatorBase` and is materialized at `BACKEND_BUILD`.
 
 The five built-in laws keep their concrete MuJoCo classes in
 `ACTUATOR_REGISTRY` (the compatibility table) and register core descriptors in
