@@ -1,6 +1,6 @@
 """Neutral runtime descriptions of articulations and explicit controls.
 
-An *articulation* is ``root + model + joints + spawn``; a *control* is one
+An *articulation* is ``root + model + joints``; a *control* is one
 explicit drive group over an articulation (the owning adapter, its joints,
 the drive/target pair and the backend-specific addressing/strategy).  There
 is no "policy" runtime type: a policy is just ``position_pd`` (or
@@ -23,9 +23,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping as AbcMapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Mapping
 
-import numpy as np
 import torch
 
 from unigym._typing import JsonValue
@@ -154,8 +153,24 @@ def _as_q0(values: torch.Tensor | Sequence[float] | None, count: int, what: str)
     return q0
 
 
+def _q0_values(q0: torch.Tensor) -> tuple[float, ...]:
+    """Copy a q0 tensor into plain floats with a runtime element check."""
+    values: list[float] = []
+    for index in range(int(q0.numel())):
+        item = q0[index].item()
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise ControlError(f"q0 contains a non-numeric value {item!r}")
+        values.append(float(item))
+    return tuple(values)
+
+
 def _empty_body_sets() -> dict[str, tuple[CanonicalBodyId, ...]]:
     """Typed empty default for the runtime body-set mapping."""
+    return {}
+
+
+def _empty_spawn() -> dict[str, JsonValue]:
+    """Typed empty default for the authored root-spawn mapping."""
     return {}
 
 
@@ -171,7 +186,7 @@ class ArticulationRuntime:
         joint_names: the asset hinge joint names (asset order).
         q0: default positions aligned with ``joint_names`` (torch float32).
         foot_bodies: canonical foot body ids (semantic metadata only).
-        spawn: root spawn declaration (``{pos, yaw}``; empty when absent).
+        spawn: authored root spawn declaration (``{pos, ...}``; empty absent).
         base_body: the backend-native base/root body name (model lookups).
         base_body_id: the canonical base body id (public/meta fact).
         body_sets: named canonical body groups.
@@ -181,8 +196,6 @@ class ArticulationRuntime:
             ``None`` when the asset declares no limits.  This field is the
             single owner of joint-limit facts for the evaluation context.
         contacts: the effective contact sensor inventory (or ``None``).
-        addresses: backend-specific address bookkeeping (free joint, base
-            body id, ...).
         profile: the :class:`~unigym.robots.base.RobotProfile` when the
             articulation is profile-backed.
     """
@@ -191,31 +204,15 @@ class ArticulationRuntime:
     model: AssetRef | None = None
     root: str = "free"
     joint_names: tuple[str, ...] = ()
-    #: normalized to a torch.Tensor in __post_init__ (accepts torch/numpy/
-    #: sequence); kept arbitrary at the dataclass boundary so backends may
-    #: hand over their native array without a conversion dance.
-    q0: Any = None
+    q0: torch.Tensor | None = None
     foot_bodies: tuple[str, ...] = ()
-    spawn: Mapping = field(default_factory=dict)
+    spawn: Mapping[str, JsonValue] = field(default_factory=_empty_spawn)
     base_body: str = ""
     base_body_id: CanonicalBodyId | None = None
     body_sets: Mapping[str, tuple[CanonicalBodyId, ...]] = field(default_factory=_empty_body_sets)
     joint_pos_limits: tuple[torch.Tensor, torch.Tensor] | None = None
     contacts: ContactSensorInventory | None = None
-    addresses: dict = field(default_factory=dict)
     profile: RobotProfile | None = None
-    # Backend-populated MuJoCo-family runtime state (compiled address tables +
-    # per-articulation obs catalog).  Declared here so the step/obs faces can
-    # read the contract without scattered ``setattr`` unknown-attribute errors;
-    # the neutral backend (isaaclab) leaves them at their defaults.
-    robot_joint_names: tuple[str, ...] = ()
-    jadr_pol: np.ndarray | None = None
-    jdr_pol: np.ndarray | None = None
-    jadr_art: np.ndarray | None = None
-    jdr_art: np.ndarray | None = None
-    q0_mj: np.ndarray | None = None
-    free_qpos_adr: int | None = None
-    free_dof_adr: int | None = None
 
     def __post_init__(self):
         if not self.name:
@@ -223,26 +220,13 @@ class ArticulationRuntime:
         self.name = str(self.name)
         self.joint_names = tuple(str(n) for n in (self.joint_names or ()))
         self.foot_bodies = tuple(str(n) for n in (self.foot_bodies or ()))
-        spawn: Mapping[str, JsonValue] = self.spawn or {}
-        self.spawn = dict(spawn)
+        spawn_values: dict[str, JsonValue] = dict(self.spawn or {})
+        self.spawn = spawn_values
         self.body_sets = {
             str(name): tuple(CanonicalBodyId(str(body)) for body in (bodies or ()))
             for name, bodies in (self.body_sets or {}).items()
         }
-        addresses: Mapping[str, JsonValue] = self.addresses or {}
-        self.addresses = dict(addresses)
         self.q0 = _as_q0(self.q0, len(self.joint_names), f"articulation {self.name!r}")
-
-    def q0_for(self, joint_names: Sequence[str]) -> torch.Tensor:
-        """Default positions for *joint_names* (subset order preserved)."""
-        assert isinstance(self.q0, torch.Tensor)
-        lut = dict(zip(self.joint_names, self.q0.tolist()))
-        try:
-            return torch.tensor([lut[name] for name in joint_names], dtype=torch.float32)
-        except KeyError as exc:
-            raise ControlError(
-                f"articulation {self.name!r} has no q0 for joint " f"{exc.args[0]!r}"
-            ) from None
 
 
 def articulation_facts(art: ArticulationRuntime, control: ControlRuntime) -> dict[str, JsonValue]:
@@ -284,7 +268,6 @@ class ControlRuntime:
             timing authority.
         command: optional execution parameters / backend hints.
         strategy: the neutral :class:`DriveStrategy` descriptor.
-        addresses: backend-specific addressing/strategy state.
         asset_joint_names: the owning articulation's full asset joints.
         required: True when every joint must be addressed by an action entry.
         source: provenance of the resolved joints.
@@ -297,14 +280,12 @@ class ControlRuntime:
     adapter: str
     articulation: str
     joint_names: tuple[str, ...]
-    #: normalized to a torch.Tensor in __post_init__ (see ArticulationRuntime)
-    q0: Any = None
+    q0: torch.Tensor | None = None
     drive: str = "position_pd"
     target: str = "position"
     control_dt: float | None = None
     command: Mapping[str, JsonValue] | None = None
     strategy: DriveStrategy | None = None
-    addresses: dict = field(default_factory=dict)
     asset_joint_names: tuple[str, ...] = ()
     required: bool = True
     source: str = ""
@@ -341,8 +322,6 @@ class ControlRuntime:
             raise ControlError(f"control runtime {self.name!r} joint_names contains " f"duplicates")
         self.q0 = _as_q0(self.q0, len(self.joint_names), f"control {self.name!r}")
         self.asset_joint_names = tuple(str(n) for n in (self.asset_joint_names or ()))
-        addresses: Mapping[str, JsonValue] = self.addresses or {}
-        self.addresses = dict(addresses)
         self.source = str(self.source or "")
         if self.joint_set is not None:
             self.joint_set = str(self.joint_set)
@@ -428,7 +407,7 @@ def _control_q0(
     art: ArticulationConfig,
     drive: str,
     what: str,
-) -> tuple[float, ...]:
+) -> torch.Tensor:
     """Default positions from joint inits, profile defaults, then zero.
 
     Action groups no longer carry a ``q0`` override: a joint's standby
@@ -452,7 +431,7 @@ def _control_q0(
             raise ControlError(
                 f"{what} has no q0 for joint {joint!r} (only position " f"drives may default to 0)"
             )
-    return tuple(values)
+    return torch.tensor(values, dtype=torch.float32)
 
 
 def _declared_control_runtime(
@@ -603,6 +582,10 @@ def build_control_plan(
     """
     rows: list[ResolvedControl] = []
     for runtime in tuple(runtimes or ()):
+        q0 = runtime.q0
+        q0_values = (
+            _q0_values(q0) if isinstance(q0, torch.Tensor) else tuple(float(v) for v in (q0 or ()))
+        )
         rows.append(
             ResolvedControl(
                 name=runtime.name,
@@ -613,11 +596,7 @@ def build_control_plan(
                 joint_names=tuple(runtime.joint_names),
                 drive=runtime.drive,
                 target=runtime.target,
-                q0=(
-                    tuple(float(v) for v in runtime.q0.tolist())
-                    if isinstance(runtime.q0, torch.Tensor)
-                    else tuple(float(v) for v in (runtime.q0 or ()))
-                ),
+                q0=q0_values,
                 role=runtime.role,
             )
         )

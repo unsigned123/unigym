@@ -517,7 +517,10 @@ class NeutralEnv:
                     zeros,
                     zeros,
                 )
-            q0 = articulation.q0.detach().to("cpu", torch.float64).numpy()
+            q0_t = articulation.q0
+            if q0_t is None:  # pragma: no cover - construction invariant
+                raise RuntimeError(f"articulation {name!r} has no q0")
+            q0 = q0_t.detach().to("cpu", torch.float64).numpy()
             self._backend.write_articulation_joint_state(
                 ids,
                 name,
@@ -647,7 +650,10 @@ class NeutralEnv:
             v = torch.as_tensor(velocities, dtype=torch.float32, device=self.device)
             columns = self._policy_columns.to(self.device)
             self.obs.set_robot(name, "joint_pos", q.index_select(-1, columns))
-            self.obs.set_robot(name, "joint_pos_rel", q - self._articulation.q0[None, :])
+            q0_t = self._articulation.q0
+            if q0_t is None:  # pragma: no cover - construction invariant
+                raise RuntimeError(f"articulation {name!r} has no q0")
+            self.obs.set_robot(name, "joint_pos_rel", q - q0_t[None, :])
             self.obs.set_robot(name, "joint_vel", v.index_select(-1, columns))
             self.obs.set_robot(name, "joint_vel_full", v)
 

@@ -43,7 +43,7 @@ def make_env():
         adapter="manual",
         articulation="tiny",
         joint_names=("hinge",),
-        q0=(0.0,),
+        q0=torch.tensor([0.0]),
         drive="position_pd",
         target="position",
         required=True,
