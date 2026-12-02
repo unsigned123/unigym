@@ -278,8 +278,8 @@ class FakeBackend(EnvBackend):
         self.obs.set_command(cmd if cmd is not None else self._command)
         self.obs.set_prev_action(raw_action if raw_action is not None else self._prev_action)
 
-    def record(self) -> dict[str, object]:
-        record: dict[str, object] = dict(self.obs.record())
+    def record(self) -> dict[str, torch.Tensor]:
+        record: dict[str, torch.Tensor] = dict(self.obs.record())
         record["time_in_episode"] = self._time_in_episode.clone()
         record["episode_id"] = self._episode_id.clone()
         return record

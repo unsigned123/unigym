@@ -15,11 +15,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-if TYPE_CHECKING:
-    import torch
+import torch
 
+if TYPE_CHECKING:
     from unigym.env.obs import ObsSnapshot
     from unigym.runtime.actions import NamedAction
+
+
+Record = Mapping[str, torch.Tensor]
+"""Canonical record values are tensors; no non-tensor payload is admitted."""
 
 
 @dataclass
@@ -28,7 +32,7 @@ class StepResult:
 
     t: int
     obs: ObsSnapshot
-    record: Mapping[str, object]
+    record: Record
     reset_env_ids: torch.Tensor
     terminated: torch.Tensor | None
 

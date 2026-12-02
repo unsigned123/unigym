@@ -83,19 +83,14 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import torch
 
+from ...backend_contract.capabilities import BackendCapabilities as NeutralBackendCapabilities
 from ...core import quat
-from ..obs import ObservationRegistry, ObsSnapshot
+from ..obs import ObservationConfig, ObservationRegistry, ObsSnapshot
 from ...runtime.actions import NamedAction
 
 if TYPE_CHECKING:
-    from ...cameras.manager import CameraManager
     from ...capabilities.specs import BackendSpec
     from ...capabilities.traits import Trait
-    from ...contacts.manager import ContactManager
-    from ...model import ModelSet
-    from ...props.base import PropManager
-    from ...query.facade import Query
-    from ...robots.base import RobotProfile
     from ...runtime.actions import OrderedActionGroup
     from ...runtime.controllers import (
         ArticulationRuntime,
@@ -212,13 +207,17 @@ class BackendCapabilities:
 # --------------------------------------------------------------------------- #
 # per-step product
 # --------------------------------------------------------------------------- #
+Record = Mapping[str, torch.Tensor]
+"""Canonical record values are tensors; no non-tensor payload is admitted."""
+
+
 @dataclass(frozen=True)
 class EnvStep:
     """One backend step's typed observation/record product."""
 
     t: int
     obs: ObsSnapshot
-    record: Mapping[str, object]
+    record: Record
     reset_env_ids: torch.Tensor
     should_reset: bool
 
@@ -243,32 +242,10 @@ class EnvBackend(Protocol):
     perm_il2pol: torch.Tensor
     perm_pol2il: torch.Tensor
     policy_joint_pos_limits: tuple[torch.Tensor, torch.Tensor] | None
-
-    # run-env ownership surface (declared here, validated at the Run build
-    # boundary -- not by ``assert_backend_contract``, so offline fakes that
-    # only satisfy the minimal collection contract stay valid).
-    profile: RobotProfile
-    model_set: ModelSet
+    capabilities: NeutralBackendCapabilities
+    observations: ObservationConfig
     action_groups: tuple[OrderedActionGroup, ...]
     control_plan: ControlSet | None
-    camera_manager: CameraManager | None
-    prop_manager: PropManager | None
-    contact_manager: ContactManager | None
-
-    @property
-    def model(self) -> ModelSet: ...
-
-    @property
-    def cameras(self) -> CameraManager | None: ...
-
-    @property
-    def props(self) -> PropManager | None: ...
-
-    @property
-    def contacts(self) -> ContactManager | None: ...
-
-    @property
-    def query(self) -> Query: ...
 
     def set_root_state(
         self,
@@ -303,7 +280,7 @@ class EnvBackend(Protocol):
         cmd: torch.Tensor | None = None,
     ) -> EnvStep: ...
 
-    def record(self) -> dict[str, object]: ...
+    def record(self) -> Record: ...
 
     def reset_envs(self, env_ids: torch.Tensor) -> torch.Tensor: ...
 
@@ -748,19 +725,10 @@ def assert_run_env_ownership(env: EnvBackend) -> None:
     declaration fields.
     """
     data_attrs = (
-        "profile",
-        "model_set",
         "action_groups",
         "control_plan",
-        "camera_manager",
-        "prop_manager",
-        "contact_manager",
-        "declared_cameras",
     )
     missing = [name for name in data_attrs if not hasattr(env, name)]
-    # Property-backed faces are checked on the class so a lazy property
-    # (``query``) is not executed at build time.
-    missing += [name for name in ("model", "query") if not hasattr(type(env), name)]
     if missing:
         raise BackendContractError(
             f"backend env {type(env).__name__} does not implement the Run "
