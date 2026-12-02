@@ -44,16 +44,9 @@ def _backend_module(backend: str) -> str | None:
 
 
 #: extra -> its runtime import names (find_spec only -- doctor imports
-#: nothing).  webui repeats daemon on purpose: it is a meta-extra that
-#: pulls the same runtime (``unigym[webui]`` == portal + daemon).
+#: nothing).
 _EXTRA_MODULES = {
-    "daemon": ("zmq", "requests"),
-    "webui": ("zmq", "requests"),
     "record": ("PIL", "imageio"),
-    "agents": ("scipy", "pydantic", "onnxruntime"),
-    "media": ("av", "aiortc"),
-    "agentmcp": ("mcp",),
-    "usd": ("pxr",),
     "dev": ("pytest", "ruff", "pre_commit", "importlinter", "radon"),
 }
 
@@ -223,7 +216,7 @@ def extras_diags(find_spec=importlib.util.find_spec) -> list[ex.Diag]:
                     f"extras.{extra}",
                     "warn",
                     "missing: " + ", ".join(missing),
-                    f"pip install 'unigym[{extra}]' (or 'unigym[all]')",
+                    f"pip install 'unigym[{extra}]'",
                 )
             )
         else:
