@@ -50,8 +50,7 @@ EnvStepContext(view, values, t, step_index, time_s, cmd, reset_state)
   facts; `reset_state` is a read-only JSON mapping.
 - `bundle["step"]` carries the pre-`on_step` snapshot; `bundle["final_step"]`
   (due tick only) carries the post-`on_step` snapshot.  `bundle["step"]` is set
-  to `None` at `on_step_end`, and a built `final_step` is cleared there too; a
-  rewind never builds a final context.
+  to `None` at `on_step_end`, and a built `final_step` is cleared there too.
 - Watchers read `bundle["step"]` during the tick and retain only a
   `WatchDebugSnapshot` between ticks: private copies of the step view's record,
   non-camera observations and the immutable values snapshot, wrapped in a
@@ -201,7 +200,7 @@ The boundaries are:
   snapshot between ticks; the expression namespace exposes `view`/`values` but
   no raw `env`.  The step bundle carries no live env.  Watchers publish no
   values and core transports no watcher-produced value.  Views and debug
-  snapshots are not checkpointed; the watcher rewind payload is unchanged.
+  snapshots are boundary handles and are not retained across ticks.
 
 Evaluation order is contract for the consumers that adopt it, not a convention
 to reorder for convenience.

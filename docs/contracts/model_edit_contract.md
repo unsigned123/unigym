@@ -99,9 +99,3 @@ Body mass/COM/inertia are written through
 inertia frame is written as `R(iquat) @ diag(I) @ R(iquat)^T` (row-major).
 `describe()` publishes the COM as `ipos` and the principal-axis quaternion as
 `iquat`.  DR events may overwrite these values at reset; v1 does not reapply.
-
-## 4. Snapshot revision
-
-MuJoCo/mjwarp snapshot payloads carry `meta.model_revision`.  Restore refuses
-a payload captured under a different revision.  Old payloads without the key
-remain compatible.  Rewind never undoes a model edit.

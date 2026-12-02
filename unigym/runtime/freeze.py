@@ -36,7 +36,7 @@ def attach(bridge: _FreezeBridge, adapter: object) -> None:
     """Mount the halt-freeze hook on a live bridge (collect_cli wiring).
 
     No-op for adapters that do not declare the face (explicit duck-typed
-    capability, same discipline as the rewind face's ``rewindable``).
+    capability).
     """
     hook = getattr(adapter, "set_freeze_hook", None)
     if callable(hook):

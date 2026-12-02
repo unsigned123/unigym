@@ -13,16 +13,11 @@ episode-to-episode feedback) itself.  Core does not define a `phase`,
 
 ```python
 class CommandSampler(ABC):
-    rewind_inert: bool = False
-    rewind_capable: bool = False
-
     def reset(self, env_ids=None) -> torch.Tensor: ...
     def update(self, step_dt: float, cmd: torch.Tensor) -> torch.Tensor: ...
     def bind_env(self, env: EnvBackend) -> None: ...
     def bind_values(self, values: ValueView) -> None: ...
     def on_episode_end(self, env_ids, results) -> None: ...
-    def rewind_state(self) -> dict[str, JsonValue]: ...
-    def apply_rewind_state(self, state: dict[str, JsonValue]) -> None: ...
 ```
 
 `self.cmd` is part of the sampler state.
@@ -92,8 +87,7 @@ command:
 A sampler may read the run's managed values through the bound live `ValueView`
 (`values.get(name)` / `values.snapshot()`).  Core owns transport only: names,
 dtypes, shapes and meaning belong to the user.  There is no automatic
-value-to-command mapping, and a sampler that keeps state derived from values
-must include that state in its own `rewind_state()`.
+value-to-command mapping.
 
 Selected observation values are ordinary managed values published by the build
 under `obs/<key>` (owner `"observation"`); a sampler reads them through the same
@@ -121,25 +115,6 @@ the tensor returned by the current tick's `update` (normally `self.cmd`).
 Reassigning a fresh tensor in the callback does not propagate to the runner, and
 neither does an `update` that returns a detached copy instead of the owned
 buffer.  Pin that alias in tests.
-
-## Rewind
-
-The rewind gate accepts a sampler only when it declares `rewind_inert = True`
-(no external state, e.g. `FixedSampler`) or `rewind_capable = True`
-(implements both rewind methods).  A sampler with neither is refused.
-
-- a capable sampler's `rewind_state()` joins every snapshot payload and the
-  safety capture under `"sampler"`;
-- restore applies the sampler state after env/observations/adapter and before
-  the providers; rollback applies the safety state the same way;
-- a capable sampler whose snapshot carries no sampler state is refused during
-  preflight (no partial restore);
-- `rewind_state` must be JSON/numpy-safe and must not contain the env, task
-  objects or live tensors;
-- `bind_env` is not replayed on restore: a restored sampler must not depend on
-  having been rebound.
-- `bind_values` is not replayed on restore either; the values are run-scoped
-  transport state, not part of the sampler snapshot.
 
 Episode feedback the sampler relies on must be folded into its own state in
 `on_episode_end`; the runner does not snapshot `episode_results` separately.

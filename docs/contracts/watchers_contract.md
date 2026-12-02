@@ -87,34 +87,6 @@ facts, but it is not an env escape.
   a namespaced `key: record/articulation/<name>/joint_pos` remains valid and
   selects that articulation.
 
-## Rewind
-
-`WatcherEngine` implements `RewindStateProvider` with `name = "watchers"`:
-
-- the payload holds the serialized specs, each spec's trigger state
-  (`prev` / `hold` / `cooldown_until` / `strikes` / `fired` / `disabled` / ...)
-  and the framework-managed template window cache;
-- `validate_rewind_state()` rejects malformed payloads read-only;
-  `apply_rewind_state()` re-validates, re-compiles expr/guards, re-creates
-  callable instances and restores the payload in place;
-- specs ride the checkpoint, so a watcher hot-added or cleared after a snapshot
-  is reverted by a rewind;
-- views and debug snapshots are boundary handles, not checkpoint state; they
-  are not part of the watcher payload;
-- the watcher engine neither owns nor restores any value transport.
-
-## Stateless callable limitation
-
-A callable watcher's rewind payload re-creates the instance from its spec; it
-cannot reproduce internal instance state.  Stateful callable watchers are
-explicitly unsupported (no silent restore promise).
-
-`setup()` is different: it is the framework lifecycle hook, not opaque callable
-state.  On restore the engine re-creates the callable and forces
-`setup_done = False`, so the next evaluated tick runs `setup()` against the live
-context before `check()`.  Restoring `setup_done = True` without re-running
-setup is never valid.
-
 ## Condition-backed templates
 
 `height`, `tilt` and `joint_limit` delegate their predicate to the canonical
@@ -136,8 +108,8 @@ conditions in `unigym.conditions` while the watcher template keeps ownership of
   quaternion-degree form.  Missing keys, missing views and missing articulation
   limits remain data-shaped `WatchError`s, so the engine's degrade/strike
   fail-safe is unchanged.
-- Trigger edge/level/once/cooldown, action execution and the rewind payload
-  remain `WatcherEngine`-owned and unchanged.
+- Trigger edge/level/once/cooldown and action execution remain
+  `WatcherEngine`-owned and unchanged.
 
 ## Out of scope
 

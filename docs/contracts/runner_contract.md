@@ -9,11 +9,11 @@ constructs exactly that runner.  `run.runner` is a property returning the
 active runner object, not a selector method.
 
 - `sync` owns the collect output stack: the sink chain, `ShardWriter`,
-  `DataCollectLogger`, `Recorder`, `ValueStore`, replay and bridge/rewind
-  wiring are allocated at build time.
+  `DataCollectLogger`, `Recorder`, `ValueStore`, replay and bridge wiring are
+  allocated at build time.
 - `external` owns no output.  It constructs one standalone `ExternalRunner`
   over the env and nothing else: no sink, writer, logger, recorder, collect
-  output dir, bridge or rewind stack.  The caller owns commands, termination,
+  output dir or bridge stack.  The caller owns commands, termination,
   reset and output.  Configuring `sink:`/`sinks:`, `recorder.enabled`, a
   director (`--direct`) or bridge wiring (`--serve-camera`,
   `--serve-state-dir`, `--run-log`, `--pause`) with `runner="external"` fails
@@ -83,7 +83,7 @@ step          EnvStepContext for this tick: the borrowed view plus the
               None at on_step_end
 final_step    EnvStepContext for a due episode-end tick: same view plus the
               post-on_step value snapshot (sink publications included); built
-              only on a due tick, never on rewind, None at on_step_end
+              only on a due tick, None at on_step_end
 ```
 
 Core composes no built-in scoring sink, so a run carries no
@@ -111,14 +111,12 @@ runner owns that view and uses it for both termination and the sink callbacks:
   the reset chain starts and before `on_step_end` runs;
 - `on_step_end` still carries the current pre-reset `bundle["record"]` and
   `bundle["obs"]` facts; only the view is invalidated;
-- a sink must not close the view, retain it past its callback, store it in
-  rewind state or put it in a checkpoint provider payload.
+- a sink must not close the view or retain it past its callback.
 
 The runner closes the view on every path: normal tick, termination-check
-exception, sink exception, `on_episode_end` exception, reset-mask exception,
-reset-chain failure and `RewindBoundary`.  A termination-check exception closes
-the view and invokes no sink callback.  A rewind closes the view first and the
-abandoned branch runs no `on_episode_end`, reset chain or `on_step_end`.
+exception, sink exception, `on_episode_end` exception, reset-mask exception and
+reset-chain failure.  A termination-check exception closes the view and invokes
+no sink callback.
 
 ## Step value contexts
 
@@ -135,8 +133,6 @@ with a fresh post-`on_step` snapshot.  The timing is fixed:
   publications;
 - `final_step` exists only on a due tick (`reset_env_ids` non-empty); a
   non-due tick has no `final_step` key;
-- a rewind abandons the branch before the due block, so a rewind tick never
-  builds `final_step`;
 - the runner closes the boundary view, then sets `bundle["view"]`,
   `bundle["step"]` and (when present) `bundle["final_step"]` to `None` before
   the reset chain and `on_step_end`;
@@ -157,8 +153,6 @@ by `SyncRunner`:
 
 A sink may additionally implement an optional capability protocol:
 
-- `unigym.sink.RewindAwareSink` — `on_rewind(info)` receives one rewind/fork
-  mark.  It labels the abandoned branch; it is not state restoration.
 - `unigym.sink.StoppingSink` — `stop_when() -> bool` declares a sink-owned
   early stop decision.  `SyncRunner.run` polls it at the top of every step;
   stopping the run remains the runner's job.
@@ -179,8 +173,8 @@ same class collide and fail instead of silently overwriting.
 
 After a successful `on_step`, the runner calls `drain_terminations()` exactly
 once when the sink declares it.  The drain is a one-shot per-env episode-end
-request; when `on_step` raises (including `RewindBoundary`) the runner never
-drains, never calls `on_episode_end` and never resets.  The returned
+request; when `on_step` raises the runner never drains, never calls
+`on_episode_end` and never resets.  The returned
 `Mapping[int, Termination]` is validated before any runner state changes:
 
 - keys are integer env ids in `[0, num_envs)`; `bool` keys are rejected;
@@ -254,9 +248,8 @@ receives runner-owned resources through the callback bundle, never at
 construction.  `values` is a `unigym.values.ValuePublisher` (never the read
 view); `None` means the build provided no publisher, so a sink that needs closed
 loop must fail fast rather than fall back.  A factory result missing a required
-callback, declaring a non-callable optional callback (`on_rewind`, `stop_when`,
-`drain_terminations`) or declaring an invalid rewind provider fails with a
-teaching `TypeError` before the run starts.
+callback or declaring a non-callable optional callback (`stop_when`,
+`drain_terminations`) fails with a teaching `TypeError` before the run starts.
 
 ### Sink value publication and closed-loop latency
 
@@ -345,21 +338,6 @@ built-in `CollectSink` contributes none), so a selected custom sink owns the
 early-stop decision.  The CLI passes `run.runner.stop_when` to `runner.run`; a
 sink never stops a run itself.
 
-### Stateful sinks and rewind
-
-Rewind providers are discovered structurally, not by class name: a sink (or a
-node reached through `rewind_provider`/`sinks`) is a provider when it has a
-non-empty string `name` and callable `rewind_state` / `apply_rewind_state`;
-`validate_rewind_state` is optional.  Provider names are checkpoint payload
-keys, so duplicates fail at build time (and again in `RewindController`).
-Custom providers should namespace their name (for example `acme.pick`).
-`on_rewind(info)` only labels the abandoned branch; it does not restore state.
-
-A stateful custom sink that must survive a checkpoint must expose that provider
-shape or a `rewind_provider`.  Without one it is still valid, but its counters
-and buffers are process truth and are not restored across a rewind; core does
-not infer statefulness.
-
 Termination evaluation is a live post-step/pre-reset boundary:
 
 ```text
@@ -385,10 +363,9 @@ and before `_build_bridge_and_wiring`.  `_build_sinks` hands
 owns the store as `run.runner.values`; `sampler.bind_env(env)` and
 `sampler.bind_values(values)` run at the live-instance construction seam,
 before the runner exists.  `SyncRunner` never binds, and a `Run` constructs
-exactly one runner kind, so nothing can rebind the store later.  The store does
-not join `rewind_providers`; a custom sink must not expose it as a provider.
-Watchers are debug-only: they receive no value publisher and the watcher engine
-joins as `"watchers"` for specs, trigger state and template windows only.  The
+exactly one runner kind, so nothing can rebind the store later.  A custom sink
+must not expose the store as a provider.  Watchers are debug-only: they receive
+no value publisher.  The
 command-sampler lifecycle is documented in `command_sampler_contract.md`; the
 transport is documented in `value_store_contract.md`; watcher lifecycle/values
 are documented in `watchers_contract.md`.

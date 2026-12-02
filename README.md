@@ -102,7 +102,7 @@ The core stays framework-only; packages depend on a compatible core version.
 
 The N1 core is asset-agnostic: use your own MJCF, or load assets from an
 explicit pack. MuJoCo Warp and Isaac Lab backends were removed from this line;
-camera, contact-group, props, director, rewind, model-IR, query and native
+camera, contact-group, props, director, model-IR, query and native
 surfaces are no longer part of the neutral MuJoCo path.
 
 ## Choose your setup
@@ -128,8 +128,8 @@ Current limits:
 
 - No bundled robot assets, task packs or policy adapters
 - MuJoCo Warp and Isaac Lab are not part of this line
-- Camera, contact-group, props, director, rewind, model-IR and query surfaces
-  remain outside the N1 neutral path
+- Camera, contact-group, props, director, model-IR and query surfaces remain
+  outside the N1 neutral path
 
 ## Documentation
 

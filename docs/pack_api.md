@@ -1282,8 +1282,8 @@ command:
   with a teaching error.
 
 The custom sampler receives the live env once through `bind_env` and
-completed-episode results through `on_episode_end`; both hooks and the rewind
-contract are documented in `contracts/command_sampler_contract.md`.
+completed-episode results through `on_episode_end`; both hooks are documented
+in `contracts/command_sampler_contract.md`.
 
 ### Custom sink authoring
 
@@ -1379,11 +1379,6 @@ class AcmeSink:
   `sinks:` builds the declared ordered list (mixing collect and custom).
 - a custom scoring sink owns its own task validation and reporting; core
   builds no tasks and selects no built-in scoring sink.
-- a stateful sink that must survive a checkpoint exposes a rewind provider
-  (`name` + `rewind_state` / `apply_rewind_state`, or `rewind_provider`) with a
-  namespaced name; see `contracts/runner_contract.md`.  Published values are
-  already covered by the core `"values"` provider, so the sink must not expose
-  the store again as a second provider.
 - core writes no report artifacts and publishes no `bundle["episode_results"]`;
   the sink owns its scoring and report artifacts.  A sink terminal is an
   episode-end fact, not an `EpisodeResultView`.

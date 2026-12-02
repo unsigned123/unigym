@@ -11,8 +11,8 @@ Breaking: the N1 core executes one neutral MuJoCo path.
   paths are gone.
 - The internal `unigym.backends.mujoco_next` package was promoted to
   `unigym.backends.mujoco`; its tests were renamed accordingly.
-- Camera, contact-group, prop, director, rewind, model-IR, query, native
-  handle, watchers, daemon, trace and simulation-facade surfaces were removed
+- Camera, contact-group, prop, director, model-IR, query, native handle,
+  watchers, daemon, trace and simulation-facade surfaces were removed
   from the neutral path. Removed CLI commands fail fast with a teaching error
   instead of importing a deleted module.
 - `EnvBackend` is trimmed to the neutral surface: one articulation in N1,
@@ -198,8 +198,8 @@ Breaking: the runner kind is required at `Run` construction.
   construct `ExternalRunner(env, action_fn=...)` directly; `run.step(actions)`
   remains the `Run`-level external path.
 - `runner="external"` builds the env plus one standalone `ExternalRunner` only:
-  no sink, `ShardWriter`, `DataCollectLogger`, `Recorder`, collect output dir,
-  bridge or rewind stack.  A config that declares `sink:`/`sinks:`,
+  no sink, `ShardWriter`, `DataCollectLogger`, `Recorder`, collect output dir
+  or bridge stack.  A config that declares `sink:`/`sinks:`,
   `recorder.enabled`, a director or bridge wiring with `external` fails fast
   with a teaching `ConfigError`.
 - `Run.step(actions=None, command=None)` requires `actions` for external runs
@@ -213,8 +213,8 @@ Breaking: `ExternalRunner` is now a standalone env driver.
 - `ExternalRunner(env, *, action_fn=None)` replaces
   `ExternalRunner.from_instance(instance)` and no longer subclasses
   `SyncRunner`.  It owns only the tick clock and the borrowed env: no
-  adapter, sampler, termination, sink, writer, logger, recorder, values,
-  replay or rewind stack.
+  adapter, sampler, termination, sink, writer, logger, recorder, values or
+  replay stack.
 - `step(actions, command=None)` forwards the command to
   `env.step(actions, cmd=command)`.  It never auto-resets and never evaluates
   termination (`StepResult.terminated` is always `None`); the caller owns the
@@ -292,9 +292,9 @@ benchmark or evaluation behavior is restored.
   two-tick.  `StepValues` and `ValuePublisher` stay non-subscribable; there is
   no event bus, asynchronous delivery or history.
 - Subscription filters are exact declared names (`names=None` means every
-  name): there is no wildcard/pattern grammar, no event history and no rewind
-  notification.  A callback must not mutate the store; a re-entrant publish,
-  clear or rewind from a callback is a contract error.
+  name): there is no wildcard/pattern grammar, no event history and no
+  notification.  A callback must not mutate the store; a re-entrant publish or
+  clear from a callback is a contract error.
 - `ValueStore.subscribe` is the only new public surface.  Subsystem schemas and
   the 0.108 benchmark-removal contract are unchanged.
 
@@ -335,11 +335,11 @@ Breaking release: the run-scoped channel is now the managed value store.
   `CommandSampler.bind_values` receives the live `ValueView`.
 - Managed values transport per-env dense tensors or JSON-safe trees, with
   first-writer-wins ownership and isolated copies on read.  The store is the
-  `"values"` rewind provider with the schema-2 `{schema, values, writers}`
-  payload; the old flat signal-style payload is rejected.
+  `"values"` provider with the schema-2 `{schema, values, writers}` payload;
+  the old flat signal-style payload is rejected.
 - `bundle["step"]` carries the pre-`on_step` `EnvStepContext` value snapshot and
   `bundle["final_step"]` the post-`on_step` snapshot on due ticks; both are
-  `None` at `on_step_end`, and a rewind never builds a final context.
+  `None` at `on_step_end`.
 - Explicitly selected observations are published under `obs/<key>` through the
   store; cameras and depth are never published.
 - Replaced `docs/contracts/signal_bus_contract.md` with

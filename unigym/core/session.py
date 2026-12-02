@@ -208,24 +208,6 @@ class Session:
         body["watch_op"] = sub
         return self._send("watch", body, timeout_s=timeout_s)
 
-    # -- rewind face (runtime_contract §4 cmd 17-19) ----------------------
-    def rewind_snapshot(self, label: str | None = None, timeout_s: float | None = None) -> dict:
-        """Capture an engine snapshot -> {"snap_id", "tick", ...}.
-
-        Two-level gated run-side (backend SNAPSHOT trait + adapter
-        rewindable); slot cap 16 LRU (checkpoint ring) with the
-        eviction surfaced in the ack.
-        """
-        payload = {"label": label} if label else {}
-        return self._send("snapshot", payload, timeout_s=timeout_s)
-
-    def rewind(self, snap_id: int, timeout_s: float | None = None) -> dict:
-        """Restore a snapshot -> {"restored_tick", "snap_id", "paused"}.
-
-        The world auto-pauses on the ack; resume or
-        step continues on the forked timeline."""
-        return self._send("rewind", {"snap_id": int(snap_id)}, timeout_s=timeout_s)
-
     # -- frames -----------------------------------------------------------
     def _get_frame(
         self,

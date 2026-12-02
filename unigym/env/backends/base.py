@@ -7,8 +7,8 @@ through this surface, never through a concrete engine class.
 
 The required surface is the N1 neutral one: typed observations, named-action
 stepping, one-articulation controls, state writes and lifecycle/reset methods.
-Engine-specific reads, managers, queries, cameras, contacts, props, rewind and
-model edit are deliberately absent; requesting one of those features fails at
+Engine-specific reads, managers, queries, cameras, contacts, props and model
+edit are deliberately absent; requesting one of those features fails at
 the composition boundary before engine state exists.
 """
 

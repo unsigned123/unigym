@@ -2,7 +2,7 @@
 
 The runner borrows one :class:`~unigym.env.backends.base.EnvBackend` and owns
 only the tick clock.  It has no adapter, sampler, termination, sink, writer,
-logger, recorder, value store, replay or rewind stack: the caller owns the
+logger, recorder, value store or replay stack: the caller owns the
 command, the termination decision and every output.
 
 :meth:`step` forwards a caller-supplied ``Sequence[NamedAction]`` (and an

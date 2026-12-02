@@ -2,8 +2,8 @@
 
 N1 status: the supported runtime is the MuJoCo `NeutralEnv` path only.
 Documents that describe MuJoCo Warp, Isaac Lab, cameras, contact groups,
-props, director, rewind, model IR, query or native handles are historical and
-do not describe the current runtime.
+props, director, model IR, query or native handles are historical and do not
+describe the current runtime.
 
 The full documentation is being rewritten.
 English and Chinese versions will live under `docs/en/` and `docs/zh/`.
@@ -21,8 +21,7 @@ Process documents:
   read-only, boundary-scoped `EvalContext`/`EnvView`, scoped `EvalQuery`, and
   the live termination boundaries.
 - [Runner contract](contracts/runner_contract.md) - the sink callback bundle
-  (timeline/reset/termination facts), sink selection, custom sinks and rewind
-  participation.
+  (timeline/reset/termination facts), sink selection and custom sinks.
 - [Command sampler contract](contracts/command_sampler_contract.md) - sampler
   lifecycle hooks and custom factory authoring.
 - [Value store contract](contracts/value_store_contract.md) - the run-scoped

@@ -18,7 +18,6 @@ from typing import Any, Protocol
 
 import torch
 
-from .._typing import JsonValue
 from ..env.obs import ObservationRegistry, ObsSnapshot
 from ..runtime.actions import NamedAction
 
@@ -55,40 +54,6 @@ class Adapter(ABC):
     _unigym_name: str = ""
     """Registry identity stamped by ``build_adapter`` (the policies
     partition / joint-target validation resolve ownership by this name)."""
-
-    rewindable: bool = False
-    """Rewind superpower declaration (explicit class attribute —
-    never hasattr).  True means the adapter implements ``on_rewind`` and can
-    resync to a restored timeline (the rewind gate fail-fasts otherwise).
-    Adapters with internal streaming state should also implement
-    ``snapshot_internal``/``restore_internal`` for full determinism."""
-
-    def on_rewind(self, restored_tick: int) -> None:
-        """Resync to a restored timeline (rewind face).
-
-        Called by the rewind controller AFTER ``restore_internal`` (when
-        implemented): drop in-flight work -> hold, roll back event seq,
-        resync sim-time accounting, append the rewind ledger marker.
-        ``restored_tick`` is the engine tick the world was restored to
-        (the next executed tick is ``restored_tick + 1``)."""
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement on_rewind "
-            f"(rewindable={self.rewindable!r}); the rewind face needs the "
-            f"adapter resync hook"
-        )
-
-    def snapshot_internal(self) -> dict[str, JsonValue] | None:
-        """Serialize the adapter's internal streaming state (rewind face).
-
-        Returns a numpy/JSON-safe dict carried inside every engine
-        snapshot; the counterpart :meth:`restore_internal` writes it back.
-        Default: None (declared absence — the rewind then degrades to the
-        on_rewind re-seed path and the warmup hole is disclosed)."""
-        return None
-
-    def restore_internal(self, state: dict[str, JsonValue]) -> None:
-        """Restore a :meth:`snapshot_internal` payload (rewind face)."""
-        raise NotImplementedError(f"{type(self).__name__} does not implement restore_internal")
 
     @property
     @abstractmethod

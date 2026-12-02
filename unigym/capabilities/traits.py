@@ -93,8 +93,6 @@ class Trait(Enum):
     INIT_POSE = "INIT_POSE"
     SPAWN_XY_YAW = "SPAWN_XY_YAW"  # both backends (parity)
     MOCAP = "MOCAP"  # mocap body carrier (mujoco)
-    # --- rewind (Round B B1) ---
-    SNAPSHOT = "SNAPSHOT"  # mjSTATE-exact snapshot()/restore()
     # --- model introspection (no second capability enum) ---
     MODEL_ADDRESSES = "MODEL_ADDRESSES"  # qpos/dof/geom/actuator ids
     MODEL_MASS_INERTIA = "MODEL_MASS_INERTIA"  # compiled mass/inertia

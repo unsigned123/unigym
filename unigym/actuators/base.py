@@ -17,10 +17,7 @@ laws subclass + ``@register``):
   target vector once per control step (held constant across the substeps,
   the audited no-interpolation semantics);
 * ``step(model, data)`` -- the backend calls once per sim substep; the
-  law writes only its own ctrl slots;
-* ``snapshot_internal()/restore_internal()`` -- stateful-law rewind face;
-  the built-ins are stateless and the defaults are no-ops (the snapshot's
-  mjSTATE ctrl bits already carry the whole write face).
+  law writes only its own ctrl slots.
 
 Import face stays numpy-only (mujoco imports lazily inside ``bind``), so
 the registry and config validation unit-test on hosts without mujoco.
@@ -142,8 +139,8 @@ class ActuatorBase:
 
     Subclasses declare ``config_keys`` (the group-spec fields they accept;
     unknown keys fail fast with the legal set) and implement ``step`` plus
-    the ``_on_bind`` hook.  The base owns joint/slot resolution, target
-    feeding and the stateless rewind defaults.
+    the ``_on_bind`` hook.  The base owns joint/slot resolution and target
+    feeding.
     """
 
     #: set by ``@register``
@@ -318,22 +315,6 @@ class ActuatorBase:
     def step(self, model, data) -> None:
         """One sim substep: compute + write this law's ctrl slots."""
         raise NotImplementedError(f"{type(self).__name__} must implement step(model, data)")
-
-    def snapshot_internal(self):
-        """Stateful-law rewind payload.
-
-        ``None`` = stateless: the mjSTATE ctrl bits already carry the
-        full write face.
-        """
-        return None
-
-    def restore_internal(self, state) -> None:
-        """Rewind counterpart of :meth:`snapshot_internal`."""
-        if state is not None:
-            raise ValueError(
-                f"{self.type_name} actuator returned no internal state at "
-                f"snapshot time but restore got {type(state).__name__}"
-            )
 
     def _require_bound(self) -> None:
         if not self._bound:
