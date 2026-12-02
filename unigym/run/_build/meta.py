@@ -22,7 +22,6 @@ from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
 from unigym.contacts.config import parse_contact_config
 from unigym.core.identity import build_run_identity, initializer_reset_seed
-from unigym.director.config import parse_director_config
 from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
 from unigym.packs.actuators import materialize_pack_actuators
@@ -62,7 +61,6 @@ if TYPE_CHECKING:
     from unigym.backends.compose import BackendRuntime
     from unigym.commands.base import CommandSampler
     from unigym.core.identity import RunIdentity
-    from unigym.director.config import DirectorConfig
     from unigym.io.writer import ShardWriter
     from unigym.packs.loader import PackLoader
     from unigym.recorder import Recorder
@@ -145,7 +143,6 @@ class _BuildSections:
     loader: PackLoader | None
     bridge_config: BridgeConfig | None
     recorder_config: RecorderConfig
-    director_config: DirectorConfig | None
     events_config: EventsConfig | None
     sink_plan: SinkChain
 
@@ -212,9 +209,6 @@ def _parse_build_sections(
         else None
     )
     recorder_config = parse_recorder_config(cfg.get("recorder"), config_path=spec.config_path)
-    director_config = parse_director_config(
-        cfg.get("director"), direct=spec.direct, config_path=spec.config_path
-    )
     events_config = parse_events_config(cfg.get("randomization"), config_path=spec.config_path)
     # Normalize the sink selection and resolve every custom factory BEFORE any
     # engine allocation: a bad import path must fail here, never after a
@@ -247,7 +241,6 @@ def _parse_build_sections(
         loader=loader,
         bridge_config=bridge_config,
         recorder_config=recorder_config,
-        director_config=director_config,
         events_config=events_config,
         sink_plan=sink_plan,
     )
@@ -385,7 +378,7 @@ def _build_primary(
         camera_config,
         contact_config,
         sections.recorder_config,
-        sections.director_config,
+        None,
         sections.events_config,
         robot["articulation_body_sets"],
         robot["contact_assets"],
@@ -505,14 +498,6 @@ def _build_sync_stack(
     )
     print(f"[collect] terminations: {term_group.names} " f"(mode={term_group.mode})", flush=True)
 
-    # label single-writer: the run process stamps its OWN
-    # ledger with the display label (pid-aware, no-op without a ledger
-    # -- CLI runs keep the label in meta.json only); failures are
-    # swallowed by the mutation face (bookkeeping never kills a run).
-    if spec.label:
-        from unigym.daemon import runrec as _runrec
-
-        _runrec.set_label(out_dir, os.getpid(), spec.label)
     from unigym.adapters.base import Adapter
 
     meta: _RunMeta = {
@@ -621,7 +606,7 @@ def _build_sync_stack(
         primary.seed,
         primary.built["command_dim"],
         primary.sensing["contact_manager"],
-        sections.director_config,
+        None,
         values.publisher("sink"),
         sections.sink_plan,
         action_groups=primary.effective_groups,
@@ -639,10 +624,6 @@ def _build_sync_stack(
         out_dir,
         sinks["metrics_source"],
         sinks["sink"],
-        sinks["timeline"],
-        sinks["director"],
-        sinks["event_log"],
-        sinks["watch_specs"],
         sinks["stop_when"],
         primary.num_envs,
         sync=sync,
@@ -670,15 +651,10 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
     if sampler is not None:
         sampler.bind_env(env)
         sampler.bind_values(stack.values)
-    # the store joins the checkpoint payload once (runner-owned provider);
-    # its values persist until overwritten -- no automatic clear/reset.
-    stack.wiring["rewind_providers"].append(stack.values)
-
     # The one default SyncRunner owns the policy output stack.  It receives
     # every constructed resource exactly once; the returned _LiveRun adopts
     # that same runner instead of storing a second copy.
     from unigym.runner.sync import SyncRunner, _adapter_joint_targets_for
-    from unigym.runtime.rewind_providers import RunnerLifecycleProvider
 
     runner_cfg = spec.runner
     runner = SyncRunner.from_build(
@@ -693,7 +669,7 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         recorder=stack.recorder,
         replay=stack.wiring["replay"],
         values=stack.values,
-        rewind_providers=stack.wiring["rewind_providers"],
+        rewind_providers=[],
         stop_when=stack.wiring["stop_when"],
         run_identity=primary.identity,
         adapter_groups=primary.adapter_groups,
@@ -707,7 +683,6 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         ),
         control_dt=primary.policy_dt,
     )
-    stack.wiring["rewind_providers"].append(RunnerLifecycleProvider(runner))
     return runner
 
 

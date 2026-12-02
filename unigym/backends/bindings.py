@@ -11,12 +11,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from unigym.capabilities.traits import CANONICAL_BACKENDS, ModelEditField
-
-if TYPE_CHECKING:
-    from unigym.query.facade import QueryBackend
 
 __all__ = ["BACKEND_BINDINGS", "BackendBindings", "ModelEditProvider"]
 
@@ -37,7 +34,7 @@ class BackendBindings:
     env_class: Callable[[], type] | None = None
     model_provider: Callable[[], Callable[[], Any]] | None = None
     model_edit_provider: ModelEditProvider | None = None
-    query_backend: Callable[[], QueryBackend] | None = None
+    query_backend: Callable[[], object] | None = None
     model_handle: Callable[[], Callable[[object], object | None]] | None = None
     prop_backend: Callable[[], object] | None = None
     camera_backend: Callable[[], Callable[..., object]] | None = None

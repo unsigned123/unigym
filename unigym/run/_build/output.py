@@ -1,4 +1,4 @@
-"""Writer, logger, values and sink composition for a live run."""
+"""Writer, logger and explicit sink composition for a live run."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from unigym.runner.sinks.selection import (
     sink_stop_when,
 )
 from unigym.sink import Sink
-from unigym.watchers.config import load_watch_specs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -25,8 +24,6 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.contacts.manager import ContactManager
     from unigym.core.identity import RunIdentity
-    from unigym.director import Director
-    from unigym.director.config import DirectorConfig
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
     from unigym.logger import DataCollectLogger
@@ -35,19 +32,14 @@ if TYPE_CHECKING:
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import MetricsSource
     from unigym.values import ValuePublisher
-    from unigym.watchers.timeline import EventLog, TimelineSink
 
     from ._shared import RunEnv
 
 
 class _SinkBundle(TypedDict):
-    director: Director | None
     sink: Sink
-    timeline: TimelineSink
-    event_log: EventLog
     metrics_source: MetricsSource | None
     stop_when: Callable[[], bool] | None
-    watch_specs: list[dict[str, JsonValue]] | None
 
 
 def _build_sinks(
@@ -68,51 +60,16 @@ def _build_sinks(
     seed: int,
     command_dim: int,
     contact_manager: ContactManager | None,
-    director_config: DirectorConfig | None,
+    director_config: object | None,
     values: ValuePublisher,
     sink_plan: SinkChain,
     run_identity: RunIdentity,
     action_groups: Sequence[OrderedActionGroup] = (),
 ) -> _SinkBundle:
-    """Step 5: director + timeline + explicit sink composition.
+    """Build exactly the declared sink chain (no director/timeline/watchers)."""
+    del cfg, contact_manager, director_config
 
-    The caller normalizes ``sinks:`` / ``sink:`` / the absent default into one
-    ordered :class:`SinkChain`; this function builds exactly that chain.  The
-    run identity is computed once by the build and handed to every custom sink;
-    the env is never stamped with it.
-    """
-    from unigym.backends.compose import backend_runtime
     from unigym.runner.sinks import FanOutSink
-
-    # director (before the sinks so a directed run can label episodes):
-    # status_fn wires in after the bridge exists
-    director: Director | None = None
-    if director_config is not None:
-        from unigym.director import Director
-
-        director = Director(
-            env=env,
-            contact_manager=contact_manager,
-            config=director_config,
-            out_dir=out_dir,
-            director_ops=backend_runtime(spec.backend).bindings.director_ops,
-        )
-
-    # timeline (§3): the unified events.jsonl stream + shared writer
-    # (read-only observers -- zero perturbation of recording/physics)
-    from unigym.watchers import EventLog, TimelineSink
-
-    watch_specs: list[dict[str, JsonValue]] | None = None
-    if spec.watch:
-        watch_specs = load_watch_specs(spec.watch)  # fail-fast, pre-mount
-        print(
-            f"[collect] watchers born-armed: {len(watch_specs)} " f"from {spec.watch}", flush=True
-        )
-    event_log = EventLog(out_dir)
-    timeline = TimelineSink(
-        event_log, contact_keys=(contact_manager.keys() if contact_manager is not None else [])
-    )
-
     from unigym.runner.sinks.declarations import SinkContext, build_custom_sink
 
     built_sinks: list[Sink] = []
@@ -169,20 +126,13 @@ def _build_sinks(
     for child in built_sinks:
         stop_when = combine_stop(stop_when, sink_stop_when(child))
     sink = primary_sink
-    # adapter-provided diagnostics sinks (generic hook, engine stays
-    # adapter-agnostic): mounted AHEAD of the standard chain so extra keys
-    # they write land before the standard sinks buffer the same step
     for extra_sink in adapter.extra_sinks(env, out_dir):
         sink = FanOutSink(extra_sink, sink)
     return {
-        "director": director,
         "sink": sink,
-        "timeline": timeline,
-        "event_log": event_log,
         "metrics_source": next(
             (feed for child in built_sinks if (feed := metrics_source_for(child)) is not None),
             None,
         ),
         "stop_when": stop_when,
-        "watch_specs": watch_specs,
     }

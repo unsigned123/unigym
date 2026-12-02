@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from unigym.cameras.manager import CameraManager
     from unigym.contacts.config import ContactConfig
     from unigym.contacts.manager import ContactManager
-    from unigym.director.config import DirectorConfig
     from unigym.env.obs import ObservationConfig
     from unigym.props.base import PropManager
     from unigym.recorder import Recorder
@@ -44,7 +43,7 @@ def _build_sensing(
     camera_config: CameraConfig,
     contact_config: ContactConfig | None,
     recorder_config: RecorderConfig,
-    director_config: DirectorConfig | None,
+    director_config: object | None,
     events_config: EventsConfig | None,
     articulation_body_sets: Mapping[str, Mapping[str, tuple[str, ...]]],
     contact_assets: Mapping[str, str],
@@ -137,13 +136,7 @@ def _build_sensing(
     # injection (gripper mocap body + weld slots) happens pre-compile;
     # without --direct it stays None and the model is byte-identical.
     director_cfg: dict[str, JsonValue] | None = None
-    if director_config is not None:
-        director_cfg = director_config.to_env_cfg()
-        print(
-            "[collect] director mode ON (--direct): direct.* commands "
-            "enabled; episodes touched by commands are marked directed",
-            flush=True,
-        )
+    del director_config
     events_cfg: object | None = None
     if events_config is not None:
         events_cfg = build_events(

@@ -23,14 +23,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 
 from .._typing import JsonValue
 from ..env.obs import ObsSnapshot
-from ..query.facade import Query
 from ..runtime.controllers import (
     ArticulationRuntime,
     ControlKey,
@@ -40,8 +38,6 @@ from ..runtime.controllers import (
     build_control_plan,
 )
 
-if TYPE_CHECKING:
-    from .query import EvalQuery
 
 __all__ = [
     "EnvView",
@@ -129,7 +125,7 @@ class EnvView:
         num_envs: int,
         device: str | torch.device = "cpu",
         backend: str = "unknown",
-        query_factory: Callable[[], Query] | None = None,
+        query_factory: Callable[[], object] | None = None,
         articulations: Mapping[str, ArticulationRuntime] | None = None,
         controls: Mapping[ControlKey, ControlRuntime] | None = None,
     ) -> None:
@@ -186,7 +182,7 @@ class EnvView:
         )
         self._art_names = tuple(sorted(self._articulations))
         self._parent: EnvView | None = None
-        self._query: EvalQuery | None = None
+        self._query: object | None = None
         self._closed = False
 
     # ---- lifetime ------------------------------------------------------- #
@@ -285,34 +281,13 @@ class EnvView:
         return self._query_factory is not None
 
     @property
-    def query(self) -> EvalQuery:
-        """The lazy, read-only query adapter.
-
-        Raises:
-            EvalQueryUnavailableError: The boundary has no runtime query; use
-                :meth:`record`/:meth:`obs` instead.
-            EvalViewStaleError: The view is closed.
-        """
+    def query(self) -> object:
+        """Runtime query was removed with the N1 neutral surface."""
         self._ensure_open()
-        if self._query_factory is None:
-            raise EvalQueryUnavailableError(
-                f"backend {self._backend!r} exposes no runtime query at this "
-                f"evaluation boundary; use record()/obs() instead"
-            )
-        cached = self._query
-        if cached is None:
-            try:
-                raw = self._query_factory()
-            except NotImplementedError as exc:
-                raise EvalQueryUnavailableError(
-                    f"backend {self._backend!r} does not provide a runtime query "
-                    f"at this evaluation boundary; use record()/obs() instead"
-                ) from exc
-            from .query import EvalQuery as _EvalQuery
-
-            cached = _EvalQuery(self, raw)
-            self._query = cached
-        return cached
+        raise EvalQueryUnavailableError(
+            f"backend {self._backend!r} exposes no runtime query: the N1 "
+            "neutral surface has no query face; use record()/obs() instead"
+        )
 
     # ---- scoped reads --------------------------------------------------- #
     def _selection(self) -> torch.Tensor | None:

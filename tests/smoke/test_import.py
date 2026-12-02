@@ -28,7 +28,6 @@ def test_evaluation_public_names_resolve():
         "EnvStepContext",
         "EnvView",
         "EvalContext",
-        "EvalQuery",
         "EvalQueryUnavailableError",
         "EvalViewError",
         "EvalViewStaleError",

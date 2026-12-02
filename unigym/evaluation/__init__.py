@@ -21,14 +21,12 @@ from .context import (
     EvalViewError,
     EvalViewStaleError,
 )
-from .query import EvalQuery
 from .step import EnvStepContext
 
 __all__ = [
     "EnvStepContext",
     "EnvView",
     "EvalContext",
-    "EvalQuery",
     "EvalQueryUnavailableError",
     "EvalViewError",
     "EvalViewStaleError",

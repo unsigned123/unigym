@@ -345,10 +345,8 @@ name = "neutral layers never import backends"
 type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
-    "unigym.model",
     "unigym.cameras",
     "unigym.contacts",
-    "unigym.director",
     # Only the truly neutral run modules; run.build/run.api are composition.
     "unigym.run.spec",
     "unigym.runner.sinks.declarations",
@@ -419,7 +417,6 @@ source_modules = [
   "unigym.cameras.config",
   "unigym.contacts.config",
   "unigym.recorder.config",
-  "unigym.director.config",
   "unigym.runtime.bridge_config",
   "unigym.runtime.randomization",
 ]

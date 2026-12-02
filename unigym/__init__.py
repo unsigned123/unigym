@@ -11,14 +11,12 @@ Quickstart (no doctest markers on purpose)::
     with unigym.Run.from_config(
         "config/simple/simple_pick_scripted_mj.yaml", runner="sync"
     ) as run:
-        print(run.env.model.joints.names())  # static IR (no runner needed)
         print(next(iter(run.env.controls.values())).name)  # controls by identity
         result = run.step()                  # builds the live env on demand
         print(result.t, result.obs.keys())
 
-Use ``run.env.model`` for the frozen model IR; typed runtime reads are available
-from ``run.env.query``, and ``run.step`` / ``run.steps`` drive the
-``runner`` kind fixed at construction (``sync`` or ``external``).
+``run.step`` / ``run.steps`` drive the ``runner`` kind fixed at construction
+(``sync`` or ``external``).  The legacy model/query surfaces are retired.
 """
 
 from __future__ import annotations
@@ -43,13 +41,6 @@ __all__ = [
     "ConfigError",
     "BackendError",
     "CapabilityError",
-    "ModelIRError",
-    "StaleModelError",
-    "UnknownExtensionError",
-    "Control",
-    "Observation",
-    "Simulation",
-    "SimulationBuilder",
 ]
 
 _LAZY = {
@@ -68,13 +59,6 @@ _LAZY = {
     "ConfigError": ("unigym.errors", "ConfigError"),
     "BackendError": ("unigym.errors", "BackendError"),
     "CapabilityError": ("unigym.errors", "CapabilityError"),
-    "ModelIRError": ("unigym.model.errors", "ModelIRError"),
-    "StaleModelError": ("unigym.model.errors", "StaleModelError"),
-    "UnknownExtensionError": ("unigym.model.errors", "UnknownExtensionError"),
-    "Control": ("unigym.sim", "Control"),
-    "Observation": ("unigym.sim", "Observation"),
-    "Simulation": ("unigym.sim", "Simulation"),
-    "SimulationBuilder": ("unigym.sim", "SimulationBuilder"),
 }
 
 
@@ -88,14 +72,8 @@ if TYPE_CHECKING:
         ConfigError,
         UniGymError,
     )
-    from unigym.model.errors import (
-        ModelIRError,
-        StaleModelError,
-        UnknownExtensionError,
-    )
     from unigym.run.api import Run, load
     from unigym.scenes.terrain import Terrain
-    from unigym.sim import Control, Observation, Simulation, SimulationBuilder
     from unigym.sink import Sink
     from unigym.world import Box, Capsule, Cylinder, Plane, Sphere, World
 

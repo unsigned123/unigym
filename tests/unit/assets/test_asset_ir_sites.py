@@ -53,12 +53,6 @@ def test_site_quat_rejects_a_quaternion_whose_norm_overflows() -> None:
         Site("handle", quat=(1e308, 1e308, 1e308, 1e308))
 
 
-def test_to_model_ir_copies_the_site_quat() -> None:
-    model = _asset().to_model_ir()
-
-    assert tuple(model.sites["handle"].quat) == pytest.approx((_HALF, 0.0, 0.0, _HALF))
-
-
 def test_scaling_preserves_rotation_and_scales_position_and_size() -> None:
     scaled = scale_asset_definition(_asset(), (2.0, 2.0, 2.0))
 
