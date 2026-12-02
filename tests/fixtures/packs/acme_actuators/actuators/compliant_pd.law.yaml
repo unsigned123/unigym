@@ -6,8 +6,8 @@ gains:
   required: [kp, kd]
 parts: forbidden
 drives: [position_pd]
-backends: [mujoco, mjwarp]
+backends: [mujoco]
 compiled_plant: {}
-backend_owned_limits: [mujoco, mjwarp]
+backend_owned_limits: [mujoco]
 command: forbidden
 implementation: required

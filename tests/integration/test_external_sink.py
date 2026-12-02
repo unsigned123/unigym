@@ -93,11 +93,12 @@ def _drive(runner: Runner, *, total_steps: int, stop_when) -> None:
     runner.sink.on_run_end()
 
 
-def _write_tiny_pack(root: Path) -> None:
-    """Write one content pack whose robot profile matches the tiny-arm MJCF."""
+def _write_tiny_pack(root: Path, mjcf: Path) -> None:
+    """Write one content pack whose robot profile points at the tiny-arm MJCF."""
     robot = {
         "schema": "unigym.robot/1",
         "name": "tiny_pack.tiny_arm",
+        "assets": {"mjcf": str(mjcf)},
         "joint_sets": {"body": list(JOINTS)},
         "default_joint_pos": {"shoulder": 0.1, "elbow": -0.2},
         "base_body": "base",
@@ -138,28 +139,25 @@ def _write_tiny_pack(root: Path) -> None:
     )
 
 
+def _primary_sink(run: Run) -> object:
+    """The primary consumer sink below the bridge fan-out."""
+    from unigym.runner.sinks import FanOutSink
+
+    outer = run.runner.sink
+    assert isinstance(outer, FanOutSink)
+    return outer.sinks[0]
+
+
 def _external_sink(run: Run) -> ExternalSink:
-    """The custom sink is its own provider, so discovery proves it was mounted."""
-    providers = [
-        provider
-        for provider in run.runner.rewind_providers
-        if getattr(provider, "name", None) == ExternalSink.name
-    ]
-    assert len(providers) == 1, [getattr(p, "name", None) for p in run.runner.rewind_providers]
-    sink = providers[0]
+    """The mounted custom sink is the primary consumer below the bridge."""
+    sink = _primary_sink(run)
     assert isinstance(sink, ExternalSink)
     return sink
 
 
 def _terminal_request_sink(run: Run) -> TerminalRequestSink:
-    """The custom sink is its own provider, so discovery proves it was mounted."""
-    providers = [
-        provider
-        for provider in run.runner.rewind_providers
-        if getattr(provider, "name", None) == TerminalRequestSink.name
-    ]
-    assert len(providers) == 1, [getattr(p, "name", None) for p in run.runner.rewind_providers]
-    sink = providers[0]
+    """The mounted terminal-request sink is the primary consumer."""
+    sink = _primary_sink(run)
     assert isinstance(sink, TerminalRequestSink)
     return sink
 
@@ -187,7 +185,7 @@ def _assert_lifecycle(sink: ExternalSink, runner: Runner) -> None:
 def test_collect_custom_sink_config_key_runs_the_full_lifecycle(tmp_path: Path) -> None:
     """A config-key ``sink`` override sees every callback and stops after two episodes."""
     run = Run(
-        world=World.base(mjcf=_floor_world(tmp_path)),
+        world=World.flat(),
         robot=_profile(),
         backend="mujoco",
         observations={"robot": ["tiny"]},
@@ -218,7 +216,7 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
 ) -> None:
     """A YAML ``sink.factory`` path builds the same sink outside core code."""
     pack_root = tmp_path / "tiny_pack"
-    _write_tiny_pack(pack_root)
+    _write_tiny_pack(pack_root, tiny_mjcf)
     runtime = discover([pack_root])
     config_path = tmp_path / "run.yaml"
     config = {
@@ -231,7 +229,6 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
             "sim_dt": 0.005,
         },
         "collect": {"steps": STEPS, "shard_steps": 100},
-        "world_base": {"mjcf": str(tiny_mjcf)},
         "adapter": {"name": "manual"},
         "command": {"name": "fixed", "dim": 0, "values": []},
         "articulations": [{"name": "tiny", "params": {"profile": "tiny_pack.tiny_arm"}}],
@@ -251,6 +248,7 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
             "options": {"target_episodes": 2, "terminal_after_steps": 2},
         },
     }
+    config.update(World.flat().fragment())
     config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
 
     run = Run.from_config(
@@ -275,7 +273,7 @@ def test_collect_custom_sink_config_factory_runs_the_full_lifecycle(
 def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
     """A real tiny-arm run ends env 0 from the sink, then resets it normally."""
     run = Run(
-        world=World.base(mjcf=_floor_world(tmp_path)),
+        world=World.flat(),
         robot=_profile(),
         backend="mujoco",
         observations={"robot": ["tiny"]},
@@ -318,7 +316,7 @@ def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
 def test_manual_terminate_and_reset_on_the_output_runner(tmp_path: Path) -> None:
     """A manual terminate closes the row until an explicit reset reopens it."""
     run = Run(
-        world=World.base(mjcf=_floor_world(tmp_path)),
+        world=World.flat(),
         robot=_profile(),
         backend="mujoco",
         observations={"robot": ["tiny"]},
@@ -363,7 +361,7 @@ def test_manual_terminate_and_reset_on_the_output_runner(tmp_path: Path) -> None
 def test_custom_sink_builds_without_a_pack_runtime(tmp_path: Path) -> None:
     """A custom sink owns its control flow and needs no pack runtime."""
     run = Run(
-        world=World.base(mjcf=_floor_world(tmp_path)),
+        world=World.flat(),
         robot=_profile(),
         backend="mujoco",
         observations={"robot": ["tiny"]},

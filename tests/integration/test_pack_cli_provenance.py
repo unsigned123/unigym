@@ -78,5 +78,7 @@ def test_pack_list_json_matches_pack_set_projection(monkeypatch: pytest.MonkeyPa
 
     runtime = discover(entry_points=True)
     assert document["packs"] == _pack_set_projection(runtime)
-    assert [row["name"] for row in document["packs"]] == ["acme_content", "acme_code"]
-    assert {row["origin"]["discovered_by"] for row in document["packs"]} == {"env:UNIGYM_PACKS"}
+    explicit = [
+        row for row in document["packs"] if row["origin"]["discovered_by"] == "env:UNIGYM_PACKS"
+    ]
+    assert [row["name"] for row in explicit] == ["acme_content", "acme_code"]

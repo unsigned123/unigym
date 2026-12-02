@@ -17,6 +17,7 @@ import pytest
 
 from unigym._typing import JsonValue
 from unigym.errors import ConfigError
+from unigym.world import World
 
 if TYPE_CHECKING:
     from unigym.run.api import Run
@@ -55,6 +56,7 @@ def _run_declaration(
     steps: int = _STEPS,
     runner: str = "sync",
     missing_world: bool = False,
+    world: World | None = None,
 ) -> Run:
     """Build a tiny-arm declaration without running it."""
     from unigym.actuators.ir import ActuationGroup
@@ -64,9 +66,8 @@ def _run_declaration(
     from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
     from unigym.world import World
 
-    world = world_dir / ("missing_world.xml" if missing_world else "world.xml")
-    if not missing_world:
-        world.write_text(_FLOOR_XML, encoding="utf-8")
+    world_decl = world if world is not None else World.flat()
+    del missing_world
     profile = RobotProfile(
         name="tiny",
         joint_sets={"body": _JOINTS},
@@ -103,7 +104,7 @@ def _run_declaration(
     if sinks is not None:
         overrides["sinks"] = sinks
     return Run(
-        world=World.base(mjcf=world),
+        world=world_decl,
         robot=profile,
         backend="mujoco",
         observations={"robot": ["tiny"]},
@@ -140,9 +141,7 @@ def _primary_sink(run: Run) -> object:
 
     outer = run.runner.sink
     assert isinstance(outer, FanOutSink)
-    timeline_chain = outer.sinks[0]
-    assert isinstance(timeline_chain, FanOutSink)
-    return timeline_chain.sinks[0]
+    return outer.sinks[0]
 
 
 def build_and_run_default_collect(world_dir: Path) -> None:
@@ -361,9 +360,15 @@ def test_default_collect_summary_matches_an_explicit_collect_selection(
     tmp_path: Path,
 ) -> None:
     """The absent-selection default and ``sinks: [{kind: collect}]`` agree."""
-    default_collect = _find_collect_summary(_run_zero_actions(_run_declaration(tmp_path, steps=1)))
+    default_world = World.flat()
+    selected_world = World.flat()
+    default_collect = _find_collect_summary(
+        _run_zero_actions(_run_declaration(tmp_path, steps=1, world=default_world))
+    )
     selected_collect = _find_collect_summary(
-        _run_zero_actions(_run_declaration(tmp_path, steps=1, sinks=[{"kind": "collect"}]))
+        _run_zero_actions(
+            _run_declaration(tmp_path, steps=1, sinks=[{"kind": "collect"}], world=selected_world)
+        )
     )
 
     assert default_collect is not None

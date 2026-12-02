@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## v0.111.0 - Unreleased
+
+Breaking: the N1 core executes one neutral MuJoCo path.
+
+- `mujoco` is the only canonical backend. MuJoCo Warp and Isaac Lab backends,
+  their CI lanes/jobs and their test directories were removed.
+- `NeutralEnv` is the sole MuJoCo `EnvBackend`, composed over the neutral
+  `unigym.backend_contract.Backend`. The old MuJoCo env and shared mjfamily
+  paths are gone.
+- The internal `unigym.backends.mujoco_next` package was promoted to
+  `unigym.backends.mujoco`; its tests were renamed accordingly.
+- Camera, contact-group, prop, director, rewind, model-IR, query, native
+  handle, watchers, daemon, trace and simulation-facade surfaces were removed
+  from the neutral path. Removed CLI commands fail fast with a teaching error
+  instead of importing a deleted module.
+- `EnvBackend` is trimmed to the neutral surface: one articulation in N1,
+  explicit state writes, named-action stepping, typed observations and a
+  tensor-only record. Unsupported features fail before engine construction.
+- CI, `ci/compat.toml`, test selectors, marker tables and documentation now
+  describe only the `d0`, `integration` and `mujoco` lanes.
+
 
 Breaking: config blueprint vocabulary is unified as `XxxConfig`.
 

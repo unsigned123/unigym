@@ -1,4 +1,4 @@
-"""Import isolation: ``unigym`` and ``unigym.sim`` stay engine-free."""
+"""Import isolation: ``unigym`` stays engine-free and the removed sim face is gone."""
 
 from __future__ import annotations
 
@@ -11,12 +11,11 @@ _HEAVY_ROOTS = frozenset({"torch", "mujoco", "isaaclab", "omni", "warp"})
 
 
 @pytest.mark.subprocess
-def test_import_unigym_and_sim_load_no_heavy_backend() -> None:
-    """A fresh interpreter importing both namespaces loads no engine/torch."""
+def test_import_unigym_loads_no_heavy_backend() -> None:
+    """A fresh interpreter importing ``unigym`` loads no engine/torch."""
     code = (
         "import sys\n"
         "import unigym\n"
-        "import unigym.sim\n"
         "heavy = sorted(m for m in sys.modules if m.split('.')[0] in "
         f"{sorted(_HEAVY_ROOTS)!r})\n"
         "assert not heavy, heavy\n"
@@ -28,17 +27,17 @@ def test_import_unigym_and_sim_load_no_heavy_backend() -> None:
 
 
 @pytest.mark.subprocess
-def test_lazy_public_sim_names_resolve_without_a_backend() -> None:
-    """The top-level lazy facade names resolve without importing an engine."""
+def test_removed_sim_facade_is_not_importable() -> None:
+    """The experimental simulation facade was removed with the non-neutral path."""
     code = (
-        "import sys\n"
-        "import unigym\n"
-        "assert unigym.Control.position_pd is not None\n"
-        "assert unigym.SimulationBuilder is not None\n"
-        "assert unigym.sim.SIM_API_VERSION == 4\n"
-        "heavy = sorted(m for m in sys.modules if m.split('.')[0] in "
-        f"{sorted(_HEAVY_ROOTS)!r})\n"
-        "assert not heavy, heavy\n"
+        "import importlib.util\n"
+        "assert importlib.util.find_spec('unigym.sim') is None\n"
+        "try:\n"
+        "    import unigym.sim\n"
+        "except ModuleNotFoundError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise AssertionError('unigym.sim is importable')\n"
     )
 
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

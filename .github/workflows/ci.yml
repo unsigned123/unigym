@@ -55,7 +55,7 @@ jobs:
       - name: Hard gates and ratchets
         run: |
           .venv/bin/python tools/ci/check_pyright.py \
-            --hard pyrightconfig.api.json pyrightconfig.model.json pyrightconfig.scene.json
+            --hard pyrightconfig.api.json pyrightconfig.scene.json
 
   types-main-report:
     name: pyright main report (non-blocking)
@@ -138,82 +138,6 @@ jobs:
         run: uv sync --frozen --extra dev
       - name: Run mujoco lane
         run: .venv/bin/python tools/ci/run_lane.py --lane mujoco
-
-  backend-mjwarp:
-    name: backend mjwarp (CPU)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      CUDA_VISIBLE_DEVICES: ""
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - uses: astral-sh/setup-uv@v6
-      - name: Install headless GL
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgles2 libosmesa6-dev libgl1
-      - name: Install dev + warp environment
-        run: uv sync --frozen --extra dev --extra warp
-      - name: Run mjwarp lane
-        run: .venv/bin/python tools/ci/run_lane.py --lane mjwarp
-
-  isaaclab2:
-    name: backend isaaclab2 (self-hosted)
-    if: ${{ vars.UNIGYM_RUN_ISAACLAB2 == 'true' }}
-    runs-on: [self-hosted, isaaclab2]
-    timeout-minutes: 60
-    env:
-      UNIGYM_ISAACLAB2_ENV: ${{ vars.UNIGYM_ISAACLAB2_ENV }}
-      UNIGYM_TEST_PACKS_WHEELHOUSE: ${{ vars.UNIGYM_TEST_PACKS_WHEELHOUSE }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install test packs
-        run: |
-          test -n "$UNIGYM_TEST_PACKS_WHEELHOUSE"
-          CONDA="${UNIGYM_CONDA_EXE:-conda}"
-          "$CONDA" run --no-capture-output -n "$UNIGYM_ISAACLAB2_ENV" \
-            python -m pip install --no-deps \
-            "$UNIGYM_TEST_PACKS_WHEELHOUSE"/unigym_test_packs-*.whl \
-            "$UNIGYM_TEST_PACKS_WHEELHOUSE"/unigym_test_pack_isaaclab_cartpole-*.whl \
-            "$UNIGYM_TEST_PACKS_WHEELHOUSE"/unigym_test_pack_g1-*.whl
-      - name: Run isaaclab2 lane
-        run: python3 tools/ci/run_lane.py --lane isaaclab2
-
-  isaaclab3_physx:
-    name: backend isaaclab3_physx (self-hosted)
-    if: ${{ vars.UNIGYM_RUN_ISAACLAB3_PHYSX == 'true' }}
-    runs-on: [self-hosted, isaaclab3_physx]
-    timeout-minutes: 60
-    env:
-      UNIGYM_ISAACLAB3_PHYSX_ENV: ${{ vars.UNIGYM_ISAACLAB3_PHYSX_ENV }}
-      UNIGYM_TEST_PACKS_WHEELHOUSE: ${{ vars.UNIGYM_TEST_PACKS_WHEELHOUSE }}
-      OMNI_KIT_ACCEPT_EULA: "YES"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install test packs
-        run: |
-          test -n "$UNIGYM_TEST_PACKS_WHEELHOUSE"
-          CONDA="${UNIGYM_CONDA_EXE:-conda}"
-          "$CONDA" run --no-capture-output -n "$UNIGYM_ISAACLAB3_PHYSX_ENV" \
-            python -m pip install --no-deps \
-            "$UNIGYM_TEST_PACKS_WHEELHOUSE"/unigym_test_packs-*.whl \
-            "$UNIGYM_TEST_PACKS_WHEELHOUSE"/unigym_test_pack_isaaclab_cartpole-*.whl
-      - name: Check recorder encoder
-        run: |
-          CONDA="${UNIGYM_CONDA_EXE:-conda}"
-          "$CONDA" run --no-capture-output -n "$UNIGYM_ISAACLAB3_PHYSX_ENV" \
-            python -c "import imageio_ffmpeg"
-      - name: Run isaaclab3_physx lane
-        run: python3 tools/ci/run_lane.py --lane isaaclab3_physx
 
   imports:
     name: import contracts

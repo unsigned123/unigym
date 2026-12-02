@@ -77,7 +77,7 @@ def _run(
 ) -> Run:
     """One tiny-arm run over the real MuJoCo backend."""
     return Run(
-        world=World.base(mjcf=_floor_world(tmp_path)),
+        world=World.flat(),
         robot=_profile(),
         backend="mujoco",
         observations={"robot": ["tiny"]},
@@ -175,7 +175,6 @@ def test_external_run_with_a_sink_config_fails_fast(tmp_path: Path) -> None:
         "run_name": "external-sink",
         "seed": 0,
         "env": {"backend": "mujoco", "num_envs": 1},
-        "world_base": {"mjcf": "model.xml"},
         "collect": {"steps": 1},
         "articulations": [{"name": "arm", "joints": [{"name": "shoulder"}]}],
         "action_spec": [
@@ -191,6 +190,7 @@ def test_external_run_with_a_sink_config_fails_fast(tmp_path: Path) -> None:
         "observations": {"robot": ["arm"]},
         "sinks": [{"kind": "collect"}],
     }
+    cfg.update(World.flat().fragment())
     run = Run(cfg, runner="external")
     try:
         with pytest.raises(ConfigError, match="runner='external' owns no output"):

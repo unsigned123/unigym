@@ -1,11 +1,4 @@
-"""Run session baseline: one live Run, cached query, stable env and model.
-
-These tests pin the public session behavior that must survive the Run
-ownership refactor: ``build()`` returns the run itself, ``env`` and the
-runtime ``query`` handle keep their identity across reads, ``model`` is the
-env's ``ModelSet`` and remains readable after close, and ``close()`` is
-idempotent.
-"""
+"""Run session baseline: one live Run over the neutral env, stable identity."""
 
 from __future__ import annotations
 
@@ -16,9 +9,7 @@ import torch
 
 from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
-from unigym.capabilities.specs import backend_spec
-from unigym.capabilities.traits import Trait
-from unigym.query.errors import QueryStaleError
+from unigym.env.neutral import NeutralEnv
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
 from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
@@ -63,23 +54,11 @@ def _profile() -> RobotProfile:
     )
 
 
-def _floor_world(tmp_path: Path) -> Path:
-    """A minimal declarable world; the robot profile supplies the arm."""
-    path = tmp_path / "world.xml"
-    path.write_text(
-        '<mujoco model="floor"><worldbody>'
-        '<geom name="world_floor" type="plane" size="2 2 0.1"/>'
-        "</worldbody></mujoco>",
-        encoding="utf-8",
-    )
-    return path
-
-
 @pytest.fixture
-def run(tmp_path: Path):
-    """An unbuilt Run over the tiny CPU arm; the fixture owns its closure."""
+def run() -> Run:
+    """An unbuilt Run over the tiny CPU arm and a neutral flat ground."""
     run = Run(
-        world=World.base(mjcf=_floor_world(tmp_path)),
+        world=World.flat(),
         robot=_profile(),
         backend="mujoco",
         observations={"robot": ["tiny"]},
@@ -119,26 +98,9 @@ def test_built_run_exposes_its_resolved_build_paths(run: Run) -> None:
     assert Path(built.out_dir).is_dir()
 
 
-def test_env_query_is_one_cached_handle(run: Run) -> None:
-    """The env query handle is one cached object across reads."""
-    built = run.build(inspect=True)
-
-    assert built is run
-    assert run.env.query is run.env.query
-
-
-def test_env_model_is_the_model_set_and_survives_close(run: Run) -> None:
-    """The env's model is its ModelSet and stays readable after close."""
-    run.build(inspect=True)
-    env = run.env
-    model_set = env.model_set
-
-    assert env.model is env.model_set
-    assert env.model is model_set
-
-    run.close()
-
-    assert env.model is model_set
+def test_built_env_is_the_neutral_adapter(run: Run) -> None:
+    """The MuJoCo build returns NeutralEnv, not the retired legacy env."""
+    assert isinstance(run.build(inspect=True).env, NeutralEnv)
 
 
 def test_run_identity_is_one_owned_object_and_survives_close(run: Run) -> None:
@@ -200,44 +162,6 @@ def test_run_has_no_manager_output_or_plan_passthrough_attributes(run: Run) -> N
         assert not hasattr(run, name), name
 
 
-def test_run_build_query_is_cached_when_the_backend_declares_runtime_query(run: Run) -> None:
-    """The runtime query facade is created once per live session."""
-    assert Trait.RUNTIME_QUERY in backend_spec("mujoco").traits
-    run.build(inspect=True)
-
-    first = run.env.query
-    second = run.env.query
-
-    assert second is first
-
-
-def test_run_env_is_stable_across_calls(run: Run) -> None:
-    """Repeated builds expose one and the same env backend."""
-    first = run.build(inspect=True).env
-    second = run.build(inspect=True).env
-
-    assert second is first
-
-
-def test_env_owns_the_profile_built_from_the_spec(run: Run) -> None:
-    """The env stores one stable effective profile derived from the spec."""
-    env = run.build(inspect=True).env
-    profiles = run.spec.robot_profiles
-
-    assert profiles is not None
-    assert env.profile.name == "tiny"
-    assert env.profile == profiles["tiny"]
-    assert env.profile is env.profile
-
-
-def test_env_model_set_is_env_model(run: Run) -> None:
-    """``env.model`` and ``env.model_set`` are one object."""
-    run.build(inspect=True)
-    env = run.env
-
-    assert env.model is env.model_set
-
-
 def test_env_owns_the_control_plan(run: Run) -> None:
     """The control plan lives on the env, one stable object."""
     run.build(inspect=True)
@@ -246,30 +170,12 @@ def test_env_owns_the_control_plan(run: Run) -> None:
     assert run.env.control_plan is run.env.control_plan
 
 
-def test_env_action_groups_are_the_effective_table(run: Run) -> None:
-    """The stamped action groups are the stable effective-group alias."""
+def test_env_action_groups_are_stable(run: Run) -> None:
+    """The stamped action groups are exposed as one immutable tuple."""
     env = run.build(inspect=True).env
 
-    assert env.action_groups == env.effective_action_groups
-
-
-def test_env_manager_aliases_share_the_backend_storage(run: Run) -> None:
-    """``cameras``/``props``/``contacts`` alias the manager attributes."""
-    env = run.build(inspect=True).env
-
-    assert env.cameras is env.camera_manager
-    assert env.props is env.prop_manager
-    assert env.contacts is env.contact_manager
-
-
-def test_env_query_is_stale_after_close(run: Run) -> None:
-    """A closed env rejects the runtime query with ``QueryStaleError``."""
-    env = run.build(inspect=True).env
-
-    run.close()
-
-    with pytest.raises(QueryStaleError, match="stale"):
-        env.query
+    assert isinstance(env.action_groups, tuple)
+    assert env.action_groups is env.action_groups
 
 
 def test_env_owns_state_writes(run: Run) -> None:
@@ -288,6 +194,14 @@ def test_env_owns_state_writes(run: Run) -> None:
     assert env.settle(None).tolist() == [0]
     for name in ("set_root_state", "set_joint_state", "settle"):
         assert not hasattr(run, name), name
+
+
+def test_run_env_is_stable_across_calls(run: Run) -> None:
+    """Repeated builds expose one and the same env backend."""
+    first = run.build(inspect=True).env
+    second = run.build(inspect=True).env
+
+    assert second is first
 
 
 def test_run_has_no_env_face_proxies(run: Run) -> None:

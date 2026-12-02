@@ -189,14 +189,9 @@ tests/
 │   ├── assets/
 │   ├── adapters/
 │   ├── backends/                # framework-level registry tests only
-│   ├── evaluation/              # read-only live evaluation context
-│   └── sim/                     # experimental simulation facade
+│   └── evaluation/              # read-only live evaluation context
 ├── backends/
-│   ├── mujoco/
-│   ├── mjwarp/
-│   ├── isaaclab2/
-│   ├── isaaclab3_physx/
-│   └── isaaclab3_newton/
+│   └── mujoco/
 ├── contract/
 ├── conformance/
 ├── integration/
@@ -210,17 +205,9 @@ unigym/runtime/actions.py        -> tests/unit/runtime/test_action_spec.py
 unigym/runtime/controllers.py    -> tests/unit/runtime/test_controllers.py
 unigym/terminations/articulation.py
                                   -> tests/unit/terminations/test_articulation.py
-unigym/backends/mujoco/env.py    -> tests/backends/mujoco/test_env.py
-unigym/model/edit.py             -> tests/unit/model/test_edit.py
-unigym/backends/compose.py       -> tests/unit/backends/test_model_edit_traits.py
-unigym/run/api.py (model-edit)   -> tests/unit/run/test_model_edit.py
+unigym/backends/mujoco/scene.py  -> tests/backends/mujoco/test_builder.py
+unigym/backends/compose.py       -> tests/unit/backends/test_backend_runtime.py
 ```
-
-Model-edit backend lanes stay in their existing backend directories:
-`tests/backends/mujoco/test_model_edit.py`,
-`tests/backends/mjwarp/test_model_edit.py` and
-`tests/backends/isaaclab2/test_model_edit.py`.  The IsaacLab2 lane runs on the
-IsaacLab container; report it BLOCKED when that stack is unavailable.
 
 Mirror the product domain tree to a useful depth. Do not create a test file for
 a module that has no independently testable behavior.
@@ -268,11 +255,6 @@ Applied once by `tests/_support/markers.py`, called from the root
 | `domain_initializers` | `tests/unit/initializers/**` |
 | `backend_agnostic` | no specific backend |
 | `backend_mujoco` | `tests/backends/mujoco/**` or conformance fixture |
-| `backend_mjwarp` | `tests/backends/mjwarp/**` or conformance fixture |
-| `backend_isaaclab2` | `tests/backends/isaaclab2/**` or conformance fixture |
-| `backend_isaaclab3` | legacy IsaacLab 3 family marker only, kept for historical runs; it has no test directory, is never emitted by new tests, and is not a config backend or alias |
-| `backend_isaaclab3_physx` | `tests/backends/isaaclab3_physx/**` |
-| `backend_isaaclab3_newton` | `tests/backends/isaaclab3_newton/**` |
 | `fast` | smoke/unit/contract/meta without resource markers |
 | `slow` | integration automatically; manual on heavy unit/backend tests |
 
@@ -313,13 +295,9 @@ Do not assume every backend exists in the self-contained `.venv`.
 | Lane | Environment | Purpose |
 | --- | --- | --- |
 | D0 | primary `.venv`, Python 3.11 + MuJoCo 4.x | daily base iteration |
-| D2 | external `UNIGYM_ISAACLAB2_ENV` | daily IsaacLab 2 iteration |
 | C1 | Python 3.11 + MuJoCo 4.0.0 / NumPy 1.26.4 | nightly supported NumPy-floor lane |
 | C2 | Python 3.11 + latest MuJoCo/NumPy | current base / primary CI |
 | C3 | Python 3.12 + latest MuJoCo | nightly version dimension |
-| W1 | MuJoCo Warp pinned pair | warp lane |
-| I2 | external IsaacLab 2 environment | IsaacLab 2 CI |
-| I3 | external IsaacLab 3 environment | `isaaclab3_physx` / `isaaclab3_newton` lanes (PhysX: contacts, director, cameras/recorder, DR events and terrain lane-tested and in nightly; rigid props/free-root writes lane-tested but the props trait deferred; depth aliases deferred. Newton: P3 capability parity pending and not yet in nightly) |
 
 The supported set is the union of these validated lanes. It is not a promise
 that every Python × MuJoCo × NumPy × backend combination works. This table is
@@ -327,7 +305,7 @@ the long-term/CI compatibility direction; `ci/compat.toml` is authoritative for
 the lanes currently registered and runnable.
 
 Python 3.12 is a nightly-only dimension for the base/MuJoCo version lanes; it is
-not part of the PR gate (pinned backend lanes may use 3.12). C1 is
+not part of the PR gate. C1 is
 an active nightly lane with exact pins (Python 3.11 / MuJoCo 4.0.0 / NumPy
 1.26.4); it is not a PR gate. It tests the supported NumPy floor against the
 current MuJoCo release.
@@ -341,18 +319,13 @@ The nightly workflow adds the Python 3.12 version dimension on top of PR CI:
 | C2 | 3.11 | `base` | current base, primary CI |
 | C3 | 3.12 | `base-py312` | nightly Python dimension |
 | C1 | 3.11 | `base-c1` | nightly MuJoCo 4.0.0 / NumPy 1.26.4 floor |
-| W1 | 3.11 | `mjwarp` | MuJoCo Warp lane |
-| I2 | 3.11 | external IsaacLab 2 (`isaaclab2`) | external IsaacLab 2 |
-| I3 | 3.12 | external IsaacLab 3 (`isaaclab3_physx`) | PhysX IsaacLab 3 nightly |
 
 C1 is verified at exactly Python 3.11 / MuJoCo 4.0.0 / NumPy
 1.26.4. It is the supported NumPy-floor lane. It runs nightly only and is not
 a PR gate.
 
 The nightly workflow uses the same lane registry and runner as PR CI. It runs
-the registry lanes named in `[nightly]`; it does not copy pytest paths. The
-`isaaclab2` job is default-skipped through the same repository-variable
-condition as PR CI.
+the registry lanes named in `[nightly]`; it does not copy pytest paths.
 
 ### 6.2 Lane registry
 
@@ -366,38 +339,13 @@ markers remain resource and capability markers.
 | `d0` | `base` | uv (`dev`) | `tests/smoke`, `tests/unit`, `tests/contract`, `tests/conformance`, `tests/meta` |
 | `d0-py312` | `base-py312` | uv (`dev`), Python 3.12, `variant_of = "d0"` | same as `d0` |
 | `d0-c1` | `base-c1` | uv (`--no-sync`), Python 3.11, C1 pins, `variant_of = "d0"` | same as `d0` |
-| `integration` | `base` | uv (`dev`) | `tests/integration/test_cli_smoke.py`, `tests/integration/test_daemon_cli.py` |
-| `daemon` | `daemon` | uv (`dev`, `daemon`) | `tests/integration/test_daemon_lifecycle.py` |
+| `integration` | `base` | uv (`dev`) | `tests/integration` |
 | `mujoco` | `base` | uv (`dev`) | `tests/backends/mujoco` |
 | `mujoco-py312` | `base-py312` | uv (`dev`), Python 3.12, `variant_of = "mujoco"` | `tests/backends/mujoco` |
 | `mujoco-c1` | `base-c1` | uv (`--no-sync`), Python 3.11, C1 pins, `variant_of = "mujoco"` | `tests/backends/mujoco` |
-| `mjwarp` | `mjwarp` | uv (`dev`, `warp`) | `tests/backends/mjwarp` |
-| `isaaclab2` | `isaaclab2` | conda (`UNIGYM_ISAACLAB2_ENV`) | `tests/backends/isaaclab2` |
-| `isaaclab3_physx` | `isaaclab3_physx` | conda (`UNIGYM_ISAACLAB3_PHYSX_ENV`) | `tests/backends/isaaclab3_physx` |
-| `isaaclab3_newton` | `isaaclab3_newton` | conda (`UNIGYM_ISAACLAB3_NEWTON_ENV`) | `tests/backends/isaaclab3_newton` |
 
-The `isaaclab2` and `isaaclab3_physx` lanes also declare
-`pytest_args = ["--strict-test-packs"]`; the runner appends pytest args before
-the selectors. The `[nightly]` table names the lanes the nightly workflow runs
-(`d0-py312`, `mujoco-py312`, `d0-c1`, `mujoco-c1`, `mjwarp`, `isaaclab2`,
-`isaaclab3_physx`).
-
-The two `isaaclab3_*` lanes are the two IsaacLab 3 backend identities
-(`docs/designs/isaaclab3-backend.md`). The canonical names are exactly
-`isaaclab3_physx` and `isaaclab3_newton`; `isaaclab3` is not a lane, a config
-alias or a test directory. P2 declares capabilities one lane test at a time:
-`isaaclab3_physx` owns the real Cartpole contact test, the rigid-box /
-free-root state-write tests, the neutral-`Director` write tests and the
-world/body camera rig tests, and therefore declares `--strict-test-packs`; the
-props trait/bit itself is deferred until the shared capability model can
-express partial prop support. The camera lane proves RGB, metric depth,
-per-env camera state and a non-empty MP4 recorder write. `DEPTH_OBS_ALIASES`
-stays undeclared because the lane has no depth-alias coverage; until that bit
-lands, an observation request selecting a depth stream is gate-rejected on
-PhysX. The lane environment installs `imageio[ffmpeg]` for the recorder test.
-`isaaclab3_physx` joins `[nightly]` through its default-skipped self-hosted
-job. `isaaclab3_newton` still owns environment and stack probes only and stays
-out of `[nightly]` until its P3 capability coverage lands.
+The `[nightly]` table names the lanes the nightly workflow runs
+(`d0-py312`, `mujoco-py312`, `d0-c1`, `mujoco-c1`).
 
 Selector ownership rules:
 
@@ -417,15 +365,6 @@ Selector ownership rules:
   exactly-one-lane checks count only primary lanes (lanes without
   `variant_of`), and a variant must name an existing primary lane with exactly
   the same selectors.
-- A conda environment declares `env_var`, a tracked version `manifest` under
-  `ci/envs/`, and `strict`. The variable and the manifest anchor the
-  environment; no machine path is stored. A strict lane fails when the variable
-  is missing. The lane runner exports `UNIGYM_TEST_ENV_STRICT=1` for strict
-  conda lanes so a missing environment fails instead of skipping.
-- A lane may declare `pytest_args`, a non-empty list of extra pytest arguments.
-  The runner passes them verbatim before the selectors. The `isaaclab2` lane
-  uses `--strict-test-packs`; its provisioned environment owns the plugin and
-  pack wheels, not a test-read asset path.
 - Every `tests/**/test_*.py` file must match exactly one **primary** lane
   selector; `variant_of` lanes reuse that ownership in another environment.
   `tests/meta/test_lane_registry.py` enforces this and also requires the
@@ -438,7 +377,7 @@ Run a lane through the registry:
 ```bash
 python tools/ci/run_lane.py --list
 python tools/ci/run_lane.py --lane d0
-python tools/ci/run_lane.py --lane isaaclab2 --dry-run
+python tools/ci/run_lane.py --lane mujoco --dry-run
 ```
 
 `--dry-run` prints the exact command without executing it. When
@@ -453,10 +392,6 @@ paths, credentials or version defaults. It resolves:
 ```text
 UNIGYM_TEST_PYTHON           explicit interpreter override
 UNIGYM_MUJOCO_ENV            conda env for the MuJoCo lane
-UNIGYM_MJWARP_ENV            conda env for the warp lane
-UNIGYM_ISAACLAB2_ENV         conda env for IsaacLab 2
-UNIGYM_ISAACLAB3_PHYSX_ENV   conda env for the IsaacLab 3 PhysX lane
-UNIGYM_ISAACLAB3_NEWTON_ENV  conda env for the IsaacLab 3 Newton lane
 UNIGYM_CONDA_EXE             optional conda executable override
 UNIGYM_TEST_ENV_STRICT       "1" = missing environment fails
 ```
@@ -476,14 +411,11 @@ machine-specific interpreter path.
 - Required CI lane missing: fail, never skip.
 - `CUDA_VISIBLE_DEVICES` is empty by default; GPU tests require explicit
   assignment.
-- The `isaaclab3_*` lane `conftest.py` sets `OMNI_KIT_ACCEPT_EULA=YES` for the
-  rc1 launcher; the lane runner does not inject it.
 
 Example backend command:
 
 ```bash
-conda run --no-capture-output -n "$UNIGYM_ISAACLAB2_ENV" \
-  python -m pytest tests/backends/isaaclab2 -q
+.venv/bin/python -m pytest tests/backends/mujoco -q
 ```
 
 ## 7. Running tests
@@ -497,7 +429,7 @@ the registry instead of copying pytest paths:
 .venv/bin/python tools/ci/run_lane.py --list
 .venv/bin/python tools/ci/run_lane.py --lane d0           # default base suite
 .venv/bin/python tools/ci/run_lane.py --lane integration  # CLI and daemon-extra paths
-.venv/bin/python tools/ci/run_lane.py --lane isaaclab2 --dry-run
+.venv/bin/python tools/ci/run_lane.py --lane mujoco --dry-run
 ```
 
 `--dry-run` prints the exact command the lane would execute without running it.
@@ -518,73 +450,29 @@ GitHub PR CI runs the lane registry, not hand-copied pytest paths:
 
 - the `tests` job runs `tools/ci/run_lane.py --lane d0`;
 - the `integration` job installs headless GL and runs
-  `tools/ci/run_lane.py --lane integration` in a clean base environment with no
-  daemon extra;
+  `tools/ci/run_lane.py --lane integration` in a clean base environment;
 - the `backend-mujoco` job installs headless GL and runs
   `tools/ci/run_lane.py --lane mujoco` on a hosted Ubuntu runner;
-- the `backend-mjwarp` job installs the `dev` and `warp` extras and runs
-  `tools/ci/run_lane.py --lane mjwarp` on a hosted Ubuntu runner;
-- the `isaaclab2` job runs `tools/ci/run_lane.py --lane isaaclab2` on a
-  self-hosted runner and is skipped unless explicitly enabled;
-- the `isaaclab3_physx` job runs `tools/ci/run_lane.py --lane isaaclab3_physx`
-  on a self-hosted runner, checks the lane environment's `imageio_ffmpeg`,
-  installs the declared test packs, and is skipped unless explicitly enabled;
 - the `package` job builds the wheel, installs it into a clean temporary
   environment, copies `tests/smoke` outside the checkout, and runs it there.
 
-Every backend job still selects tests through the `ci/compat.toml` lane
-registry; no job copies a backend pytest path directly. The `mujoco` job needs
-a headless GL install on the hosted runner. The `mjwarp` job runs on CPU: it
-sets an empty `CUDA_VISIBLE_DEVICES` and installs the `dev` and `warp` extras;
-it also installs headless GL because importing `mujoco` loads the EGL path even
-when no renderer is created. The `isaaclab2` job is default-skipped through a
-job-level `if:` condition on the repository variable
-`UNIGYM_RUN_ISAACLAB2 == 'true'`; enabling it requires a self-hosted runner
-with the `isaaclab2` label, the `UNIGYM_ISAACLAB2_ENV` repository variable
-naming the clean conda environment, the `UNIGYM_TEST_PACKS_WHEELHOUSE`
-repository variable naming a provisioned wheelhouse, and a `conda` executable
-visible on the runner PATH (or `UNIGYM_CONDA_EXE` set by the runner). The job
-installs the plugin, Cartpole and G1 pack wheels from that wheelhouse into the
-conda environment before running the lane; the tests never read the wheelhouse
-path. A missing Cartpole or G1 pack fails the strict lane rather than skipping.
-A skipped `isaaclab2` or `isaaclab3_physx` job is a visible skip, not a green
-pass: the job uses neither `continue-on-error` nor an echo/`exit 0` stub, and it
-installs no Isaac dependency itself — the external conda environments own them.
-The PhysX job also checks that its environment provides `imageio_ffmpeg`; the
-recorder test fails rather than silently degrading. Enabling `isaaclab3_physx`
-requires a self-hosted runner with the `isaaclab3_physx` label, the
-`UNIGYM_ISAACLAB3_PHYSX_ENV` repository variable naming the pinned 3.12 conda
-environment, the same `UNIGYM_TEST_PACKS_WHEELHOUSE`, and the repository
-variable `UNIGYM_RUN_ISAACLAB3_PHYSX == 'true'`.
+Every backend job selects tests through the `ci/compat.toml` lane registry; no
+job copies a backend pytest path directly. The `mujoco` job needs a headless GL
+install on the hosted runner.
 
 The `package` job proves the installed wheel, not the source tree. It runs
 `tests/smoke` with the test working directory outside the checkout, supplies no
 `PYTHONPATH` or source-tree import path, and installs only the built wheel plus
 pytest into the temporary environment. It installs headless GL because the
 smoke manual-driver test imports `mujoco`, whose EGL path loads even without a
-renderer. The smoke tests are copied rather than
-imported from the source tree, so a missing package or install-time dependency
-surfaces as a failure. This job still excludes the backend, daemon and heavy
-integration lanes; it is an install/import/tiny end-to-end check, not a second
-full suite. No project dependency, extra or lock change is added for it: pytest
-lives only in the throwaway wheel environment.
-
-Because the `integration` job installs only the base `dev` extra, it exercises
-the daemon CLI missing-`zmq` teaching error in
-`tests/integration/test_daemon_cli.py`, not the daemon lifecycle lane. The
-`daemon` lane starts real daemon processes and stays out of GitHub PR CI. The
-hosted backend jobs cover `mujoco` and CPU `mjwarp`; the `isaaclab2` lane stays
-default-skipped until a provisioned self-hosted runner and repository variables
-exist. No backend job substitutes a fake pass for a missing environment.
+renderer. The smoke tests are copied rather than imported from the source tree,
+so a missing package or install-time dependency surfaces as a failure. This job
+excludes the backend and heavy integration lanes.
 
 The scheduled `nightly` workflow runs the lanes named in the registry's
 `[nightly]` table through the same runner: `d0-py312` and `mujoco-py312` on
-Python 3.12, `d0-c1` and `mujoco-c1` on the pinned C1 environment, `mjwarp` on
-CPU Python 3.11, and the default-skipped `isaaclab2` lane on its self-hosted
-runner, plus the default-skipped `isaaclab3_physx` lane on its self-hosted
-runner. Nightly is a discovery lane for the Python 3.12 and C1 dimensions and
-the external backends, not a PR gate; it does not install Isaac dependencies
-itself and does not fake a pass for a skipped job.
+Python 3.12, and `d0-c1` and `mujoco-c1` on the pinned C1 environment. Nightly
+is a discovery lane for the Python 3.12 and C1 dimensions, not a PR gate.
 
 The `c1` job provisions a clean venv instead of running the project
 `uv sync`: it creates `.venv` with Python 3.11, installs the project editable
@@ -595,93 +483,6 @@ environment is unsafe because a stale `libmujoco.so` version can break
 import; that is why C1 is provisioned clean and why its lanes run through the
 runner's `--no-sync` mode rather than `--frozen`, which would resync the
 environment back to the primary lock.
-
-### 7.3 Dog real IsaacLab lane
-
-The real IsaacLab backend tests also run on the `dog` host in the pinned
-`unigym-isaaclab232` conda environment. Sync the working tree to a fresh
-`/tmp/unigym-m2` checkout (do not reuse an older checkout), install the plugin,
-Cartpole and G1 pack wheels into the conda environment, then run the lane:
-
-```bash
-conda run --no-capture-output -n unigym-isaaclab232 \
-  python -m pip install --no-deps \
-  /path/to/unigym_test_packs-*.whl \
-  /path/to/unigym_test_pack_isaaclab_cartpole-*.whl \
-  /path/to/unigym_test_pack_g1-*.whl
-
-OMNI_KIT_ACCEPT_EULA=YES \
-UNIGYM_TEST_ENV_STRICT=1 \
-conda run -n unigym-isaaclab232 python -m pytest \
-  --strict-test-packs tests/backends/isaaclab2 -q
-```
-
-The Cartpole USD and its `Props/instanceable_meshes.usd` companion are resolved
-through `pack_runtime("isaaclab_cartpole")`; the G1 root and its complete
-`configuration/**` tree are resolved through `pack_runtime("g1")`. No asset
-environment variable is read. The G1 contact-all test is part of this lane: a
-`{owner: robot, articulation: g1, body: "*"}` ref uses the authored USD
-inventory (`unigym/backends/isaaclab2/body_inventory.py`) only to discover the
-pre-clone per-parent sensor prim scopes; it resolves and asserts against the
-measured live PhysX body set, which is 46 bodies and includes both palm links.
-`robot.data.body_names` is the single live body source; the authored inventory
-is asset inspection only and the sensor union is asserted set-equal to the live
-set. The kit-free `tests/unit/backends/test_isaaclab_bodies.py` covers the
-shared env-site resolver's fail-fast on empty `data.body_names` for both
-IsaacLab2 and IsaacLab3 labels.
-The lane also builds a two-articulation Cartpole + G1 env with one
-`body: "*"` robot ref per articulation: each group must read its own runtime
-body universe in its own prim scope (`Robot` vs `Robot_g1`) and never a union,
-and an explicit G1-scoped ref proves the non-first articulation body scope. A missing Cartpole or G1 pack fails the strict lane rather than
-skipping. The G1 builder tests exercise the generic realizer
-(any effective profile with a USD or URDF asset plus run-level actuation), not
-a `profile.name` branch. The lane also builds a real `UrdfFileCfg`
-`ArticulationCfg` from the shared primitives-only URDF fixture, so the URDF
-`AssetRef` path is proved in the actual IsaacLab environment.
-
-The same Cartpole pack ships the file-backed asset-scene fixtures:
-
-- `assets/static_cup.usda` - collision-only static USD, no rigid-body or
-  articulation schema;
-- `assets/dynamic_cube.usda` - passive `PhysicsRigidBodyAPI` plus collision
-  and mass;
-- `assets/jointless_cube.urdf` - one link, no `<joint>`;
-- `assets/jointed_cube.urdf` - the articulation-in-scene refusal fixture.
-
-The tests resolve them through
-`pack_runtime("isaaclab_cartpole").resolve("assets", <id>)` and pass
-`AssetResolver(runtime)` to `IsaaclabEnv`; they never read an asset
-environment variable and never download assets. The lane is strict
-(`ci/compat.toml` `[lanes.isaaclab2]`, selector `tests/backends/isaaclab2`,
-`pytest_args = ["--strict-test-packs"]`): a missing Cartpole pack or fixture
-fails the lane rather than skipping.
-
-`test_asset_scene_kit.py` covers N=1/N=2 static USD field construction, the
-cloned `{ENV_REGEX_NS}/Scene_<scene>_<id>` prim paths, env-relative declared
-poses (world pose = env origin + declared xyz), static immobility after step,
-the collision-off construction, N=1/N=2 dynamic USD rigid-object construction
-and gravity fall, the static-URDF and jointed-URDF teaching refusals, the
-jointless-URDF best effort (either a `RigidObject` or an honest conversion
-failure naming the URDF/rigid/articulation boundary), the five build artifacts
-(`scene.json`, `resolution.json`, `payload_index.json`, `compose.txt`,
-`describe.json`), and the idempotent clean close.
-
-The dog harness supplies its own local ground fixture instead of a pack asset:
-`tests/backends/isaaclab2/conftest.py::_build_env` builds a 10 m x 10 m x
-0.1 m `CuboidCfg` at `z = -0.05` as the static terrain for every Cartpole env,
-including the asset-scene tests.
-
-The lane command is unchanged:
-
-```bash
-OMNI_KIT_ACCEPT_EULA=YES \
-UNIGYM_TEST_ENV_STRICT=1 \
-conda run --no-capture-output -n unigym-isaaclab232 \
-  python -m pytest --strict-test-packs tests/backends/isaaclab2 -q
-```
-
-The same lane can be selected through the registry with
-`tools/ci/run_lane.py --lane isaaclab2`.
 
 ### 7.4 Target commands
 
@@ -748,7 +549,7 @@ def test_termination_requires_explicit_articulation():
 
 - Do not import heavy backends at test-module import time.
 - Import optional/heavy modules inside the test or fixture that needs them.
-- Default tests must not import IsaacLab, Omni, MuJoCo Warp or a GL context.
+- Default tests must not import a heavy engine or create a GL context.
 - Do not add a new test dependency or pytest plugin without review.
 - No network, sleep or wall-clock dependence in fast tests.
 - Do not use absolute paths or machine-specific assets.
@@ -924,7 +725,7 @@ gone; do not keep unused doubles.
 The following are absolute prohibitions, not style preferences. If a test
 needs one of these, stop and ask; do not add an exception:
 
-- fake MuJoCo, IsaacLab, MuJoCo Warp or the core data model;
+- fake a real engine or the core data model;
 - create a fake per test, per branch or per parametrized case;
 - create a fake hierarchy or a configurable "universal fake";
 - use `SimpleNamespace` as a production object;
@@ -1065,7 +866,7 @@ Generate it with:
 the default `testpaths` are collected. The tool runs `pytest --collect-only`
 through a small collection plugin: it imports test modules as pytest collection
 requires, but it does not execute test functions, fixtures or backend setup. It
-imports no `torch`, `mujoco`, `isaaclab` or `omni` module directly. Collection
+imports no `torch` or `mujoco` module directly. Collection
 errors and an empty collection fail the tool with a non-zero exit.
 
 The JSON document contains:
@@ -1087,9 +888,8 @@ CI runs the tool in the `tests` job after the D0 lane and uploads
 committed to the repository; collection is separate from test execution and
 adds no second test run.
 
-Backend lane catalogs (MuJoCo, MuJoCo Warp, IsaacLab) are future, separate
-artifacts generated in their own environments; this artifact covers only the
-default D0 scope.
+The catalog covers the default D0 and MuJoCo lane scope; no hand-written test
+table is authoritative.
 
 ## 13. Golden policy
 
@@ -1158,7 +958,7 @@ Golden/regression tests are deliberately deferred.
 
 ## 16. Common mistakes
 
-- Importing IsaacLab or MuJoCo Warp in the primary `.venv`.
+- Importing a heavy external engine in the primary `.venv`.
 - Importing optional dependencies at test-module import time.
 - Hardcoding `/home/...`, `/data1/...` or a conda prefix.
 - Using `SimpleNamespace` as a production object.

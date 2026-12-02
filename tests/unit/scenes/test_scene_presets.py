@@ -13,7 +13,7 @@ def _binding(name: str = "mujoco") -> BackendBinding:
         name=name,
         asset_formats=("mjcf",),
         backend_param_keys=frozenset({"base", "initializer"}),
-        known_backends=("mujoco", "mjwarp", "isaaclab2"),
+        known_backends=("mujoco",),
     )
 
 
@@ -77,15 +77,14 @@ def test_backend_block_is_selected_by_canonical_name() -> None:
             "provider": "acme.tabletop",
             "backend_params": {
                 "mujoco": {"initializer": {"type": "m", "params": {}}},
-                "mjwarp": {"initializer": {"type": "w", "params": {}}},
             },
         }
     }
 
-    plan = resolve_scene_plan(cfg, runtime=None, binding=_binding("mjwarp"))
+    plan = resolve_scene_plan(cfg, runtime=None, binding=_binding("mujoco"))
 
     assert plan is not None
-    assert plan.backend_params["initializer"] == {"type": "w", "params": {}}
+    assert plan.backend_params["initializer"] == {"type": "m", "params": {}}
 
 
 def test_content_fill_requires_a_filler_and_provider() -> None:

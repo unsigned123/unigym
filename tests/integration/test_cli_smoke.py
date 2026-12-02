@@ -56,7 +56,7 @@ def test_top_level_help_exits_cleanly() -> None:
 
     assert result.returncode == 0, result.stderr
     assert "usage: unigym" in result.stdout
-    for token in ("run", "daemon", "describe"):
+    for token in ("run", "daemon", "doctor", "pack", "asset"):
         assert token in result.stdout, f"expected {token!r} in top-level help"
     assert_no_traceback(result)
 
@@ -77,8 +77,8 @@ def test_run_help_is_available_without_asset_root() -> None:
 
     assert result.returncode == 0, result.stderr
     assert "--backend" in result.stdout
-    for token in ("isaaclab", "mujoco"):
-        assert token in result.stdout, f"expected backend {token!r} in run help"
+    assert "mujoco" in result.stdout
+    assert "isaaclab" not in result.stdout
     assert_no_traceback(result)
 
 

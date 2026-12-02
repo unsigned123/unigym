@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unigym"
-version = "0.110.0"
+version = "0.111.0"
 description = "Multi-backend robot simulation and evaluation framework"
 readme = "README.md"
 license = {text = "MIT"}
@@ -44,28 +44,12 @@ Documentation = "https://github.com/unsigned123/unigym/tree/main/docs"
 Changelog = "https://github.com/unsigned123/unigym/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-daemon = [
-    "pyzmq>=24.0,<28.0",
-    "requests>=2.28,<3.0",
-]
-webui = [
-    "unigym[daemon]",
-]
 record = [
     "pillow>=10.0,<13.0",
     "imageio[ffmpeg]>=2.28,<3.0",
 ]
-media = [
-    "av>=14.0,<18.0",
-    "aiortc>=1.9,<2.0",
-]
 usd = [
     "usd-core>=24.0,<27.0",
-]
-warp = [
-    "mujoco==4.0.0",
-    "mujoco-warp==4.0.0",
-    "warp-lang>=1.15,<2",
 ]
 dev = [
     "pytest>=8.0,<10.0",
@@ -108,8 +92,6 @@ forbidden_modules = [
   "unigym.backends.*",
   "unigym.env",
   "unigym.env.*",
-  "unigym.query",
-  "unigym.query.*",
   "unigym.obs",
   "unigym.obs.*",
   "unigym.runtime",
@@ -118,24 +100,10 @@ forbidden_modules = [
   "unigym.runner.*",
   "unigym.run",
   "unigym.run.*",
-  "unigym.cameras",
-  "unigym.cameras.*",
-  "unigym.contacts",
-  "unigym.contacts.*",
   "unigym.props",
   "unigym.props.*",
-  "unigym.model",
-  "unigym.model.*",
   "unigym.scenes",
   "unigym.scenes.*",
-  "unigym.recorder",
-  "unigym.recorder.*",
-  "unigym.watchers",
-  "unigym.watchers.*",
-  "unigym.daemon",
-  "unigym.daemon.*",
-  "unigym.trace",
-  "unigym.trace.*",
 ]
 
 [[tool.importlinter.contracts]]
@@ -154,8 +122,6 @@ forbidden_modules = [
   "unigym.backends.*",
   "unigym.env",
   "unigym.env.*",
-  "unigym.query",
-  "unigym.query.*",
   "unigym.obs",
   "unigym.obs.*",
   "unigym.runtime",
@@ -164,24 +130,10 @@ forbidden_modules = [
   "unigym.runner.*",
   "unigym.run",
   "unigym.run.*",
-  "unigym.cameras",
-  "unigym.cameras.*",
-  "unigym.contacts",
-  "unigym.contacts.*",
   "unigym.props",
   "unigym.props.*",
-  "unigym.model",
-  "unigym.model.*",
   "unigym.scenes",
   "unigym.scenes.*",
-  "unigym.recorder",
-  "unigym.recorder.*",
-  "unigym.watchers",
-  "unigym.watchers.*",
-  "unigym.daemon",
-  "unigym.daemon.*",
-  "unigym.trace",
-  "unigym.trace.*",
 ]
 
 [[tool.importlinter.contracts]]
@@ -200,8 +152,6 @@ forbidden_modules = [
   "unigym.backends.*",
   "unigym.env",
   "unigym.env.*",
-  "unigym.query",
-  "unigym.query.*",
   "unigym.obs",
   "unigym.obs.*",
   "unigym.runtime",
@@ -210,26 +160,12 @@ forbidden_modules = [
   "unigym.runner.*",
   "unigym.run",
   "unigym.run.*",
-  "unigym.cameras",
-  "unigym.cameras.*",
   "unigym.camera_contract",
   "unigym.camera_contract.*",
-  "unigym.contacts",
-  "unigym.contacts.*",
   "unigym.props",
   "unigym.props.*",
-  "unigym.model",
-  "unigym.model.*",
   "unigym.scenes",
   "unigym.scenes.*",
-  "unigym.recorder",
-  "unigym.recorder.*",
-  "unigym.watchers",
-  "unigym.watchers.*",
-  "unigym.daemon",
-  "unigym.daemon.*",
-  "unigym.trace",
-  "unigym.trace.*",
 ]
 
 [[tool.importlinter.contracts]]
@@ -250,9 +186,6 @@ forbidden_modules = [
   "unigym.adapters",
   "unigym.terminations",
   "unigym.values",
-  "unigym.trace",
-  "unigym.runtime.rewind_providers",
-  "unigym.recorder",
   "unigym.logger",
   "unigym.io",
 ]
@@ -326,7 +259,6 @@ ignore_imports = [
     "unigym.props -> unigym.assets.plan",
     "unigym.props.templates -> unigym.assets.plan",
     "unigym.props.base -> unigym.assets.plan",
-    "unigym.props.asset_ir.definition -> unigym.model",
 ]
 
 [[tool.importlinter.contracts]]
@@ -372,8 +304,8 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = ["unigym.run._build", "unigym.run.api"]
 forbidden_modules = [
-    "unigym.backends.mujoco_next",
-    "unigym.backends.mujoco_next.**",
+    "unigym.backends.mujoco",
+    "unigym.backends.mujoco.**",
 ]
 
 [[tool.importlinter.contracts]]
@@ -384,20 +316,8 @@ source_modules = ["unigym.env.neutral"]
 forbidden_modules = [
     "unigym.backends",
     "unigym.backends.**",
-    "unigym.model",
-    "unigym.model.**",
-    "unigym.query",
-    "unigym.query.**",
-    "unigym.director",
-    "unigym.director.**",
-    "unigym.cameras",
-    "unigym.cameras.**",
-    "unigym.contacts",
-    "unigym.contacts.**",
     "unigym.props",
     "unigym.props.**",
-    "unigym.runtime.rewind",
-    "unigym.runtime.rewind.**",
 ]
 
 [[tool.importlinter.contracts]]
@@ -468,17 +388,11 @@ markers = [
     "layer_meta: test-system and repository-rule tests",
     "domain_core: core domain tests",
     "domain_commands: command sampler domain tests",
-    "domain_model: model domain tests",
     "domain_scene: scene domain tests",
     "domain_runtime: runtime domain tests",
     "domain_analysis: analysis series operation tests",
     "domain_run: run domain tests",
-    "domain_cameras: camera rig/config domain tests",
-    "domain_recorder: recorder config domain tests",
-    "domain_director: director config domain tests",
-    "domain_watchers: watcher domain tests",
     "domain_runner: runner domain tests",
-    "domain_contacts: contact-group domain tests",
     "domain_terminations: termination domain tests",
     "domain_robots: robot domain tests",
     "domain_actuators: actuation domain tests",
@@ -487,19 +401,12 @@ markers = [
     "domain_backends: framework-level backend registry tests",
     "domain_backend_contract: neutral backend contract tests",
     "domain_contact_contract: neutral contact contract tests",
-    "domain_sim: simulation facade declaration tests",
     "domain_initializers: reset initializer and primitive tests",
-    "domain_query: runtime-query contract and facade tests",
     "domain_evaluation: read-only live evaluation-context tests",
     "domain_packs: stored pack model and pack-set index tests",
     "domain_env: engine-neutral environment adapter tests",
     "backend_agnostic: tests that do not target one specific backend",
     "backend_mujoco: MuJoCo backend tests",
-    "backend_mjwarp: MuJoCo Warp backend tests",
-    "backend_isaaclab2: IsaacLab 2 backend tests",
-    "backend_isaaclab3: IsaacLab 3 family tests (legacy spelling)",
-    "backend_isaaclab3_physx: IsaacLab 3 PhysX backend tests",
-    "backend_isaaclab3_newton: IsaacLab 3 Newton backend tests",
     "fast: quick smoke, unit, contract and meta tests",
     "slow: explicitly slow tests",
     "gpu: requires an explicitly assigned GPU",

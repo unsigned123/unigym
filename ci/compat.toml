@@ -19,10 +19,6 @@ python = "3.11"
 no_sync = true
 manifest = "ci/envs/c1.toml"
 
-[environments.daemon]
-provision = "uv"
-extras = ["dev", "daemon"]
-
 [lanes.d0]
 environment = "base"
 selectors = [
@@ -61,17 +57,12 @@ selectors = [
 environment = "base"
 selectors = [
   "tests/integration/test_cli_smoke.py",
-  "tests/integration/test_daemon_cli.py",
   "tests/integration/test_pack_cli_provenance.py",
   "tests/integration/test_external_sink.py",
   "tests/integration/test_sink_selection_paths.py",
   "tests/integration/test_run_session_baseline.py",
   "tests/integration/test_run_runner_kind.py",
 ]
-
-[lanes.daemon]
-environment = "daemon"
-selectors = ["tests/integration/test_daemon_lifecycle.py"]
 
 [lanes.mujoco]
 environment = "base"

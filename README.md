@@ -50,14 +50,13 @@ python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 python -m pip install unigym
 ```
 
-For CUDA or Isaac Lab environments, install the PyTorch build that matches that
-environment before installing UniGym.
+For CUDA environments, install the PyTorch build that matches that environment
+before installing UniGym.
 
 Next steps:
 
 - [Action system](https://github.com/unsigned123/unigym/blob/main/docs/actions.md)
 - [Inspect a pack](https://github.com/unsigned123/unigym/blob/main/docs/pack_api.md)
-- [Simulation facade](https://github.com/unsigned123/unigym/blob/main/docs/sim_facade.md)
 - [More examples](https://github.com/unsigned123/unigym/tree/main/examples)
 
 ## Why UniGym
@@ -111,37 +110,31 @@ surfaces are no longer part of the neutral MuJoCo path.
 | Goal | Start here |
 |---|---|
 | Local CPU simulation | `pip install unigym` |
-| Isaac Lab 3 Newton | external Isaac Lab environment |
-| Daemon / Web UI | `pip install "unigym[webui]"` |
-| Recording | `pip install "unigym[record]"` |
-| Media streaming | `pip install "unigym[media]"` |
+| Recording/capture | `pip install "unigym[record]"` |
 
 ## Project status
 
 UniGym is in **public beta (0.x)**. APIs may change between minor releases.
-MuJoCo is the most complete backend; Isaac Lab requires an external environment;
-IsaacLab 3 Newton is still experimental. Version `1.0.0` will mark the stable
-contract.
+Version `1.0.0` will mark the stable contract.
 
 What works today:
 
-- MuJoCo, MuJoCo Warp and Isaac Lab backend paths
+- The MuJoCo `NeutralEnv` backend path on CPU
 - Explicit pack discovery, inspection and activation
 - Manual adapter, external runner and config-driven runs
 - Observation, action, runner and evaluation contracts
-- Daemon, web UI and recording extras
 
 Current limits:
 
 - No bundled robot assets, task packs or policy adapters
-- Isaac Lab requires a separately managed environment
-- IsaacLab 3 Newton capability parity is still in progress
+- MuJoCo Warp and Isaac Lab are not part of this line
+- Camera, contact-group, props, director, rewind, model-IR and query surfaces
+  remain outside the N1 neutral path
 
 ## Documentation
 
 - [Pack API](https://github.com/unsigned123/unigym/blob/main/docs/pack_api.md)
 - [Action system](https://github.com/unsigned123/unigym/blob/main/docs/actions.md)
-- [Simulation facade](https://github.com/unsigned123/unigym/blob/main/docs/sim_facade.md)
 - [Observations](https://github.com/unsigned123/unigym/blob/main/docs/observations.md)
 - [Examples](https://github.com/unsigned123/unigym/tree/main/examples)
 - [Changelog](https://github.com/unsigned123/unigym/blob/main/CHANGELOG.md)

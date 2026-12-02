@@ -26,17 +26,11 @@ LAYER_MARKERS: dict[str, str] = {
 UNIT_DOMAIN_MARKERS: dict[str, str] = {
     "core": "domain_core",
     "commands": "domain_commands",
-    "model": "domain_model",
     "scenes": "domain_scene",
     "runtime": "domain_runtime",
     "analysis": "domain_analysis",
     "run": "domain_run",
-    "cameras": "domain_cameras",
-    "recorder": "domain_recorder",
-    "director": "domain_director",
-    "watchers": "domain_watchers",
     "runner": "domain_runner",
-    "contacts": "domain_contacts",
     "terminations": "domain_terminations",
     "robots": "domain_robots",
     "actuators": "domain_actuators",
@@ -45,9 +39,7 @@ UNIT_DOMAIN_MARKERS: dict[str, str] = {
     "backends": "domain_backends",
     "backend_contract": "domain_backend_contract",
     "contact_contract": "domain_contact_contract",
-    "sim": "domain_sim",
     "initializers": "domain_initializers",
-    "query": "domain_query",
     "evaluation": "domain_evaluation",
     "packs": "domain_packs",
     "env": "domain_env",
@@ -55,11 +47,6 @@ UNIT_DOMAIN_MARKERS: dict[str, str] = {
 
 BACKEND_MARKERS: dict[str, str] = {
     "mujoco": "backend_mujoco",
-    "mjwarp": "backend_mjwarp",
-    "isaaclab2": "backend_isaaclab2",
-    "isaaclab3": "backend_isaaclab3",
-    "isaaclab3_physx": "backend_isaaclab3_physx",
-    "isaaclab3_newton": "backend_isaaclab3_newton",
 }
 
 RESOURCE_MARKERS: frozenset[str] = frozenset(

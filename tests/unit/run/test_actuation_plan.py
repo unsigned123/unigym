@@ -145,7 +145,7 @@ def test_plan_accepts_direct_drive_laws_on_mujoco_family(target, law):
 
 
 def test_plan_backend_gate_accepts_mujoco_family_non_standard_laws():
-    """mujoco/mjwarp accept computed_torque_pd and native_servo plans."""
+    """The canonical mujoco backend accepts computed_torque_pd and native_servo plans."""
     ct = ArticulationConfig(
         name="arm",
         joints=(JointConfig("shoulder"),),

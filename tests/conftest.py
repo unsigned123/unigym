@@ -15,8 +15,6 @@ from tests._support.markers import (
     markers_for_path,
 )
 
-pytest_plugins = ("tests._support.fakes.isaaclab",)
-
 _TESTS_ROOT = Path(__file__).resolve().parent
 _DATA_ROOT = _TESTS_ROOT / "_support" / "data"
 

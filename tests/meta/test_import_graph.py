@@ -100,15 +100,11 @@ def test_run_spec_package_imports_no_build_package_module() -> None:
 
 @pytest.mark.subprocess
 def test_domain_config_modules_import_no_run_layer() -> None:
-    """Camera/contact/recorder/director/bridge/events parsers stay domain-local."""
+    """Camera-contract and bridge parsers stay domain-local."""
     code = (
         "import sys\n"
-        "import unigym.cameras.config\n"
-        "import unigym.contacts.config\n"
-        "import unigym.recorder.config\n"
-        "import unigym.director.config\n"
+        "import unigym.camera_contract.config\n"
         "import unigym.runtime.bridge_config\n"
-        "import unigym.runtime.randomization\n"
         "forbidden = sorted(\n"
         "    name for name in sys.modules\n"
         "    if name == 'unigym.run' or name.startswith('unigym.run.')\n"
@@ -120,13 +116,12 @@ def test_domain_config_modules_import_no_run_layer() -> None:
 
 
 @pytest.mark.subprocess
-def test_runner_sink_and_replay_owners_import_no_run_layer() -> None:
-    """The runner-owned sink/replay helpers never import the run layer."""
+def test_runner_sink_owners_import_no_run_layer() -> None:
+    """The runner-owned sink helpers never import the run layer."""
     code = (
         "import sys\n"
         "import unigym.runner.sinks.selection\n"
         "import unigym.runner.sinks.collect\n"
-        "import unigym.runner.replay\n"
         "forbidden = sorted(\n"
         "    name for name in sys.modules\n"
         "    if name == 'unigym.run' or name.startswith('unigym.run.')\n"
