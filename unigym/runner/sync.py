@@ -50,7 +50,6 @@ from unigym.runtime.actions import (
     NamedAction,
     OrderedActionConfig,
 )
-from unigym.runtime.bridge import RewindBoundary
 from unigym.values import StepValues, ValueStore, ValueView
 
 if TYPE_CHECKING:
@@ -259,8 +258,6 @@ class SyncRunner:
             :class:`~unigym.values.StepValues` and creates no store.
         writer/logger/recorder: the run's output stack; the runner stores them
             for consumers and closes only the recorder on :meth:`close`.
-        rewind_providers: the run's checkpoint providers (the build owns the
-            list and appends the runner lifecycle provider once).
         stop_when: optional sink-owned early-stop predicate.
         run_identity: the ``Run``-owned immutable identity facts, computed once
             by the build.  The runner stores and forwards it; the env never
@@ -270,16 +267,6 @@ class SyncRunner:
             env's surface.
         adapter_joint_targets: the build-computed ``(articulation, joint) ->
             kind`` partition this adapter owns.
-
-    Rewind seam (Round B B1): ``_tick`` is the
-    loop counter as INSTANCE state.  The rewind controller sets it back to
-    ``restored_tick + 1`` and arms a one-shot :class:`RewindBoundary`
-    raise inside ``bridge.tick``; the loop catches it around
-    ``sink.on_step``, restores the snapshot's iteration state (obs frame /
-    command / torch RNG) and continues from the restored timeline — the
-    abandoned branch's episode-end and reset chain never run.  Sinks are
-    notified via the duck-typed ``on_rewind(info)`` (episode buffers open
-    at the rewind mark themselves ``rewound``).
     """
 
     @classmethod
@@ -296,7 +283,6 @@ class SyncRunner:
         logger: DataCollectLogger,
         recorder: object | None,
         values: ValueStore,
-        rewind_providers: list[object],
         stop_when: Callable[[], bool] | None,
         run_identity: RunIdentity,
         adapter_groups: Mapping[str, Sequence[tuple[str, str]]],
@@ -308,10 +294,10 @@ class SyncRunner:
     ) -> SyncRunner:
         """Build the one default SyncRunner from the run's constructed resources.
 
-        The build composition root constructs every output/rewind resource and
-        passes it here; this factory owns no construction and imports no run
-        module.  A run whose ``adapter_groups`` names more than one policy
-        adapter fails fast: one SyncRunner is exactly one policy adapter.
+        The build composition root constructs every output resource and passes
+        it here; this factory owns no construction and imports no run module.
+        A run whose ``adapter_groups`` names more than one policy adapter fails
+        fast: one SyncRunner is exactly one policy adapter.
         """
         declared = adapter_groups or {}
         if len(declared) > 1:
@@ -336,7 +322,6 @@ class SyncRunner:
             writer=writer,
             logger=logger,
             recorder=recorder,
-            rewind_providers=rewind_providers,
             stop_when=stop_when,
             run_identity=run_identity,
             adapter_groups=adapter_groups,
@@ -361,7 +346,6 @@ class SyncRunner:
         writer: ShardWriter | None = None,
         logger: DataCollectLogger | None = None,
         recorder: object | None = None,
-        rewind_providers: list[object] | None = None,
         stop_when: Callable[[], bool] | None = None,
         run_identity: RunIdentity | None = None,
     ):
@@ -378,7 +362,6 @@ class SyncRunner:
         self.logger = logger
         self.recorder = recorder
         self.values = values
-        self.rewind_providers = rewind_providers if rewind_providers is not None else []
         self.stop_when = stop_when
         self.reset_on_termination = bool(reset_on_termination)
         self.reset_mask_fn = reset_mask_fn
@@ -400,10 +383,7 @@ class SyncRunner:
         self.adapter_groups: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType(
             dict(adapter_groups or {})
         )
-        # rewind seam: the resumable loop counter + the snapshot's
-        # iteration state, both written only by the rewind controller
         self._tick = 0
-        self._rewind_state: dict | None = None
         # per-tick iteration state that must survive across tick() calls
         # (the former run()-local ``cmd`` / ``obs_frame`` pair)
         self._started = False
@@ -424,12 +404,6 @@ class SyncRunner:
         self._reset_reason: list[str | None] = [None] * num_envs
         self.run_identity = run_identity
         self._outputs_closed = False
-
-    def _notify_rewind(self, info: dict) -> None:
-        """Notify the sink of a rewind; composites forward to their children."""
-        fn = getattr(self.sink, "on_rewind", None)
-        if callable(fn):
-            fn(info)
 
     def _validate_targets(self, actions) -> None:
         """Validate one tick's action surface against the adapter partition.
@@ -892,7 +866,7 @@ class SyncRunner:
 
     @property
     def ticks_done(self) -> int:
-        """Policy ticks completed so far (rewind jumps included)."""
+        """Policy ticks completed so far."""
         return int(self._tick)
 
     def tick(self, actions_override=None) -> StepResult:
@@ -1054,34 +1028,10 @@ class SyncRunner:
                 "view": view,
                 "step": step_ctx,
             }
-            try:
-                self._require_sink().on_step(t, bundle)
-            except RewindBoundary as rb:
-                # rewind boundary (Round B B1): close the boundary view FIRST,
-                # then drop the rest of this iteration (episode-end + reset
-                # chain + step-end belong to the abandoned timeline branch),
-                # adopt the snapshot's iteration state and continue from the
-                # restored tick.
-                view.close()
-                bundle["view"] = None
-                self._tick = int(rb.next_tick)
-                st, self._rewind_state = self._rewind_state, None
-                if st is not None:
-                    obs_frame = st.get("obs_frame")
-                    cmd = st.get("cmd")
-                self._obs_frame = obs_frame
-                self._cmd = cmd
-                self._notify_rewind(dict(getattr(rb, "info", {}) or {}))
-                return StepResult(
-                    t=t,
-                    obs=obs_snapshot,
-                    record=record,
-                    reset_env_ids=torch.zeros(0, dtype=torch.int64, device=device),
-                    terminated=terminated,
-                )
-            # sink terminal drain: only after on_step returned (a RewindBoundary
-            # or any other on_step failure owns the abandoned branch and never
-            # drains).  Validation/stamping happens before runner state changes.
+            self._require_sink().on_step(t, bundle)
+            # sink terminal drain: only after on_step returned (an on_step
+            # failure owns the abandoned branch and never drains).
+            # Validation/stamping happens before runner state changes.
             sink_terminations = self._drain_sink_terminations()
             if sink_terminations and not self.auto_reset:
                 raise RuntimeError(

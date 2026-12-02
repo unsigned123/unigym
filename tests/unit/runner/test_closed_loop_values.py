@@ -74,7 +74,7 @@ class _BoundarySubscribingSampler(CommandSampler):
     It returns the owned ``self.cmd`` buffer from ``update`` (the runner holds
     that alias for the next ``env.step``) and, unless ``rebind`` is set,
     mutates it in place from the callback.  ``rebind`` replaces the buffer
-    instead, proving the alias requirement.  No rewind capability.
+    instead, proving the alias requirement.
     """
 
     def __init__(

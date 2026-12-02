@@ -47,31 +47,12 @@ class _SubscribingSampler(_ConstantSampler):
             self.cmd.copy_(value)
 
 
-def test_command_sampler_defaults_declare_no_rewind_capability():
-    """A plain sampler is neither rewind-inert nor rewind-capable."""
-    sampler = _ConstantSampler()
-
-    assert sampler.rewind_inert is False
-    assert sampler.rewind_capable is False
-
-
 def test_command_sampler_lifecycle_hooks_default_to_no_ops():
     """bind_env and on_episode_end are optional no-ops for built-in samplers."""
     sampler = _ConstantSampler()
 
     assert sampler.bind_env(object()) is None
     assert sampler.on_episode_end(torch.tensor([0]), {}) is None
-
-
-@pytest.mark.parametrize("method_name", ["rewind_state", "apply_rewind_state"])
-def test_command_sampler_rewind_defaults_name_the_capability_rule(method_name):
-    """Unimplemented rewind methods fail with the rewind_capable teaching rule."""
-    sampler = _ConstantSampler()
-    method = getattr(sampler, method_name)
-    arguments = () if method_name == "rewind_state" else ({},)
-
-    with pytest.raises(NotImplementedError, match="rewind_capable = True"):
-        method(*arguments)
 
 
 def test_command_sampler_bind_values_defaults_to_noop():

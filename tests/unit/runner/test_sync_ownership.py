@@ -16,7 +16,6 @@ def _runner(
     writer=None,
     logger=None,
     recorder=None,
-    rewind_providers=None,
     stop_when=None,
 ) -> SyncRunner:
     return SyncRunner(
@@ -29,7 +28,6 @@ def _runner(
         writer=writer,
         logger=logger,
         recorder=recorder,
-        rewind_providers=rewind_providers,
         stop_when=stop_when,
         reset_on_termination=True,
     )
@@ -42,7 +40,6 @@ def test_runner_owns_the_single_output_stack() -> None:
     writer = object()
     logger = object()
     recorder = object()
-    providers = [object()]
 
     def stop_when() -> bool:
         return False
@@ -53,7 +50,6 @@ def test_runner_owns_the_single_output_stack() -> None:
         writer=writer,
         logger=logger,
         recorder=recorder,
-        rewind_providers=providers,
         stop_when=stop_when,
     )
     assert runner.adapter is not None
@@ -63,7 +59,6 @@ def test_runner_owns_the_single_output_stack() -> None:
     assert runner.writer is writer
     assert runner.logger is logger
     assert runner.recorder is recorder
-    assert runner.rewind_providers is providers
     assert runner.stop_when is stop_when
     assert runner.reset_on_termination is True
 

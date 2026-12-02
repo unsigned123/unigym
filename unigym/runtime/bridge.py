@@ -187,9 +187,6 @@ CMD_GET_POSE = 13  # freecam: world-pose readback
 CMD_DIRECT = 14  # director: direct.* op family
 CMD_WATCH = 15  # watchers: add/list/clear/update/test
 CMD_SCENE = 16  # typed query: curated scene face
-CMD_SNAPSHOT = 17  # rewind: capture an engine snapshot {label?}
-CMD_REWIND = 18  # rewind: restore a snapshot (auto-pauses)
-CMD_SNAPSHOTS = 19  # rewind: list live snapshot slots
 CMD_NAMES = {
     CMD_PAUSE: "pause",
     CMD_RESUME: "resume",
@@ -206,13 +203,9 @@ CMD_NAMES = {
     CMD_DIRECT: "direct",
     CMD_WATCH: "watch",
     CMD_SCENE: "scene",
-    CMD_SNAPSHOT: "snapshot",
-    CMD_REWIND: "rewind",
-    CMD_SNAPSHOTS: "snapshots",
 }
 CMD_IDS = {v: k for k, v in CMD_NAMES.items()}
 _CONSOLE_CMDS = frozenset((CMD_STEP, CMD_INSPECT, CMD_SAVE_NPZ))
-_REWIND_CMDS = frozenset((CMD_SNAPSHOT, CMD_REWIND, CMD_SNAPSHOTS))
 
 ACK_OK, ACK_ERR = 0, 1
 
@@ -357,15 +350,6 @@ class FrameSlot(TypedDict):
     step: int
     ts: int
     data: bytes
-
-
-class RewindInfo(TypedDict):
-    """Process-truth record of one applied rewind."""
-
-    tick: int
-    restored_tick: int
-    snap_id: int
-    label: str | None
 
 
 @overload
@@ -611,25 +595,6 @@ class BridgeError(RuntimeError):
 
 class BridgeTimeout(BridgeError):
     """Command was not served within the poll timeout."""
-
-
-class RewindBoundary(Exception):
-    """Internal control flow: a rewind was applied at this step boundary.
-
-    Raised by ``Bridge.tick`` AFTER the rewind ack is written, so it
-    unwinds out of ``sink.on_step`` and the engine abandons the rest of
-    the current iteration (episode-end / reset chain belong to the
-    abandoned timeline branch).  The engine catches it, restores the
-    iteration state (obs frame / command) the snapshot carries, jumps the
-    loop counter to ``next_tick`` and continues — never the caller.
-    ``info`` is the rewind record (process-truth, also appended to
-    ``bridge.rewind_log``) fanned out to sinks via ``on_rewind``.
-    """
-
-    def __init__(self, next_tick: int, info: RewindInfo | None = None):
-        super().__init__(next_tick)
-        self.next_tick = int(next_tick)
-        self.info = dict(info or {})
 
 
 # --------------------------------------------------------------------------- #
@@ -1049,14 +1014,6 @@ class Bridge:
         # flags when a live apply lands while the gate is PARKED -- the
         # parked loop serves commands but runs no ticks)
         self._last_metrics: dict[str, JsonValue] = {}
-        # rewind face (Round B): the controller registers the snapshot/
-        # rewind/snapshots handlers; the boundary slot arms the one-shot
-        # RewindBoundary raise at the end of the tick that applied a
-        # rewind; rewind_log is the process-truth record of rewinds
-        # (monotonic append-only — the counter dichotomy's ledger).
-        self._rewind_next_tick: int | None = None
-        self._rewind_info: RewindInfo | None = None
-        self.rewind_log: list[RewindInfo] = []
 
         self._cmd_lock = threading.Lock()  # serializes in-process writers
         self._write_status_locked(step=0, metrics={})
@@ -1197,29 +1154,12 @@ class Bridge:
         if self._publish_due():  # unconditional, interval-
             self._copy_broadcast_frame()  # paced (no viewer gate anywhere)
         self._serve_commands()
-        if self._rewind_next_tick is not None:
-            # a rewind was applied while serving this boundary (running
-            # path or the parked service loop -- every command lands
-            # inside a tick() frame).  The ack is already written; unwind
-            # past sink.on_step so the engine abandons the rest of the
-            # iteration that belongs to the abandoned timeline branch.
-            nxt, self._rewind_next_tick = self._rewind_next_tick, None
-            info, self._rewind_info = self._rewind_info, None
-            raise RewindBoundary(nxt, info=info)
 
     def pause_for_watcher(self) -> None:
         """Watcher-triggered pause.
 
         Identical state to CMD_PAUSE (the engine thread parks at the
         gate.arrive() check right after).
-        """
-        self._enter_paused()
-
-    def pause_for_rewind(self) -> None:
-        """Rewind auto-pause.
-
-        Same state as CMD_PAUSE -- the world parks restored,
-        resume/step drive it.
         """
         self._enter_paused()
 
@@ -1575,11 +1515,6 @@ class Bridge:
                         "scene face not mounted on this run (a scene-enabled "
                         "required; older builds answer no typed scene query)"
                     )
-                if cmd in _REWIND_CMDS:
-                    raise BridgeError(
-                        "rewind face is not part of the N1 neutral core; "
-                        "this build serves no snapshot/rewind commands"
-                    )
                 status = ACK_ERR
                 result = {"error": f"unknown command id {cmd}"}
         except Exception as e:  # noqa: BLE001 -> ack, not crash
@@ -1872,7 +1807,6 @@ class Bridge:
                 "pid": os.getpid(),
                 "frame_id": _u64(buf, H_FPTR) >> 8,
                 "frames_dropped": self._frames_dropped,
-                "rewinds": len(self.rewind_log),
             }
         )
         # the owner-side status carries the live render state

@@ -235,21 +235,6 @@ def test_contact_detail_is_lazy_and_capability_gated() -> None:
     assert unbound.snapshot().contact("feet").detail() is None
 
 
-def test_registry_rewind_state_round_trips_values_and_slots() -> None:
-    registry = _registry()
-    _publish_all(registry)
-    registry.set_contact_detail("feet", [{"v_t": 0.1}])
-    state = registry.rewind_state()
-
-    registry.set_command(torch.zeros(1, 2))
-    registry.set_contact_detail("feet", [])
-    registry.restore_rewind_state(state)
-
-    snapshot = registry.snapshot()
-    assert torch.equal(snapshot.command.value, torch.ones(1, 2))
-    assert snapshot.contact("feet").detail() == [{"v_t": 0.1}]
-
-
 def test_multi_articulation_typed_access_is_independent() -> None:
     config = ObservationConfig.from_mapping({"robot": ["left", "right"]})
     schema = build_observation_schema(

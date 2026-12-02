@@ -120,7 +120,6 @@ def test_external_run_owns_no_output_stack_or_output_dir(tmp_path: Path) -> None
             "values",
             "replay",
             "stop_when",
-            "rewind_providers",
         ):
             assert not hasattr(run.runner, name), name
         assert not out_dir.exists()

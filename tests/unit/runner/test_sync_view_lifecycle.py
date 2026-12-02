@@ -294,31 +294,3 @@ def test_reset_chain_exception_closes_the_view():
     assert episode_view is not None
     with pytest.raises(EvalViewStaleError):
         episode_view.record()
-
-
-def test_rewind_boundary_closes_the_view_and_skips_end_callbacks():
-    """A rewind closes first, then adopts the restored tick and ends the tick."""
-    env = FakeBackend()
-    sink = ViewProbeSink(rewind_next=7)
-    runner = _runner(
-        env,
-        sink,
-        term_group=TerminationGroup([_ProbeTermination()]),
-        reset_on_termination=True,
-    )
-    try:
-        result = runner.tick()
-        assert env.record()["episode_id"].tolist() == [0]
-    finally:
-        env.close()
-
-    assert runner.ticks_done == 7
-    assert sink.rewinds == [{}]
-    assert len(sink.step_bundles) == 1
-    assert sink.episode_end_bundles == []
-    assert sink.step_end_bundles == []
-    assert result.reset_env_ids.numel() == 0
-    step_view = sink.step_views[0]
-    assert step_view is not None
-    with pytest.raises(EvalViewStaleError):
-        step_view.record()

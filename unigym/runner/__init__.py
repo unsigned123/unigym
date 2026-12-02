@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from unigym._typing import JsonValue
-from unigym.sink import ResetAwareSink, RewindAwareSink, Sink, StoppingSink, TerminalSink
+from unigym.sink import ResetAwareSink, Sink, StoppingSink, TerminalSink
 
 from .base import Runner, StepResult
 
@@ -98,7 +98,6 @@ __all__ = [
     "CollectSink",
     "ExternalRunner",
     "ResetAwareSink",
-    "RewindAwareSink",
     "Runner",
     "Sink",
     "StepResult",

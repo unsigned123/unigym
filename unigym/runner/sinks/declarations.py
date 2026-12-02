@@ -18,9 +18,9 @@ built-in :class:`unigym.runner.sinks.CollectSink` and its writer/logger/
 recorder/control facts.  Those never enter :class:`SinkContext`.
 
 A custom sink stays a four-callback :class:`unigym.sink.Sink`.  Optional
-capabilities (``on_rewind``, ``stop_when``, ``drain_terminations``) may be
-declared but add no required callback; a declared capability that is not
-callable fails at construction.  ``drain_terminations`` is the
+capabilities (``stop_when``, ``drain_terminations``) may be declared but add no
+required callback; a declared capability that is not callable fails at
+construction.  ``drain_terminations`` is the
 :class:`unigym.sink.TerminalSink` capability, not a fifth callback.
 
 The module stays import-light: it depends on the public sink protocol, the
@@ -68,9 +68,7 @@ _FACTORY_PATH = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*(?:\.[A
 #: The four non-optional runner callbacks every custom sink must implement.
 _REQUIRED_CALLBACKS = ("on_step", "on_episode_end", "on_step_end", "on_run_end")
 #: Optional capabilities: absent is fine, present must be callable.
-_OPTIONAL_CALLBACKS = ("on_rewind", "stop_when", "drain_terminations")
-#: A ``rewind_provider`` (or direct provider) payload-key + state callbacks.
-_PROVIDER_CALLBACKS = ("rewind_state", "apply_rewind_state")
+_OPTIONAL_CALLBACKS = ("stop_when", "drain_terminations")
 
 _MISSING: object = object()
 
@@ -315,10 +313,9 @@ def build_custom_sink(factory: SinkFactory, ctx: SinkContext) -> Sink:
 
     The factory receives the construction-time :class:`SinkContext` and owns
     building its sink.  The returned object is validated structurally: the four
-    required callbacks must exist and be callable; ``on_rewind`` / ``stop_when``
-    / ``drain_terminations`` are optional capabilities but must be callable when
-    present; a declared ``rewind_provider`` must be a callable supplier or an
-    already valid provider shape.  Validation never calls the callbacks.
+    required callbacks must exist and be callable; ``stop_when`` /
+    ``drain_terminations`` are optional capabilities but must be callable when
+    present.  Validation never calls the callbacks.
     """
     sink = factory(ctx)
     missing = [name for name in _REQUIRED_CALLBACKS if not callable(getattr(sink, name, None))]
@@ -328,28 +325,4 @@ def build_custom_sink(factory: SinkFactory, ctx: SinkContext) -> Sink:
         callback = getattr(sink, name, _MISSING)
         if callback is not _MISSING and not callable(callback):
             raise TypeError(f"custom sink {type(sink).__name__}.{name} must be callable")
-    _validate_rewind_provider(sink)
     return sink
-
-
-def _validate_rewind_provider(sink: Sink) -> None:
-    """Fail fast when a custom sink declares an invalid ``rewind_provider``.
-
-    ``None`` means "no provider" (the same meaning the discovery walk gives
-    it).  A callable is accepted as the supplier contract and is not invoked
-    here; a non-callable value must already be a valid provider: a non-empty
-    string ``name`` (the checkpoint payload key) plus callable
-    ``rewind_state`` / ``apply_rewind_state``.
-    """
-    provider = getattr(sink, "rewind_provider", None)
-    if provider is None or callable(provider):
-        return
-    missing: list[str] = []
-    name = getattr(provider, "name", None)
-    if not isinstance(name, str) or not name:
-        missing.append("name")
-    for callback in _PROVIDER_CALLBACKS:
-        if not callable(getattr(provider, callback, None)):
-            missing.append(callback)
-    if missing:
-        raise TypeError(f"custom sink {type(sink).__name__}.rewind_provider is missing: {missing}")

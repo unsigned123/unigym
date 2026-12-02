@@ -1,4 +1,4 @@
-"""Runner sink-terminal drain: due union, validation, stamping and rewind."""
+"""Runner sink-terminal drain: due union, validation and stamping."""
 
 from __future__ import annotations
 
@@ -298,23 +298,3 @@ def test_sink_terminal_without_auto_reset_raises_before_due_mutation():
     assert "terminal env ids [0]" in str(info.value)
     assert sink.drain_calls == 1
     assert sink.episode_end_calls == []
-
-
-def test_rewind_boundary_skips_drain_and_episode_end():
-    """An abandoned branch never drains, never ends the episode and never resets."""
-    env = FakeBackend()
-    sink = ScriptedTerminalSink(rewind_next=5)
-    sink.pending = {0: _termination()}
-    runner = _runner(env, sink)
-    try:
-        result = runner.tick(actions_override=_actions(1))
-        assert env.record()["episode_id"].tolist() == [0]
-    finally:
-        env.close()
-
-    assert sink.rewinds == [{}]
-    assert sink.drain_calls == 0
-    assert set(sink.pending) == {0}
-    assert sink.episode_end_calls == []
-    assert result.reset_env_ids.numel() == 0
-    assert runner.ticks_done == 5

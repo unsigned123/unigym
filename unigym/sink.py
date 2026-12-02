@@ -5,10 +5,10 @@ consumes that callback stream and owns everything consumer-side (recording,
 scoring, reporting).  A sink never owns a second physics loop
 or mutates the backend.
 
-The optional capability protocols (:class:`RewindAwareSink`,
-:class:`ResetAwareSink`, :class:`StoppingSink`, :class:`TerminalSink`) name
-extra behavior a sink may implement; they add no new control-flow concepts to
-the four-callback contract.
+The optional capability protocols (:class:`ResetAwareSink`,
+:class:`StoppingSink`, :class:`TerminalSink`) name extra behavior a sink may
+implement; they add no new control-flow concepts to the four-callback
+contract.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ResetAwareSink",
-    "RewindAwareSink",
     "Sink",
     "StoppingSink",
     "TerminalSink",
@@ -50,30 +49,14 @@ class Sink(Protocol):
 
 
 @runtime_checkable
-class RewindAwareSink(Protocol):
-    """Optional capability: a sink that labels a rewind/fork mark.
-
-    ``on_rewind`` only marks the abandoned branch.  A sink whose own state must
-    survive a checkpoint exposes a rewind provider; ``on_rewind`` does not
-    restore state.
-    """
-
-    def on_rewind(self, info: dict[str, object]) -> None:
-        """Receive one rewind/fork mark."""
-        ...
-
-
-@runtime_checkable
 class ResetAwareSink(Protocol):
     """Optional capability: a sink notified after every real reset chain.
 
     The runner calls ``on_reset`` after it resets the named envs (tick
     auto-reset, explicit ``reset`` and ``terminate(..., reset=True)``).  The
-    callback is never a substitute for the reset chain and is not replayed on
-    rewind; a sink whose state must survive a checkpoint exposes a rewind
-    provider.  A sink without this capability still supports ``reset=True``;
-    ``terminate(..., reset=False)`` requires it because the closed env is not
-    reopened until an explicit reset.
+    callback is never a substitute for the reset chain.  A sink without this
+    capability still supports ``reset=True``; ``terminate(..., reset=False)``
+    requires it because the closed env is not reopened until an explicit reset.
     """
 
     def on_reset(self, env_ids: Sequence[int]) -> None:

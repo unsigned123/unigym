@@ -1,15 +1,13 @@
 """External Sink / factory-boundary test doubles.
 
 Not collected.  Every class here implements the public
-:class:`unigym.sink.Sink` callback contract structurally; the capability and
-provider shapes mirror the construction boundary in ``unigym/run/sink.py``.
-Construct a fresh instance per test; the counters are explicit and there is no
-cross-test state.
+:class:`unigym.sink.Sink` callback contract structurally; the capability shapes
+mirror the construction boundary in ``unigym/run/sink.py``.  Construct a fresh
+instance per test; the counters are explicit and there is no cross-test state.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 import torch
@@ -17,7 +15,6 @@ import torch
 from unigym._typing import JsonValue
 from unigym.core.episode_termination import EpisodeOutcome, Termination, TerminationSource
 from unigym.evaluation import EnvView
-from unigym.runtime.bridge import RewindBoundary
 
 if TYPE_CHECKING:
     from unigym.evaluation import EnvStepContext
@@ -52,23 +49,17 @@ class ViewProbeSink:
 
     Records the bundle of every callback.  While a view is present the probe
     reads it, so a closed view fails the test at the callback that violated the
-    contract.  ``raise_at`` injects a failure from one named callback;
-    ``rewind_next`` raises ``RewindBoundary`` from ``on_step`` after recording.
+    contract.  ``raise_at`` injects a failure from one named callback.
     The stored bundles are test evidence only; a production sink must not
     retain the view past its callback.
     """
 
     _RAISE_POINTS = (None, "on_step", "on_episode_end")
 
-    def __init__(self, *, raise_at: str | None = None, rewind_next: int | None = None) -> None:
+    def __init__(self, *, raise_at: str | None = None) -> None:
         if raise_at not in self._RAISE_POINTS:
             raise ValueError(f"raise_at must be one of {self._RAISE_POINTS}, got {raise_at!r}")
-        if rewind_next is not None and (
-            isinstance(rewind_next, bool) or not isinstance(rewind_next, int) or rewind_next < 0
-        ):
-            raise ValueError(f"rewind_next must be None or a non-negative int, got {rewind_next!r}")
         self.raise_at = raise_at
-        self.rewind_next = rewind_next
         self.step_bundles: list[dict[str, object]] = []
         self.episode_end_bundles: list[dict[str, object]] = []
         self.step_end_bundles: list[dict[str, object]] = []
@@ -80,7 +71,6 @@ class ViewProbeSink:
         self.step_contexts: list[EnvStepContext | None] = []
         self.final_step_contexts: list[EnvStepContext | None] = []
         self.step_end_contexts: list[EnvStepContext | None] = []
-        self.rewinds: list[dict[str, object]] = []
 
     def on_step(self, t: int, bundle: dict[str, object]) -> None:
         del t
@@ -93,8 +83,6 @@ class ViewProbeSink:
             assert isinstance(view, EnvView)
             view.record()  # only legal while the runner keeps the view open
             self.step_view_scopes.append((view.env_id, view.num_envs))
-        if self.rewind_next is not None:
-            raise RewindBoundary(self.rewind_next)
         if self.raise_at == "on_step":
             raise RuntimeError("view probe on_step failure")
 
@@ -122,9 +110,6 @@ class ViewProbeSink:
 
     def on_run_end(self) -> dict[str, object]:
         return {}
-
-    def on_rewind(self, info: dict[str, object]) -> None:
-        self.rewinds.append(info)
 
 
 class _LifecycleProbeBase:
@@ -259,24 +244,6 @@ class NonCallableStopSink:
         return {}
 
 
-class NonCallableRewindSink:
-    """Four-callback sink whose declared ``on_rewind`` is not callable."""
-
-    on_rewind: object = None
-
-    def on_step(self, t: int, bundle: dict[str, object]) -> None:
-        del t, bundle
-
-    def on_episode_end(self, env_ids: object, bundle: dict[str, object]) -> None:
-        del env_ids, bundle
-
-    def on_step_end(self, t: int, bundle: dict[str, object]) -> None:
-        del t, bundle
-
-    def on_run_end(self) -> dict[str, object]:
-        return {}
-
-
 class TerminalDrainSink:
     """Four-callback sink exposing ``drain_terminations`` with a fixed payload.
 
@@ -313,31 +280,22 @@ class ScriptedTerminalSink:
     ``pending`` is returned by the next ``drain_terminations`` call and then
     cleared, so the double keeps the one-shot drain contract.  A test may set
     it to ``None``, a non-mapping or a malformed ``env_id -> value`` payload to
-    prove the runner's boundary validation.  ``rewind_next`` raises a
-    ``RewindBoundary`` from ``on_step`` after recording, so the runner never
-    reaches the drain.  The stored bundles are test evidence only.
+    prove the runner's boundary validation.  The stored bundles are test
+    evidence only.
     """
 
-    def __init__(self, *, rewind_next: int | None = None) -> None:
-        if rewind_next is not None and (
-            isinstance(rewind_next, bool) or not isinstance(rewind_next, int) or rewind_next < 0
-        ):
-            raise ValueError(f"rewind_next must be None or a non-negative int, got {rewind_next!r}")
-        self.rewind_next = rewind_next
+    def __init__(self) -> None:
         self.pending: object = {}
         self.drain_calls = 0
         self.step_calls = 0
         self.step_end_calls = 0
         self.step_bundles: list[dict[str, object]] = []
         self.episode_end_calls: list[tuple[object, dict[str, object]]] = []
-        self.rewinds: list[dict[str, object]] = []
 
     def on_step(self, t: int, bundle: dict[str, object]) -> None:
         del t
         self.step_calls += 1
         self.step_bundles.append(bundle)
-        if self.rewind_next is not None:
-            raise RewindBoundary(self.rewind_next)
 
     def on_episode_end(self, env_ids: object, bundle: dict[str, object]) -> None:
         self.episode_end_calls.append((env_ids, bundle))
@@ -354,9 +312,6 @@ class ScriptedTerminalSink:
         payload = self.pending
         self.pending = {}
         return payload
-
-    def on_rewind(self, info: dict[str, object]) -> None:
-        self.rewinds.append(info)
 
 
 class NonCallableDrainSink:
@@ -401,87 +356,11 @@ class NonCallableMetricsSink:
         return None
 
 
-class RewindProvider:
-    """Valid rewind-provider payload shape (unique name + state callbacks)."""
-
-    name = "acme.pick"
-
-    def rewind_state(self) -> dict[str, object]:
-        return {}
-
-    def apply_rewind_state(self, state: dict[str, object]) -> None:
-        del state
-
-
-class IncompleteRewindProvider:
-    """Provider shape missing ``apply_rewind_state`` (invalid)."""
-
-    name = "acme.pick"
-
-    def rewind_state(self) -> dict[str, object]:
-        return {}
-
-
-class NamelessRewindProvider:
-    """Provider shape missing the payload-key ``name`` (invalid)."""
-
-    def rewind_state(self) -> dict[str, object]:
-        return {}
-
-    def apply_rewind_state(self, state: dict[str, object]) -> None:
-        del state
-
-
-class ProviderSink:
-    """Sink that exposes ``rewind_provider`` as a callable supplier."""
-
-    def __init__(self, provider: object) -> None:
-        self.provider = provider
-        self.supplier_calls = 0
-
-    def on_step(self, t: int, bundle: dict[str, object]) -> None:
-        del t, bundle
-
-    def on_episode_end(self, env_ids: object, bundle: dict[str, object]) -> None:
-        del env_ids, bundle
-
-    def on_step_end(self, t: int, bundle: dict[str, object]) -> None:
-        del t, bundle
-
-    def on_run_end(self) -> dict[str, object]:
-        return {}
-
-    def rewind_provider(self) -> object:
-        self.supplier_calls += 1
-        return self.provider
-
-
-class DirectProviderSink:
-    """Sink exposing a non-callable ``rewind_provider`` provider object."""
-
-    def __init__(self, provider: object) -> None:
-        self.rewind_provider = provider
-
-    def on_step(self, t: int, bundle: dict[str, object]) -> None:
-        del t, bundle
-
-    def on_episode_end(self, env_ids: object, bundle: dict[str, object]) -> None:
-        del env_ids, bundle
-
-    def on_step_end(self, t: int, bundle: dict[str, object]) -> None:
-        del t, bundle
-
-    def on_run_end(self) -> dict[str, object]:
-        return {}
-
-
 class ExternalSink:
     """Stateful external sink for a real run, built by :func:`make_external_sink`.
 
     It records every required lifecycle callback, counts completed episodes and
-    stops after ``target_episodes``.  The sink is also its own namespaced rewind
-    provider (``name`` + ``rewind_state`` / ``apply_rewind_state``), so a
-    checkpoint captures its counters without a second wrapper object.
+    stops after ``target_episodes``.
 
     Core owns no episode clock, so a test that needs completed episodes makes
     this double request them: ``terminal_after_steps`` asks for one env-0
@@ -590,42 +469,6 @@ class ExternalSink:
         self.stop_polls += 1
         return self.episodes_completed >= self.target_episodes
 
-    def rewind_state(self) -> dict[str, object]:
-        return {
-            "episodes_completed": self.episodes_completed,
-            "step_calls": self.step_calls,
-            "episode_end_calls": self.episode_end_calls,
-            "step_end_calls": self.step_end_calls,
-            "run_end_calls": self.run_end_calls,
-            "stop_polls": self.stop_polls,
-            "episode_env_ids": [list(ids) for ids in self.episode_env_ids],
-            "last_episode_end_tick": self.last_episode_end_tick,
-        }
-
-    def apply_rewind_state(self, state: Mapping[str, object]) -> None:
-        for attribute in (
-            "episodes_completed",
-            "step_calls",
-            "episode_end_calls",
-            "step_end_calls",
-            "run_end_calls",
-            "stop_polls",
-        ):
-            value = state.get(attribute)
-            if isinstance(value, int) and not isinstance(value, bool):
-                setattr(self, attribute, value)
-        episode_ids = state.get("episode_env_ids")
-        if isinstance(episode_ids, list):
-            self.episode_env_ids = [
-                tuple(int(raw) for raw in row)
-                for row in episode_ids
-                if isinstance(row, (list, tuple))
-            ]
-        tick = state.get("last_episode_end_tick")
-        self.last_episode_end_tick = (
-            tick if isinstance(tick, int) and not isinstance(tick, bool) else None
-        )
-
 
 def _episode_env_ids(env_ids: object) -> tuple[int, ...]:
     """Read the due-env ids from the runner's tensor without importing torch."""
@@ -663,10 +506,7 @@ class ValuePublishingSink:
 
     It stores the write-only publisher handed over by :class:`SinkContext`
     (never a read face) and publishes ``(num_envs, 1)`` CPU value ``t + 1``
-    under ``value``.  The publication log is one row per ``on_step``.  The sink
-    is also its own namespaced rewind provider so the build seam can discover
-    the exact instance behind ``SinkContext.values``; its state restores the
-    publication log, not the store (the store is a separate core provider).
+    under ``value``.  The publication log is one row per ``on_step``.
     """
 
     name = "acme.values"
@@ -707,21 +547,6 @@ class ValuePublishingSink:
     def on_run_end(self) -> dict[str, object]:
         return {"sink": type(self).__name__, "published": len(self.published)}
 
-    def rewind_state(self) -> dict[str, object]:
-        return {"published": [list(row) for row in self.published]}
-
-    def apply_rewind_state(self, state: Mapping[str, object]) -> None:
-        rows = state.get("published")
-        self.published = (
-            [
-                (int(row[0]), float(row[1]))
-                for row in rows
-                if isinstance(row, (list, tuple)) and len(row) == 2
-            ]
-            if isinstance(rows, list)
-            else []
-        )
-
 
 def make_value_publishing_sink(ctx: SinkContext) -> Sink:
     """Build one :class:`ValuePublishingSink` from the public context.
@@ -739,10 +564,7 @@ class TerminalRequestSink:
 
     Records the per-tick ``time_in_episode`` / ``episode_id`` of ``env_id`` so an
     integration test can prove the real runner reset the row, plus the
-    episode-end callback stream and drain count.  It is its own rewind provider
-    (``name`` + state callbacks) so the composite sink chain can expose it; a
-    pending drain is deliberately not restored -- this double proves integration
-    wiring, not rewind state.
+    episode-end callback stream and drain count.
     """
 
     name = "acme.terminal_request"
@@ -810,28 +632,6 @@ class TerminalRequestSink:
         drained = self.pending
         self.pending = {}
         return drained
-
-    def rewind_state(self) -> dict[str, object]:
-        return {
-            "requested": self._requested,
-            "step_calls": self.step_calls,
-            "drain_calls": self.drain_calls,
-            "episode_end_calls": self.episode_end_calls,
-            "run_end_calls": self.run_end_calls,
-            "episode_env_ids": [list(ids) for ids in self.episode_env_ids],
-            "step_times": list(self.step_times),
-            "step_episode_ids": list(self.step_episode_ids),
-        }
-
-    def apply_rewind_state(self, state: Mapping[str, object]) -> None:
-        for attribute in ("step_calls", "drain_calls", "episode_end_calls", "run_end_calls"):
-            value = state.get(attribute)
-            if isinstance(value, int) and not isinstance(value, bool):
-                setattr(self, attribute, value)
-        requested = state.get("requested")
-        if isinstance(requested, bool):
-            self._requested = requested
-        self.pending = {}
 
 
 def make_terminal_request_sink(ctx: SinkContext) -> Sink:

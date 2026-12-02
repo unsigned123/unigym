@@ -2,8 +2,7 @@
 
 Boundary: :class:`unigym.commands.base.CommandSampler` built through the
 documented ``command.module`` factory seam.  The sampler only records which
-lifecycle calls happened; it declares no rewind capability, so it must not be
-used as a rewind model.
+lifecycle calls happened.
 """
 
 from __future__ import annotations
@@ -65,7 +64,7 @@ class ClosedLoopValueSampler(CommandSampler):
     :class:`~unigym.values.ValueView` and the command the runner passed in
     (the value the tick's ``env.step`` used).  ``None`` means the value was
     absent or the runner had no command yet.  Values are kept as isolated
-    clones; the double declares no rewind capability.
+    clones.
     """
 
     def __init__(

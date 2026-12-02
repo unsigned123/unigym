@@ -1078,36 +1078,3 @@ class ObservationRegistry:
         return {
             key: value for key, value in self._values.items() if self.schema.entries[key].record
         }
-
-    # ---- rewind ---------------------------------------------------------- #
-    def rewind_state(self) -> dict[str, object]:
-        """Snapshot-safe registry payload (values, slots, detail, t)."""
-        return {
-            "t": int(self.t),
-            "values": dict(self._values),
-            "details": {k: [dict(item) for item in v] for k, v in self._details.items()},
-        }
-
-    def restore_rewind_state(self, state: Mapping[str, object]) -> None:
-        """Restore a :meth:`rewind_state` payload verbatim."""
-        raw_t = state.get("t", 0)
-        if isinstance(raw_t, bool) or not isinstance(raw_t, int):
-            raise TypeError(f"rewind state 't' must be an int, got {type(raw_t).__name__}")
-        self.t = raw_t
-        values = state.get("values")
-        if values is not None and not isinstance(values, Mapping):
-            raise TypeError("rewind state 'values' must be a mapping")
-        self._values.clear()
-        for key, value in (values or {}).items():
-            if not isinstance(key, str) or not isinstance(value, torch.Tensor):
-                raise TypeError("rewind values must map str names to torch tensors")
-            self._values[key] = value
-        self._details.clear()
-        details = state.get("details")
-        if details is not None and not isinstance(details, Mapping):
-            raise TypeError("rewind state 'details' must be a mapping")
-        for name, records in (details or {}).items():
-            if not isinstance(name, str) or not isinstance(records, Sequence):
-                raise TypeError("rewind details must map str names to record sequences")
-            self._details[name] = [dict(item) for item in records if isinstance(item, Mapping)]
-        # providers are construction-time wiring and survive rewind

@@ -67,7 +67,6 @@ def test_external_runner_has_no_policy_or_output_stack() -> None:
             "recorder",
             "values",
             "replay",
-            "rewind_providers",
             "stop_when",
         ):
             assert not hasattr(runner, forbidden), forbidden

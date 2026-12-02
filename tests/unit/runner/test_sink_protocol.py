@@ -12,7 +12,7 @@ import unigym.sink
 from tests._support.fakes.external_sink import TerminalDrainSink
 from unigym.core.episode_termination import EpisodeOutcome, Termination, TerminationSource
 from unigym.runner.sinks import FanOutSink
-from unigym.sink import ResetAwareSink, RewindAwareSink, Sink, StoppingSink, TerminalSink
+from unigym.sink import ResetAwareSink, Sink, StoppingSink, TerminalSink
 
 
 def _termination(code: str) -> Termination:
@@ -54,7 +54,6 @@ def test_root_and_runner_reexport_the_canonical_sink():
 def test_runner_reexports_the_capability_protocols():
     """Runner re-exports the optional capability protocols by identity."""
     assert unigym.runner.ResetAwareSink is ResetAwareSink
-    assert unigym.runner.RewindAwareSink is RewindAwareSink
     assert unigym.runner.StoppingSink is StoppingSink
     assert unigym.runner.TerminalSink is TerminalSink
     assert "ResetAwareSink" in unigym.sink.__all__
@@ -87,7 +86,6 @@ def test_sink_required_callback_shape(name, parameters):
     ("protocol", "name", "parameters"),
     [
         (ResetAwareSink, "on_reset", ["self", "env_ids"]),
-        (RewindAwareSink, "on_rewind", ["self", "info"]),
         (StoppingSink, "stop_when", ["self"]),
         (TerminalSink, "drain_terminations", ["self"]),
     ],
@@ -115,17 +113,12 @@ def test_capability_protocols_detect_only_declared_methods():
     """Capability checks depend on the optional method being present."""
 
     class _Capable(_RecordingSink):
-        def on_rewind(self, info) -> None:
-            del info
-
         def stop_when(self) -> bool:
             return True
 
     capable = _Capable()
     plain = _RecordingSink()
-    assert isinstance(capable, RewindAwareSink)
     assert isinstance(capable, StoppingSink)
-    assert not isinstance(plain, RewindAwareSink)
     assert not isinstance(plain, StoppingSink)
 
 

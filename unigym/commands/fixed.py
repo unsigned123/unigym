@@ -8,15 +8,7 @@ from .base import CommandSampler
 
 
 class FixedSampler(CommandSampler):
-    """Constant command vector, identical for every env and every step.
-
-    ``rewind_inert`` (v056 checkpoint ring): the explicit class
-    attribute the rewind gate consults -- this sampler carries NO
-    state outside the snapshot (constants only, zero RNG), so a run
-    with an ignored fixed command (agent_g1 session configs) keeps its
-    checkpoint/undo face."""
-
-    rewind_inert = True
+    """Constant command vector, identical for every env and every step."""
 
     def __init__(self, dim: int, device, num_envs: int = 1, values: list | None = None):
         super().__init__(dim, device, num_envs)

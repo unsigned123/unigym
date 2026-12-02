@@ -83,7 +83,6 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
             logger=None,
             recorder=None,
             values=None,
-            rewind_providers=[],
             stop_when=None,
             run_identity=RunIdentity(
                 backend="mujoco", device="cpu", num_envs=1, seed=0, policy_dt=0.02, sim_dt=0.005

@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 class _WiringBundle(TypedDict):
     bridge: Bridge
     sink: Sink
-    rewind_providers: list[object]
     stop_when: Callable[[], bool]
 
 
@@ -42,7 +41,7 @@ def _build_bridge_and_wiring(
     sync: SyncConfig,
     scene_ops_factory: Callable[[], object] | None = None,
 ) -> _WiringBundle:
-    """Step 6: replay + bridge + runtime attach (no rewind/director/watchers)."""
+    """Step 6: replay + bridge + runtime attach (no director/watchers)."""
     del backend_label, scene_ops_factory, sync, num_envs
     from unigym.runner.sinks import FanOutSink
 
@@ -78,6 +77,5 @@ def _build_bridge_and_wiring(
     return {
         "bridge": bridge,
         "sink": sink,
-        "rewind_providers": [],
         "stop_when": _stop_when,
     }

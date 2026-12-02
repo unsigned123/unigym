@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from unigym._typing import JsonValue
 from unigym.core.episode_result import EpisodeResultView
 
 if TYPE_CHECKING:  # pragma: no cover - typing-only
@@ -28,16 +27,7 @@ class CommandSampler(ABC):
     :meth:`on_episode_end` runs at every due episode boundary, after the
     sinks are notified and before ``reset``.  All default to no-ops so
     built-in samplers stay unchanged.
-
-    Rewind capability is explicit (never ``hasattr``): ``rewind_inert = True``
-    means the sampler carries no external state (constants only, e.g.
-    :class:`~unigym.commands.fixed.FixedSampler`); ``rewind_capable = True``
-    means it implements :meth:`rewind_state` and :meth:`apply_rewind_state`.
-    A sampler with neither is non-rewindable and the rewind gate refuses it.
     """
-
-    rewind_inert: bool = False
-    rewind_capable: bool = False
 
     def __init__(self, dim: int, device, num_envs: int = 1):
         self.dim = dim
@@ -98,27 +88,6 @@ class CommandSampler(ABC):
         passes an empty mapping.
         """
         return None
-
-    def rewind_state(self) -> dict[str, JsonValue]:
-        """JSON/numpy-safe sampler state used by checkpoints.
-
-        ``self.cmd`` is part of the sampler state.  Values must not contain
-        the env, task objects or live tensors.  Only called when the sampler
-        declares ``rewind_capable = True``.
-        """
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement rewind_state(); set "
-            "rewind_capable = True only when both rewind_state() and "
-            "apply_rewind_state() are implemented"
-        )
-
-    def apply_rewind_state(self, state: dict[str, JsonValue]) -> None:
-        """Restore a state returned by :meth:`rewind_state` (in place)."""
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement apply_rewind_state(); "
-            "set rewind_capable = True only when both rewind_state() and "
-            "apply_rewind_state() are implemented"
-        )
 
     def _resolve_ids(self, env_ids) -> torch.Tensor:
         if env_ids is None:
