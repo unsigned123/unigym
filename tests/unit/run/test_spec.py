@@ -81,7 +81,6 @@ def test_build_spec_is_session_only():
             _args(),
             run_name=spec.run_name,
             runner_kind=spec.runner_kind,
-            direct=spec.direct,
             bridges=spec.bridges,
             recorder=spec.recorder,
             config_path=spec.config_path,

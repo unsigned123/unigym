@@ -7,7 +7,6 @@ import sys
 
 import pytest
 
-from unigym.backends.compose import backend_runtime
 from unigym.capabilities.specs import BackendSpec, backend_spec
 from unigym.robots import (
     build_robot_profile,
@@ -59,11 +58,6 @@ def test_neutral_profile_carries_no_backend_object_or_switch():
 
     info_fields = {item.name for item in dataclasses.fields(BackendSpec)}
     assert "recipe_with_isaaclab" not in info_fields
-
-
-def test_backend_robot_realizer_is_the_only_backend_seam():
-    """Only backends with an engine robot object declare a realizer."""
-    assert backend_runtime("mujoco").bindings.robot_realizer is None
 
 
 def test_legacy_recipe_names_are_removed():

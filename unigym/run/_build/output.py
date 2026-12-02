@@ -57,15 +57,13 @@ def _build_sinks(
     out_dir: str,
     seed: int,
     command_dim: int,
-    contact_manager: object | None,
-    director_config: object | None,
     values: ValuePublisher,
     sink_plan: SinkChain,
     run_identity: RunIdentity,
     action_groups: Sequence[OrderedActionGroup] = (),
 ) -> _SinkBundle:
-    """Build exactly the declared sink chain (no director/timeline/watchers)."""
-    del cfg, contact_manager, director_config
+    """Build exactly the declared sink chain."""
+    del cfg
 
     from unigym.runner.sinks import FanOutSink
     from unigym.runner.sinks.declarations import SinkContext, build_custom_sink

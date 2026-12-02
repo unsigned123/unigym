@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict
 
 from unigym._typing import JsonValue
 from unigym.packs.actuators import materialize_pack_actuators
@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from unigym.adapters.base import Adapter
-    from unigym.assets.plan import AssetResolver
     from unigym.backends.compose import BackendRuntime
     from unigym.commands.base import CommandSampler
     from unigym.env.obs import ObservationConfig
@@ -132,29 +131,14 @@ def _reject_neutral_unsupported(
     cfg: dict[str, JsonValue],
     *,
     spec: RunConfig,
-    prop_manager: object | None,
-    terrain: object | None,
-    camera_manager: object | None,
-    contact_manager: object | None,
-    director_cfg: dict[str, JsonValue] | None,
-    events_cfg: object | None,
-    recorder: object | None,
 ) -> None:
     """Fail fast for features the MuJoCo NeutralEnv does not serve in N1."""
-    del recorder
     checks = (
-        (
-            camera_manager is not None or bool(cfg.get("cameras")),
-            "cameras",
-        ),
-        (contact_manager is not None or bool(cfg.get("contacts")), "contacts"),
-        (
-            prop_manager is not None or bool(cfg.get("props")) or bool(cfg.get("objects")),
-            "props/objects",
-        ),
-        (terrain is not None or cfg.get("terrain") is not None, "terrain"),
-        (director_cfg is not None, "director"),
-        (events_cfg is not None or cfg.get("randomization") is not None, "randomization"),
+        (bool(cfg.get("cameras")), "cameras"),
+        (bool(cfg.get("contacts")), "contacts"),
+        (bool(cfg.get("props")) or bool(cfg.get("objects")), "props/objects"),
+        (cfg.get("terrain") is not None, "terrain"),
+        (cfg.get("randomization") is not None, "randomization"),
         (cfg.get("init_pose") is not None, "init_pose"),
     )
     for requested, feature in checks:
@@ -254,32 +238,26 @@ def _build_sampler_bundle(
     num_envs: int,
     device: str,
     policy_dt: float | None,
-    adapter: Adapter | None = None,
+    adapter: Adapter,
 ) -> _EnvBundle:
     """Build the command sampler + language generator around a live env."""
     from unigym.commands import build_sampler
     from unigym.language import build_generator
 
-    if adapter is None:
-        adapter = cast("Adapter", getattr(env, "adapter", None))
     command_section = _config_dict(cfg.get("command"))
     if command_section is None:
         raise TypeError("run config 'command' section must be a mapping")
     sampler = (
         None
-        if adapter is not None and bool(adapter.generates_command)
+        if bool(adapter.generates_command)
         else build_sampler(command_section, num_envs=num_envs, device=device)
     )
-    command_dim = (
-        sampler.dim
-        if sampler is not None
-        else (_adapter_self_command_dim(adapter) if adapter is not None else 0)
-    )
+    command_dim = sampler.dim if sampler is not None else _adapter_self_command_dim(adapter)
     if policy_dt is None:
         adapter_name = (
             spec.adapter_name
-            or (getattr(adapter, "_unigym_name", None) if adapter is not None else None)
-            or (type(adapter).__name__ if adapter is not None else "manual")
+            or getattr(adapter, "_unigym_name", None)
+            or type(adapter).__name__
         )
         policy_dt = effective_policy_dt(
             spec.policies,
@@ -314,21 +292,11 @@ def _build_env_and_sampler(
     num_envs: int,
     profile: RobotProfile,
     adapter: Adapter,
-    prop_manager: object | None,
-    terrain: object | None,
-    camera_manager: object | None,
-    contact_manager: object | None,
-    effective_lighting: JsonValue,
-    director_cfg: dict[str, JsonValue] | None,
-    events_cfg: object | None,
-    recorder: object | None,
     out_dir: str,
     artifacts_dir: Path | None,
     policy_dt: float | None = None,
     controls: Sequence[ControlRuntime] | None = None,
     profiles: Mapping[str, RobotProfile] | None = None,
-    robot_realizations: Mapping[str, object] | None = None,
-    asset_plan: AssetResolver | None = None,
     actuation_plans: Mapping[str, tuple[ResolvedActuationGroup, ...]] | None = None,
     observations: ObservationConfig | None = None,
     action_groups: Sequence[OrderedActionGroup] = (),
@@ -354,17 +322,7 @@ def _build_env_and_sampler(
     # videos or a previous run's ledger) rotates to the timestamped sibling.
     # The pid tag means a shared-name spawn can never clobber the previous
     # run's ledger.
-    _reject_neutral_unsupported(
-        cfg,
-        spec=spec,
-        prop_manager=prop_manager,
-        terrain=terrain,
-        camera_manager=camera_manager,
-        contact_manager=contact_manager,
-        director_cfg=director_cfg,
-        events_cfg=events_cfg,
-        recorder=recorder,
-    )
+    _reject_neutral_unsupported(cfg, spec=spec)
     env = _build_neutral_mujoco(
         spec,
         cfg,

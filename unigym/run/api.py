@@ -146,10 +146,10 @@ class Run:
             for a config that declares articulations without a registry
             lookup (the facade declaration path).  Non-serialized: the
             profiles bypass only the factory lookup.
-        backend: Environment backend; one of the five canonical names
-            (``mujoco`` / ``mjwarp`` / ``isaaclab2`` / ``isaaclab3_physx`` /
-            ``isaaclab3_newton``).  Required: there is no implicit default and
-            the ``isaaclab`` / ``isaaclab3`` aliases were removed.
+        backend: Environment backend; the one canonical name ``mujoco``.
+            Required: there is no implicit default and the retired
+            ``mjwarp`` / ``isaaclab2`` / ``isaaclab3_*`` names (and the
+            ``isaaclab`` / ``isaaclab3`` aliases) were removed.
         backend_options: Backend-private options mapping
             (``env.backend_options``), e.g.
             ``{"mujoco": {"compose": {"auto_prefix": True}}}``.

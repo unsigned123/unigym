@@ -117,26 +117,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing-only
 
     from unigym.runtime.metrics import StepClock
 
-    class _CameraManagerFace(Protocol):
-        """The camera-manager read/capture face the bridge duck-types."""
-
-        names: Sequence[str]
-        specs: Sequence[object]
-        capture_backend: str | None
-
-        def capture(self, *args: object, **kwargs: object) -> dict[str, Any]: ...
-
-        def get_view(self, *args: object, **kwargs: object) -> Any: ...
-
-        def apply_properties(self, *args: object, **kwargs: object) -> None: ...
-
-        def get_world_pose(self, *args: object, **kwargs: object) -> Any: ...
-
-        def effective_fps(self, *args: object, **kwargs: object) -> float | None: ...
-
-        def render_state(self, *args: object, **kwargs: object) -> Any: ...
-
-
 __all__ = [
     "Bridge",
     "ShmClient",
@@ -184,8 +164,6 @@ CMD_SAVE_NPZ = 9  # console: npz dump
 CMD_METRICS = 10  # typed query: metrics document
 CMD_CONFIG = 11  # typed query: effective config
 CMD_GET_POSE = 13  # freecam: world-pose readback
-CMD_DIRECT = 14  # director: direct.* op family
-CMD_WATCH = 15  # watchers: add/list/clear/update/test
 CMD_SCENE = 16  # typed query: curated scene face
 CMD_NAMES = {
     CMD_PAUSE: "pause",
@@ -200,8 +178,6 @@ CMD_NAMES = {
     CMD_METRICS: "metrics",
     CMD_CONFIG: "config",
     CMD_GET_POSE: "get_world_pose",
-    CMD_DIRECT: "direct",
-    CMD_WATCH: "watch",
     CMD_SCENE: "scene",
 }
 CMD_IDS = {v: k for k, v in CMD_NAMES.items()}
@@ -856,10 +832,8 @@ class Bridge:
 
     Args:
         run_id: unique run identifier (shm name `unigym_<run_id>`).
-        camera_manager: _CameraManagerFace or None (no-camera run: broadcast /
-            get_view report an error instead of frames).
-        camera: broadcast (publishing) camera name (default: first
-            instantiated).  Re-bindable live via the ``set_camera`` command.
+        camera: requested publishing camera name (retained in the registry
+            for compatibility; the neutral MuJoCo path serves no cameras).
         frame_capacity: per-slot payload capacity in bytes (default 4MB).
             An oversized frame is NOT copied: dropped (counted + warned
             once) -- the publish path must never take down the sim (the
@@ -916,7 +890,6 @@ class Bridge:
     def __init__(
         self,
         run_id: str,
-        camera_manager: _CameraManagerFace | None = None,
         *,
         camera: str | None = None,
         frame_capacity: int = DEFAULT_FRAME_CAPACITY,
@@ -933,12 +906,8 @@ class Bridge:
     ):
         self.run_id = str(run_id)
         self.shm_name = SHM_PREFIX + self.run_id
-        self.camera_manager = camera_manager
-        names = list(camera_manager.names) if camera_manager is not None else []
-        self.camera_names = names
-        self.camera = camera or (names[0] if names else None)
-        if camera is not None and names and camera not in names:
-            raise BridgeError(f"camera {camera!r} not instantiated " f"(cameras: {names})")
+        self.camera_names: list[str] = []
+        self.camera = camera
         # the run's obs catalog key list (carried in run registry)
         self.observation_keys = sorted(observation_keys) if observation_keys is not None else []
         self.frame_capacity = int(frame_capacity)
@@ -987,12 +956,6 @@ class Bridge:
         self._frozen = False
         self._closed = False
         self.shutdown_requested = False
-        # wall scheduler: a camera property write (set_props /
-        # set_camera) invalidates the render schedule -- the next pump
-        # / tick publishes IMMEDIATELY (the aim→new-frame ≤50ms beat:
-        # the parked service loop iterates at poll_interval, so a pose
-        # change is visible on the stream within one poll + one render)
-        self._publish_now = False
         # console hooks: StepGate replaces the inline freeze loop;
         # handlers (step/inspect/save_npz) register via _install_console.
         # Lazy import: stepping is stdlib-only, so the stdlib-only CLI
@@ -1053,7 +1016,7 @@ class Bridge:
             "output_dir": out_dir,
             "log_path": log_path,
             "start_ts": time.time(),
-            "cameras": list[JsonValue](names),
+            "cameras": list[JsonValue](self.camera_names),
             "camera": self.camera,
             "config": config,
             "gpu": os.environ.get("CUDA_VISIBLE_DEVICES") or None,
@@ -1133,16 +1096,6 @@ class Bridge:
         if self._watchers is not None:
             self._watchers.on_tick(int(t), bundle)
             metrics["watchers"] = self._watchers.status_brief()
-        # the live render state rides the status JSON block so
-        # cross-process readers (daemon status/run-info, webui badge)
-        # see the live toggle without a command round-trip; the capture
-        # backend face rides too (webui auto-disable signal)
-        state = self._render_state()
-        if state is not None:
-            metrics["render_source"] = state["render_source"]
-        # ALWAYS carried (null = no capture face): the webui auto-disable
-        # signal must distinguish "isaaclab" from "field absent"
-        metrics["capture_backend"] = getattr(self.camera_manager, "capture_backend", None)
         self._last_metrics = metrics
         self._write_status_locked(step=int(t), metrics=metrics)
         # tick-level metrics cost = timing scalars only (µs)
@@ -1151,8 +1104,6 @@ class Bridge:
         if self._gate.arrive():  # paused + budget exhausted -> park
             self._gate_park()
         self._tick_count += 1
-        if self._publish_due():  # unconditional, interval-
-            self._copy_broadcast_frame()  # paced (no viewer gate anywhere)
         self._serve_commands()
 
     def pause_for_watcher(self) -> None:
@@ -1271,142 +1222,6 @@ class Bridge:
         self._frame_count += 1
         return self._frame_count
 
-    def _specs(self) -> Sequence[object]:
-        """The instantiated camera specs (empty without a manager)."""
-        manager = self.camera_manager
-        return tuple(manager.specs) if manager is not None else ()
-
-    def _camera_interval(self) -> int:
-        """The broadcast camera's legacy render interval (ticks/frame).
-
-        Rig spec.interval; the counter path of the wall scheduler —
-        only used when no wall fps is resolvable (managers without a
-        policy clock: test doubles / probe runs).  Duck-typed: managers
-        without specs publish every tick.
-        """
-        for s in self._specs():
-            if getattr(s, "name", None) == self.camera:
-                try:
-                    return max(1, int(getattr(s, "interval", 1)))
-                except (TypeError, ValueError):
-                    return 1
-        return 1
-
-    def _camera_fps(self) -> float | None:
-        """The broadcast camera's effective wall fps (§16.1).
-
-        Duck-asks the manager's ``effective_fps`` face (the ONE
-        resolution point: target_fps > interval fold > tier default);
-        managers without the face fall back to an explicit
-        ``spec.target_fps`` attribute only.  ``None`` = counter mode
-        (the legacy per-tick interval pacing).
-        """
-        if not self.camera:
-            return None
-        fn: Any = getattr(self.camera_manager, "effective_fps", None)
-        if callable(fn):
-            try:
-                fps: Any = fn(self.camera)
-                return float(fps) if fps else None
-            except Exception:  # noqa: BLE001 (status face)
-                return None
-        for s in self._specs():
-            if getattr(s, "name", None) == self.camera:
-                tf = getattr(s, "target_fps", None)
-                if tf:
-                    return float(tf)
-        return None
-
-    def _publish_due(self) -> bool:
-        """True this tick at the camera's render schedule.
-
-        Force flag (a property write just landed) > wall fps due >
-        legacy interval counter.  Frames publish UNCONDITIONALLY
-        (viewer gating state machine deleted; design §2).
-        """
-        if self._publish_now:
-            return True
-        fps = self._camera_fps()
-        if fps is not None:
-            return (time.time() - self._last_publish) >= (1.0 / fps)
-        return self._tick_count % self._camera_interval() == 0
-
-    def _pump_due(self) -> bool:
-        """The frozen-pump due check (§2.2; parked service loop).
-
-        Same schedule as :meth:`_publish_due` except the counter-mode
-        fallback uses the wall ``PARKED_PUBLISH_PERIOD`` floor (a parked
-        run advances no ticks -- the pump is the only publisher).
-        """
-        if self._publish_now:
-            return True
-        fps = self._camera_fps()
-        period = (1.0 / fps) if fps is not None else self.PARKED_PUBLISH_PERIOD
-        return (time.time() - self._last_publish) >= period
-
-    def _render_state(self) -> dict[str, JsonValue] | None:
-        """The publishing camera's live render state (``render``).
-
-        ``None`` = the plain publish path / no such face.
-        """
-        return self._render_state_named(self.camera)
-
-    def _render_state_named(self, name: str | None) -> dict[str, JsonValue] | None:
-        getter = getattr(self.camera_manager, "render_state", None)
-        if getter is None or not name:
-            return None
-        try:
-            return getter(name)
-        except Exception:  # noqa: BLE001 (status face)
-            return None
-
-    def _refresh_status_block(self) -> None:
-        """Re-publish the per-tick status JSON with fresh render state.
-
-        A live apply while PARKED must be visible cross-process
-        immediately -- the parked loop serves commands but runs no
-        ticks.  Best effort: the next tick rewrites it anyway.
-        """
-        try:
-            metrics = dict(self._last_metrics or {})
-            state = self._render_state()
-            if state is not None:
-                metrics["render_source"] = state["render_source"]
-            else:
-                metrics.pop("render_source", None)
-            metrics["capture_backend"] = getattr(self.camera_manager, "capture_backend", None)
-            self._write_status_locked(step=self._last_step, metrics=metrics)
-        except Exception:  # noqa: BLE001 (status face)
-            pass
-
-    def _copy_broadcast_frame(self) -> None:
-        """Camera copy; never raises into the sim loop.
-
-        §8.3: the publish loop reads the camera's live render
-        STATE (the ``render`` live key); a non-default state renders
-        through the RenderSpec capture face with that state (WYSIWYG --
-        the stream shows the toggled render), the default (``None``)
-        keeps the plain path bit-for-bit.  The capture face itself stays
-        stateless.  The publish path consumes the force flag (a property write
-        landed -- the schedule restarts from HERE).
-        """
-        self._last_publish = time.time()
-        self._publish_now = False
-        if self.camera_manager is None or not self.camera:
-            return
-        try:
-            state = self._render_state()
-            if state is not None:
-                doc: dict[str, Any] = self.camera_manager.capture(
-                    self.camera, None, render=state["render"]
-                )
-                self._write_frame(doc["rgb"], self.camera, FMT_RAW)
-                return
-            frame = self.camera_manager.get_view(self.camera, None)
-            self._write_frame(frame, self.camera, FMT_RAW)
-        except Exception as e:  # noqa: BLE001
-            print(f"[bridge] broadcast frame skipped: {e}", flush=True)
-
     # -- command block -------------------------------------------------------
     def _serve_commands(self) -> None:
         buf = self.buf
@@ -1448,54 +1263,28 @@ class Bridge:
                 self.buf[H_PHASE] = PHASE_RUNNING
                 result = {"paused": False}
             elif cmd == CMD_SET_PROPS:
-                name = _as_str(params.get("camera")) or self.camera
-                if self.camera_manager is None:
-                    raise BridgeError("no cameras in this run")
-                if name is None:
-                    raise BridgeError("no camera selected for set_props")
-                self.camera_manager.apply_properties(
-                    name, _as_mapping(params.get("params")), _as_int(params.get("env_id"))
+                raise BridgeError(
+                    "the neutral MuJoCo run serves no cameras; camera property "
+                    "writes were removed with the camera stack"
                 )
-                result = {"applied": True, "camera": name}
-                # the ack echoes the resulting live render state
-                # (the applied source label; the full spec rides when
-                # non-default), and the status JSON block is refreshed
-                # NOW -- a parked run runs no ticks, so the
-                # cross-process status would otherwise show a stale
-                # render_source until resume
-                state = self._render_state_named(name)
-                if state is not None:
-                    result["render_source"] = state["render_source"]
-                    result["effective_render"] = state["render"]
-                else:
-                    result["render_source"] = "default"
-                self._refresh_status_block()
-                # the render schedule restarts NOW -- the next
-                # tick / pump beat publishes the new state immediately
-                # (the aim -> new-frame <=50ms beat, §16.4)
-                self._publish_now = True
             elif cmd == CMD_GET_POSE:
-                # freecam face: fixed-rig world-pose readback
-                name = _as_str(params.get("camera")) or self.camera
-                if self.camera_manager is None:
-                    raise BridgeError("no cameras in this run")
-                if name is None:
-                    raise BridgeError("no camera selected for get_world_pose")
-                result = self.camera_manager.get_world_pose(name)
+                raise BridgeError(
+                    "the neutral MuJoCo run serves no cameras; camera pose reads "
+                    "were removed with the camera stack"
+                )
             elif cmd == CMD_GET_VIEW:
-                result = self._cmd_get_view(params)
+                raise BridgeError(
+                    "the neutral MuJoCo run serves no cameras; frame capture was "
+                    "removed with the camera stack"
+                )
             elif cmd == CMD_SHUTDOWN:
                 self.shutdown_requested = True
                 result = {"shutdown": True}
             elif cmd == CMD_SET_CAMERA:
-                # stream_bind (L2): rebind the publishing producer
-                name = _as_str(params.get("camera"))
-                if name is None or name not in self.camera_names:
-                    raise BridgeError(f"unknown camera {name!r} " f"(cameras: {self.camera_names})")
-                was = self.camera
-                self.camera = name
-                self._copy_broadcast_frame()  # publish a first frame
-                result = {"camera": name, "was": was}
+                raise BridgeError(
+                    "the neutral MuJoCo run serves no cameras; camera rebinding "
+                    "was removed with the camera stack"
+                )
             elif cmd == CMD_METRICS:
                 # typed query: document + live status counters
                 result = self._metrics.metrics_document(
@@ -1558,8 +1347,6 @@ class Bridge:
 
         def service():
             self._bump_heartbeat()  # parked != dead: the loop iterates
-            if self._pump_due():  # the frozen render pump
-                self._copy_broadcast_frame()
             self._serve_commands()
 
         self._gate.wait(
@@ -1568,187 +1355,6 @@ class Bridge:
             stop_fn=lambda: self._closed or self.shutdown_requested,
             poll_interval=self.poll_interval,
         )
-
-    def _cmd_get_view(self, params: dict[str, JsonValue]) -> AckResult:
-        if self.camera_manager is None:
-            raise BridgeError("no cameras in this run")
-        result: AckResult
-        pos, lookat = params.get("pos"), params.get("lookat")
-        posed = pos is not None or lookat is not None
-        # ux-7: a posed snapshot defaults to the debug fly camera "free"
-        name = _as_str(params.get("camera")) or ("free" if posed else self.camera)
-        if name is None:
-            raise BridgeError("no broadcast camera in this run; pass an explicit camera")
-        if "flags" in params:
-            # The flags key is GONE at the bridge
-            # layer (no deprecation window; the CLI's --flags is the
-            # only surviving alias and it expands BEFORE the wire).  The
-            # RenderSpec key is `render`; both keys together fail-fast
-            # here by construction.
-            raise BridgeError(
-                "'flags' was removed in v054 (RenderSpec face): send "
-                "render={'view': name} or a RenderSpec dict -- got "
-                f"flags={params['flags']!r}"
-                + (
-                    " TOGETHER with render= (the two keys are mutually " "exclusive)"
-                    if "render" in params
-                    else ""
-                )
-            )
-        if "render" in params:
-            # RenderSpec capture face (camera_contract §14): the spec is
-            # resolved by the manager (view registry + aspect-merge
-            # compiler, complete-or-error).  The rgb frame rides the
-            # frame slot; every SECONDARY artifact (orbit GIF, named
-            # stills, seg PNG) lands as files under <out_dir>/capture/
-            # (the frame slot is a single-latest transport: a second
-            # same-command frame would always be superseded for the
-            # reader); the legend JSON + effective_render/render_source
-            # ride this ack.
-            doc: dict[str, Any] = self.camera_manager.capture(
-                name, _as_int(params.get("env_id")), pos=pos, lookat=lookat, render=params["render"]
-            )
-            result = {
-                "frame_id": self._write_frame(doc["rgb"], name, FMT_RAW),
-                "camera": name,
-                "format": FMT_RAW,
-                "effective_render": doc["effective_render"],
-                "render_source": doc["render_source"],
-            }
-            if "gif" in doc:
-                gif_path = self._write_capture_artifact(
-                    name, result["frame_id"], ".gif", doc["gif"]
-                )
-                if gif_path is not None:
-                    result["gif_path"] = gif_path
-                else:
-                    result["gif_error"] = "gif not written (no out_dir on this bridge)"
-            if doc.get("frames"):
-                paths = {
-                    label: p
-                    for label, p in self._write_capture_artifacts(
-                        name, result["frame_id"], doc["frames"], ".png"
-                    ).items()
-                    if p is not None
-                }
-                if paths:
-                    result["frame_paths"] = paths
-            if "seg" in doc:
-                seg_path = self._write_capture_artifact(
-                    name, result["frame_id"], "_seg.png", doc["seg"]
-                )
-                if seg_path is not None:
-                    result["seg_path"] = seg_path
-                else:
-                    result["seg_error"] = "seg not written (no out_dir on this bridge)"
-            if "legend" in doc:
-                result["legend"] = doc["legend"]
-        else:
-            if posed:
-                frame = self.camera_manager.get_view(
-                    name, _as_int(params.get("env_id")), pos=pos, lookat=lookat
-                )
-            else:
-                frame = self.camera_manager.get_view(name, _as_int(params.get("env_id")))
-            if params.get("jpeg"):
-                jpg = _encode_jpeg(frame)
-                result = {
-                    "frame_id": self._write_frame(jpg, name, FMT_JPEG),
-                    "camera": name,
-                    "format": FMT_JPEG,
-                    "bytes": len(jpg),
-                }
-            else:
-                result = {
-                    "frame_id": self._write_frame(frame, name, FMT_RAW),
-                    "camera": name,
-                    "format": FMT_RAW,
-                }
-        intr = self._camera_intrinsics(name)
-        if intr is not None:
-            result["intrinsics"] = intr
-        return result
-
-    def _camera_intrinsics(self, name: str) -> dict[str, JsonValue] | None:
-        """Pinhole face of one instantiated camera (annotate projection).
-
-        Specs without geometry (test doubles) honestly report none.
-        """
-        for s in self._specs():
-            if getattr(s, "name", None) == name:
-                w, h, f = (
-                    getattr(s, "width", None),
-                    getattr(s, "height", None),
-                    getattr(s, "hfov_deg", None),
-                )
-                if w is None or h is None or f is None:
-                    return None
-                return {"width": int(w), "height": int(h), "hfov_deg": float(f)}
-        return None
-
-    def _capture_dir(self) -> str | None:
-        """``<out_dir>/capture/`` (created) or None without an out_dir."""
-        if not self.out_dir:
-            return None
-        d = os.path.join(os.path.abspath(str(self.out_dir)), "capture")
-        os.makedirs(d, exist_ok=True)
-        return d
-
-    def _write_capture_artifact(
-        self, name: str, fid: int, suffix: str, payload: NDArray[Any] | bytes | bytearray
-    ) -> str | None:
-        """One run-side artifact under ``<out_dir>/capture/``.
-
-        ``payload``: GIF/PNG bytes, or an array (2-D int id buffer is
-        colorized first).  The fid disambiguates same-second captures.
-        Returns None when the bridge has no out_dir (an honest ack field
-        instead of a lie -- the recorder/ledger convention).
-        """
-        d = self._capture_dir()
-        if d is None:
-            return None
-        import numpy as np
-
-        path = os.path.join(d, f"{time.strftime('%Y%m%d_%H%M%S')}_{name}_{fid}{suffix}")
-        if isinstance(payload, (bytes, bytearray)):
-            with open(path, "wb") as f:
-                f.write(payload)
-            return path
-        try:
-            from PIL import Image
-        except ImportError as exc:
-            from unigym._optional import MissingExtraError
-
-            raise MissingExtraError("PIL.Image", "record", "image capture") from exc
-        arr = np.asarray(payload)
-        if arr.ndim == 2:  # (H, W) int id buffer safety
-            raise NotImplementedError(
-                "segmentation colorization was removed with the camera stack; "
-                "capture an RGB frame instead"
-            )
-        Image.fromarray(np.ascontiguousarray(arr)).save(path)
-        return path
-
-    def _write_capture_artifacts(
-        self, name: str, fid: int, frames: Mapping[str, NDArray[Any] | bytes], suffix: str
-    ) -> dict[str, str | None]:
-        """Named stills -> ``<ts>_<name>_<fid>_<label>.png`` files.
-
-        Labels are sanitized to filename-safe characters; a failed write
-        answers None for that label (the ack carries only what landed).
-        """
-        out: dict[str, str | None] = {}
-        for label, frame in frames.items():
-            safe = "".join(c if c.isalnum() else "_" for c in str(label))
-            out[str(label)] = self._write_capture_artifact(name, fid, f"_{safe}{suffix}", frame)
-        return out
-
-    @staticmethod
-    def _decode_frame(frame: Mapping[str, Any]) -> NDArray[Any]:
-        import numpy as np
-
-        dt = np.uint8 if frame["dtype"] == DTYPE_UINT8 else np.float32
-        return np.frombuffer(frame["data"], dtype=dt).reshape(frame["shape"])
 
     # -- debug console face (unigym/console/) ----------------------
     @property
@@ -1809,14 +1415,6 @@ class Bridge:
                 "frames_dropped": self._frames_dropped,
             }
         )
-        # the owner-side status carries the live render state
-        # (the applied source label; null = plain path) + the capture
-        # backend face (the webui auto-disable signal) directly; the
-        # cross-process copies ride the status JSON block
-        state = self._render_state()
-        if state is not None:
-            st["render_source"] = state["render_source"]
-        st["capture_backend"] = getattr(self.camera_manager, "capture_backend", None)
         # the full watcher status face rides only the owner-side view;
         # cross-process readers get the per-tick status_brief via the
         # status JSON block (metrics["watchers"])

@@ -202,9 +202,6 @@ ignore_imports = [
     "unigym.core.** -> unigym.runtime.**",
     "unigym.core.** -> unigym.adapters",
     "unigym.core.** -> unigym.scripts.**",
-    # Pure stdlib capability/version leaves; core.quat probes the IsaacLab
-    # data convention here instead of reaching the backend composition graph.
-    "unigym.core.quat -> unigym.capabilities.versions",
     "unigym.core.paths -> unigym.errors",
     # Shared JSON/typing alias is a root-level leaf, not a higher layer.
     "unigym.core.paths -> unigym._typing",

@@ -19,7 +19,6 @@ import yaml
 
 from unigym._typing import JsonValue, is_json_object
 from unigym.capabilities.specs import backend_spec
-from unigym.capabilities.traits import Trait
 from unigym.run._config import _existing_section, _section
 from unigym.run.spec import (
     RunConfig,
@@ -128,9 +127,6 @@ def _args(inputs: _RunInputs) -> Namespace:
         replay_key=None,
         replay_strict=False,
         replay_freeze_rng=False,
-        direct=False,
-        watch=None,
-        enable_cameras=False,
         device=inputs.device or "cpu",
     )
 
@@ -188,22 +184,14 @@ def freeze_inputs(inputs: _RunInputs) -> _FrozenInputs:
         cfg = copy.deepcopy(cfg)
         _section(cfg, "env")["backend"] = inputs.backend
     backend = require_backend(_existing_section(cfg, "env"), inputs.config_path)
-    info = backend_spec(backend)
     world = inputs.world
     if world is not None and world.is_flat and "scene_preset" not in cfg:
-        # A native-terrain backend (IsaacLab) resolves flat to its own
-        # preset.  The MuJoCo path carries flat as an inline scene
-        # primitive and therefore already has a scene_preset here.
-        if "terrain" not in cfg and Trait.TERRAIN in info.traits:
-            cfg = copy.deepcopy(cfg)
-            cfg["terrain"] = {"name": "flat", "params": {}}
-        else:
-            from unigym.errors import ConfigError
+        from unigym.errors import ConfigError
 
-            raise ConfigError(
-                f"World.flat(): backend {backend!r} has no flat-ground "
-                "resolution; declare an explicit scene preset instead"
-            )
+        raise ConfigError(
+            f"World.flat(): backend {backend!r} has no flat-ground "
+            "resolution; declare an explicit scene preset instead"
+        )
     static_shapes: tuple[JsonValue, ...] = ()
     if world is not None and not backend_spec(backend).scene_provider_consumer:
         if not world.unmapped_static_scene:
@@ -241,15 +229,12 @@ def freeze_inputs(inputs: _RunInputs) -> _FrozenInputs:
         # An explicitly injected runtime is activated here too: a config
         # that needs a pack must not reach SPEC with an inert runtime.
         runtime.activate_all()
-    from unigym.backends.compose import backend_runtime
-
     args = _args(inputs)
     spec = build_spec(
         cfg,
         args,
         runtime=runtime,
         robot_profiles=inputs.robot_profiles,
-        content_router=backend_runtime(backend).bindings.content_router,
     )
     if runtime is not None:
         resolved = _pack_robot_profiles(spec, runtime)
@@ -268,7 +253,6 @@ def freeze_inputs(inputs: _RunInputs) -> _FrozenInputs:
         args,
         run_name=spec.run_name,
         runner_kind=spec.runner_kind,
-        direct=spec.direct,
         bridges=spec.bridges,
         recorder=spec.recorder,
         config_path=spec.config_path,

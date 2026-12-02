@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from unigym.sink import Sink
     from unigym.run.spec import RunConfig
     from unigym.runner.sync_config import SyncConfig
-    from unigym.runtime.bridge import Bridge, MetricsSource, _CameraManagerFace
+    from unigym.runtime.bridge import Bridge, MetricsSource
 
     from ._shared import RunEnv
 
@@ -32,17 +32,15 @@ def _build_bridge_and_wiring(
     backend_label: str,
     env: RunEnv,
     adapter: Adapter,
-    camera_manager: _CameraManagerFace | None,
     out_dir: str,
     metrics_source: MetricsSource | None,
     sink: Sink,
     stop_when: Callable[[], bool] | None,
     num_envs: int,
     sync: SyncConfig,
-    scene_ops_factory: Callable[[], object] | None = None,
 ) -> _WiringBundle:
-    """Step 6: replay + bridge + runtime attach (no director/watchers)."""
-    del backend_label, scene_ops_factory, sync, num_envs
+    """Step 6: bridge + runtime attach."""
+    del backend_label, sync, num_envs
     from unigym.runner.sinks import FanOutSink
 
     from unigym.runtime.metrics import StepClock
@@ -53,7 +51,6 @@ def _build_bridge_and_wiring(
         run_name=spec.run_name,
         config_path=spec.config_path,
         out_dir=out_dir,
-        camera_manager=camera_manager,
         observation_keys=env.obs.schema.record_keys(),
         config_doc=cfg,
         metrics_source=metrics_source,

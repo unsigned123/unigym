@@ -6,20 +6,17 @@ the `unigym server` supervisor -- goes through :func:`build_spawn`.  This is
 the anti-drift guard: there is no second place where a docker/mujoco command
 line is synthesized (docs/contracts/launcher_contract.md §3).
 
-Synthesis rules are byte-for-byte the pre-split launch.py ones (locked by
-tests/test_launcher.py snapshot tests):
+Synthesis rules:
 
-    mujoco   -> host venv python -m unigym.scripts.collect_cli (MUJOCO_GL=egl
-                via setdefault; foreground exec or background Popen + log)
-    isaaclab -> synthesized `docker run` (defaults from unigym.yaml at repo root;
-                background = nohup + log; --serve adds `--ipc host`)
+    mujoco -> host venv python -m unigym.scripts.collect_cli (MUJOCO_GL=egl
+              via setdefault; foreground exec or background Popen + log)
 
-backend and launch shape are DECOUPLED -- build_spawn dispatches
-through the executor profile table (unigym/executors.py; the docker
-synthesis moved there bit-for-bit).  With no executors/backends sections
-the built-in profile reproduces the two branches above byte-for-byte
-(L1 snapshots are the judge).  `unigym.local.yaml` (gitignored) deep-
-merges over unigym.yaml so machine paths stay out of the repo.
+backend and launch shape are DECOUPLED -- build_spawn dispatches through the
+executor profile table (unigym/executors.py; custom executor profiles may
+still synthesize `docker run`).  With no executors/backends sections the
+built-in profile is the single MuJoCo host executor.
+`unigym.local.yaml` (gitignored) deep-merges over unigym.yaml so machine
+paths stay out of the repo.
 
 Also hosts the run-lifecycle primitives shared by `unigym wait` (client)
 and the server supervisor: completion criteria (summary marker + artifacts)
@@ -104,7 +101,7 @@ def load_cfg() -> dict:
     """Launcher cfg: _DEFAULTS < unigym.yaml < unigym.local.yaml.
 
     The local layer (gitignored) carries machine-specific values (venv /
-    host_repo / executors / backends bindings) so the committed yaml stays
+    host_repo / executors / backend bindings) so the committed yaml stays
     portable -- unigym doctor --suggest --write produces it.
 
     v068: the artifact family derives from ``runtime_dir``
@@ -177,7 +174,6 @@ def write_state(
     cfg_path: Path,
     out_dir: Path,
     paused: bool = False,
-    direct: bool = False,
 ) -> Path:
     state = {
         "backend": backend,
@@ -189,8 +185,6 @@ def write_state(
     }
     if paused:  # born-paused audit trail (absent == false)
         state["paused"] = True
-    if direct:  # director-mode audit trail (absent == false)
-        state["direct"] = True
     root = _state_root(cfg)
     root.mkdir(parents=True, exist_ok=True)  # idempotent (design §2)
     path = root / f"{cfg['state_prefix']}-{int(time.time())}.json"
@@ -232,17 +226,17 @@ def worker_args(serve_camera: str | None, state_dir: str, log_path: Path | None)
 # --------------------------------------------------------------------------- #
 @dataclass
 class SpawnCommand:
-    backend: str  # canonical: mujoco | mjwarp | isaaclab2 | isaaclab3_*
+    backend: str  # canonical: mujoco
     argv: list[str]  # full host-view command (nohup included)
     config: Path
     out_dir: Path
     bg: bool
-    container: str | None = None  # isaaclab container name (bg only)
+    container: str | None = None  # custom docker executor container name (bg only)
     log_path: Path | None = None  # bg only (foreground inherits stdio)
     state_path: Path | None = None  # launcher state json (bg only)
     env_delta: dict = field(default_factory=dict)
     env_setdefault: bool = False  # True: apply env_delta via setdefault
-    use_nohup: bool = False  # isaaclab bg wraps argv with nohup
+    use_nohup: bool = False  # a docker bg executor may wrap argv with nohup
     # HARD-set env (daemon GPU
     # alloc -- CUDA_VISIBLE_DEVICES must not inherit the daemon's own env,
     # so setdefault semantics are wrong here).  Empty by default: L1
@@ -303,7 +297,6 @@ def build_spawn(
     multi: bool = False,
     track_state: bool = True,
     paused: bool = False,
-    direct: bool = False,
 ) -> SpawnCommand:
     """The one command builder -- direct-run and server both call this.
 
@@ -311,13 +304,9 @@ def build_spawn(
     pure SHM worker (media lives in the daemon; design §2/§5).
 
     ``paused``: born-paused spawn -- appends the collect_cli
-    ``--serve_pause`` flag (same name on both backends; the docker wrap
-    carries it inside the argv) so the step-gate is PAUSED at birth
-    (`unigym resume latest` releases).  Absent/false: argv is unchanged.
-
-    ``direct``: director mode -- appends the collect_cli
-    ``--direct`` flag (the ONLY opt-in face of the direct.* command
-    family; without it commands are rejected fail-fast).
+    ``--serve_pause`` flag (the docker wrap carries it inside the argv) so
+    the step-gate is PAUSED at birth (`unigym resume latest` releases).
+    Absent/false: argv is unchanged.
     """
     passthrough = list(passthrough or [])
     backend = resolve_backend(config_path, backend)
@@ -348,8 +337,6 @@ def build_spawn(
     )
     if paused:
         argv.append("--serve_pause")
-    if direct:
-        argv.append("--direct")
     if ex.kind == "docker":
         name = ex.container_name(bg=bg, multi=multi, config_path=str(config_path))
         spec = SpawnCommand(
@@ -383,7 +370,6 @@ def build_spawn(
                 config_path,
                 spec.out_dir,
                 paused=paused,
-                direct=direct,
             )
     return spec
 

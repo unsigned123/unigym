@@ -4,12 +4,7 @@ Repo-internal convention is **wxyz** and never changes: obs record keys
 (``base_quat_w``), adapters, criteria, npz artifacts all stay wxyz.  External
 conventions are explicit at the boundary only:
 
-* ``XYZW`` — scipy ``R.from_quat`` / IsaacLab 3.x data views / Warp / PhysX;
-* ``from_isaaclab_data`` / ``to_isaaclab_cfg`` — the ONLY version-aware
-  conversion points (IsaacLab 2.3 data/cfg are wxyz-native: identity;
-  IsaacLab 3.x is xyzw: reorder).  The isaaclab variant is probed through
-  the pure capabilities version probe — per-variant backends convert at their
-  own boundary and conventions never mix (design §R.2).
+* ``XYZW`` — scipy ``R.from_quat`` and other external APIs.
 
 Pure torch+numpy; zero engine imports (``core/`` is in the agnostic strong
 guard).  Math functions are dual-dtype: numpy in / numpy out, torch in /
@@ -56,8 +51,6 @@ __all__ = [
     "to_euler_rpy",
     "camera_bridge_quat",
     "camera_isaac_to_mujoco",
-    "from_isaaclab_data",
-    "to_isaaclab_cfg",
 ]
 
 # component-order conventions (external world)
@@ -399,32 +392,3 @@ def camera_isaac_to_mujoco(q_isaac_wxyz) -> np.ndarray:
     """Isaac-convention camera quat (w,x,y,z; forward +X up +Z) ->
     MuJoCo camera quat (forward -Z up +Y): ``q_isaac (x) q_bridge``."""
     return cast(np.ndarray, mul(np.asarray(q_isaac_wxyz, dtype=np.float64), camera_bridge_quat()))
-
-
-# --------------------------------------------------------------------------- #
-# version-aware isaaclab boundary (the ONLY conversion points)
-# --------------------------------------------------------------------------- #
-def _isaaclab_is_xyzw() -> bool:
-    """True when the probed isaaclab major version is >= 3 (xyzw data/cfg)."""
-    # Data-convention probe only (wxyz vs xyzw at the IsaacLab boundary);
-    # this is NOT an env-backend selection and never picks a backend.
-    from ..capabilities.versions import isaaclab_version
-
-    ver = isaaclab_version()
-    return ver is not None and ver[0] >= 3
-
-
-def from_isaaclab_data(q):
-    """isaaclab data view -> repo wxyz.  il2.3: identity (wxyz-native);
-    il3: xyzw -> wxyz.  Called at every ``asset.data.*_quat*`` read."""
-    if _isaaclab_is_xyzw():
-        return to_wxyz(q, XYZW)
-    return q
-
-
-def to_isaaclab_cfg(q):
-    """repo wxyz -> isaaclab cfg ``rot=`` value.  il2.3: identity;
-    il3: wxyz -> xyzw.  Called at every cfg-construction rot= site."""
-    if _isaaclab_is_xyzw():
-        return to_xyzw(q)
-    return q

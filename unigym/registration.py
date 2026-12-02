@@ -189,10 +189,6 @@ FACE_WINDOWS: Mapping[PackFace, PhaseWindow] = MappingProxyType(
 ACTUATOR_IMPLEMENTATION_WINDOWS: Mapping[str, PhaseWindow] = MappingProxyType(
     {
         "mujoco": PhaseWindow(RegistrationPhase.BACKEND_BUILD, RegistrationPhase.BACKEND_BUILD),
-        "mjwarp": PhaseWindow(RegistrationPhase.BACKEND_BUILD, RegistrationPhase.BACKEND_BUILD),
-        "isaaclab2": PhaseWindow(RegistrationPhase.ASSEMBLE, RegistrationPhase.ASSEMBLE),
-        "isaaclab3_physx": PhaseWindow(RegistrationPhase.ASSEMBLE, RegistrationPhase.ASSEMBLE),
-        "isaaclab3_newton": PhaseWindow(RegistrationPhase.ASSEMBLE, RegistrationPhase.ASSEMBLE),
     }
 )
 

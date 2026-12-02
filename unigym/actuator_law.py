@@ -115,7 +115,7 @@ ActuatorLawSnapshot = RegistrySnapshot[str, ActuatorLawDescriptor]
 """The origin-aware actuator-law registry snapshot type."""
 
 
-_MJ_FAMILY = frozenset({"mujoco", "mjwarp"})
+_MUJOCO = frozenset({"mujoco"})
 
 STANDARD_PD = ActuatorLawDescriptor(
     name="standard_pd",
@@ -123,7 +123,7 @@ STANDARD_PD = ActuatorLawDescriptor(
     gain_keys=frozenset({"kp", "kd"}),
     required_gains=("kp", "kd"),
     drives=frozenset({"position_pd"}),
-    backend_owned_limits=_MJ_FAMILY,
+    backend_owned_limits=_MUJOCO,
 )
 
 COMPUTED_TORQUE_PD = ActuatorLawDescriptor(
@@ -133,33 +133,33 @@ COMPUTED_TORQUE_PD = ActuatorLawDescriptor(
     required_gains=("kp", "kd"),
     allows_parts=True,
     drives=frozenset({"position_pd"}),
-    backends=_MJ_FAMILY,
-    backend_owned_limits=_MJ_FAMILY,
+    backends=_MUJOCO,
+    backend_owned_limits=_MUJOCO,
 )
 
 NATIVE_SERVO = ActuatorLawDescriptor(
     name="native_servo",
     config_keys=frozenset({"kp", "kd"}),
     drives=frozenset({"position_servo"}),
-    backends=_MJ_FAMILY,
-    compiled_plant={"mujoco": "position_servo", "mjwarp": "position_servo"},
-    backend_owned_limits=_MJ_FAMILY,
+    backends=_MUJOCO,
+    compiled_plant={"mujoco": "position_servo"},
+    backend_owned_limits=_MUJOCO,
 )
 
 DIRECT_TORQUE = ActuatorLawDescriptor(
     name="direct_torque",
     drives=frozenset({"torque"}),
-    backends=_MJ_FAMILY,
-    compiled_plant={"mujoco": "motor", "mjwarp": "motor"},
-    backend_owned_limits=_MJ_FAMILY,
+    backends=_MUJOCO,
+    compiled_plant={"mujoco": "motor"},
+    backend_owned_limits=_MUJOCO,
 )
 
 DIRECT_VELOCITY = ActuatorLawDescriptor(
     name="direct_velocity",
     drives=frozenset({"velocity"}),
-    backends=_MJ_FAMILY,
-    compiled_plant={"mujoco": "velocity_servo", "mjwarp": "velocity_servo"},
-    backend_owned_limits=_MJ_FAMILY,
+    backends=_MUJOCO,
+    compiled_plant={"mujoco": "velocity_servo"},
+    backend_owned_limits=_MUJOCO,
 )
 
 BUILTIN_LAWS = (

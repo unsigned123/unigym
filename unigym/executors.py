@@ -15,11 +15,9 @@ fail-fast, no eval):
                                            spawn_spec (teardown lifecycle too)
 
 Fallback invariant (top acceptance gate): with NO `executors:`/`backends:`
-sections the built-in profile {mujoco: host(venv_python), isaaclab:
-docker(top-level keys)} reproduces the two historical spawn branches
-byte-for-byte -- tests/test_launcher.py L1 snapshots judge this.
+sections the built-in profile is {mujoco: host(venv_python)}.
 Validation errors point at the yaml field (`executors.<name>.python: ...`).
-Stdlib only; importable without isaaclab/mujoco/torch.
+Stdlib only; importable without mujoco/torch.
 """
 
 from __future__ import annotations
@@ -313,22 +311,14 @@ def _fail(field: str, msg: str) -> NoReturn:
 
 
 def builtin_executors(cfg: dict) -> dict[str, Executor]:
-    """The builtin fallback profile: mujoco=host(venv_python), isaaclab=docker(top keys)."""
+    """The builtin fallback profile: mujoco=host(venv_python)."""
     return {
         "mujoco": Executor("mujoco", "host", {"python": cfg.get("venv_python")}, cfg),
-        "isaaclab": Executor("isaaclab", "docker", {}, cfg),
     }
 
 
-#: canonical env backend -> builtin executor name.  Executor names stay
-#: legacy ("isaaclab" is the docker image face); binding keys are canonical.
-_BUILTIN_BINDING: dict[str, str] = {
-    "mujoco": "mujoco",
-    "mjwarp": "mujoco",
-    "isaaclab2": "isaaclab",
-    "isaaclab3_physx": "isaaclab",
-    "isaaclab3_newton": "isaaclab",
-}
+#: canonical env backend -> builtin executor name.
+_BUILTIN_BINDING: dict[str, str] = {"mujoco": "mujoco"}
 
 
 def _check_backend_key(backend) -> str:

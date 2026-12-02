@@ -1,8 +1,8 @@
-"""Robot/prop/adapter/terrain wiring for a live run.
+"""Robot/adapter wiring for a live run.
 
 Profile, asset-format and contact-table selection live in
 :mod:`unigym.run._spec.robot`; this module only wires the selected data into
-the backend bindings and constructs the prop manager and adapter.
+the neutral env and constructs the adapter.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from unigym.run._config import _config_dict
 from unigym.run._spec.robot import (
     contact_declarations,
     control_profiles,
-    realize_profiles,
 )
 from unigym.runtime.action_plan import effective_policy_dt
 
@@ -30,10 +29,6 @@ class RobotSetup(TypedDict):
     profile: RobotProfile
     profiles: dict[str, RobotProfile]
     asset_formats: dict[str, str]
-    robot_realizations: dict[str, object] | None
-    terrain: object | None
-    """Backend-built terrain object; opaque to the run layer."""
-    prop_manager: object | None
     adapter: Adapter
     policy_dt: float
     articulation_body_sets: dict[str, dict[str, tuple[str, ...]]]
@@ -46,14 +41,10 @@ def build_robot_setup(
     runtime: BackendRuntime,
     device: str,
     num_envs: int,
-    env_spacing: float,
-    config_dir: str,
     asset_plan: AssetResolver | None,
 ) -> RobotSetup:
-    """Step 1: policy profile(s) + actuator/terrain/prop + adapter."""
-    backend_label = runtime.spec.name
-    # Every robot factory returns neutral data; backends that need an
-    # engine object build it through their explicit robot realizer seam.
+    """Step 1: policy profile(s) + adapter."""
+    # Every robot factory returns neutral data; the runner consumes it directly.
     builds = control_profiles(
         spec.articulations,
         spec.action_spec,
@@ -71,18 +62,8 @@ def build_robot_setup(
     first_name = next(iter(builds))
     profile = builds[first_name].profile
     profiles = {name: build.profile for name, build in builds.items()}
-    robot_realizations = realize_profiles(runtime.bindings, builds, asset_plan)
-    # terrain preset is a backend construction face; backends without one
-    # serve their own ground (e.g. the floor geom of the MJ XML scene).  A
-    # programmatic ``Run(world=World.terrain...)`` carries the native
-    # Terrain IR on the spec and the backend builds the preset itself.
-    terrain: object | None = None
-    if runtime.bindings.build_terrain is not None:
-        terrain_factory = runtime.bindings.build_terrain()
-        terrain = terrain_factory(cfg, num_envs, env_spacing, spec.terrain)
     from unigym.adapters import build_adapter
 
-    prop_manager = None
     adapter_section = _config_dict(cfg.get("adapter"))
     if adapter_section is None:
         raise TypeError("run config 'adapter' section must be a mapping")
@@ -105,9 +86,6 @@ def build_robot_setup(
         "profile": profile,
         "profiles": profiles,
         "asset_formats": {name: build.asset_format for name, build in builds.items()},
-        "robot_realizations": robot_realizations,
-        "terrain": terrain,
-        "prop_manager": prop_manager,
         "adapter": adapter,
         "policy_dt": policy_dt,
         "articulation_body_sets": articulation_body_sets,

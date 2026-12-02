@@ -16,14 +16,10 @@ from unigym.actuators.config import reject_removed_actuator_sources
 from unigym.actuators.ir import validate_drive_law_matrix
 from unigym.assets.plan import build_asset_plan
 from unigym.backends.compose import backend_runtime
-from unigym.capabilities.selection import select_backend
-from unigym.capabilities.specs import backend_spec
 from unigym.core.identity import build_run_identity, initializer_reset_seed
 from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
-from unigym.packs.actuators import materialize_pack_actuators
 from unigym.run._config import (
-    _ISAACLAB_FAMILY_BACKENDS,
     _config_float,
     _config_int,
 )
@@ -109,9 +105,7 @@ class _RunMeta(TypedDict, total=False):
     terminations: JsonValue
     init_pose: JsonValue
     camera_enabled: bool
-    director_enabled: bool
     contacts: dict[str, dict[str, JsonValue]]
-    watch_file: str | None
     overrides: list[dict[str, JsonValue]]
     label: str
     adapter_params: dict[str, JsonValue]
@@ -207,16 +201,6 @@ def _parse_build_sections(
     # parser has accepted the config, so an invalid config fails before any
     # registration side effect.
     backend_label = spec.backend
-    # Explicit selection is verified at the build boundary for the isaaclab
-    # family: a missing stack / wrong major / missing newton extra raises
-    # ``BackendSelectionError`` here instead of surfacing later as a
-    # ``TypeError`` on ``env_kwargs is None``.  The returned canonical name is
-    # re-resolved so downstream faces use the verified identity.
-    spec_backend = backend_spec(backend_label)
-    if spec_backend.name in _ISAACLAB_FAMILY_BACKENDS:
-        canonical = select_backend(spec_backend.name)
-        backend_label = canonical
-        materialize_pack_actuators(spec.pack_runtime, canonical)
     runtime = backend_runtime(backend_label)
     return _BuildSections(
         output_enabled=output_enabled,
@@ -296,8 +280,6 @@ def _build_primary(
     # reset policy (docs/contracts/runner_contract.md §5): no clock due exists;
     # reset_on_termination merges terminated rows.  runner.reset_mask_fn is
     # a reserved key (not deserialized here; inject via SyncRunner).
-    env_spacing = _config_float(env_cfg.get("env_spacing", 4.0))
-    config_dir = os.path.dirname(os.path.abspath(spec.config_path))
 
     env_params = env_cfg.get("params")
     scene_provider = isinstance(env_params, dict) and env_params.get("scene_provider") is not None
@@ -312,13 +294,11 @@ def _build_primary(
         spec = replace(spec, articulations=prepared)
 
     robot = build_robot_setup(
-        spec, cfg, runtime, device, num_envs, env_spacing, config_dir, asset_plan
+        spec, cfg, runtime, device, num_envs, asset_plan
     )
     profile = robot["profile"]
     profiles = robot["profiles"]
-    robot_realizations = robot["robot_realizations"]
     adapter = robot["adapter"]
-    prop_manager = robot["prop_manager"]
     policy_dt = robot["policy_dt"]
     # RunConfig.action_spec/policies are authoritative.  The actuation laws are
     # resolved first (they own the physical drive), then one ControlRuntime is
@@ -351,21 +331,11 @@ def _build_primary(
         num_envs,
         profile,
         adapter,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
         out_dir=out_dir,
         artifacts_dir=artifacts_dir,
         policy_dt=policy_dt,
         controls=control_runtimes,
         profiles=profiles,
-        robot_realizations=robot_realizations,
-        asset_plan=asset_plan,
         actuation_plans=actuation_plans,
         observations=spec.observations,
         action_groups=effective_groups,
@@ -479,8 +449,6 @@ def _build_sync_stack(
     }
     meta["terminations"] = cfg.get("terminations")
     meta["init_pose"] = cfg.get("init_pose")
-    # watchers: the born-armed pack (reproducibility, §8.6)
-    meta["watch_file"] = os.path.abspath(spec.watch) if spec.watch else None
     # effective diff (reproducibility; key ABSENT when no
     # --set so old runs' meta.json stays byte-identical)
     if spec.overrides:
@@ -541,8 +509,6 @@ def _build_sync_stack(
         out_dir,
         primary.seed,
         primary.built["command_dim"],
-        None,
-        None,
         values.publisher("sink"),
         sections.sink_plan,
         action_groups=primary.effective_groups,
@@ -556,14 +522,12 @@ def _build_sync_stack(
         primary.backend_label,
         env,
         primary.adapter,
-        None,
         out_dir,
         sinks["metrics_source"],
         sinks["sink"],
         sinks["stop_when"],
         primary.num_envs,
         sync=sync,
-        scene_ops_factory=primary.runtime.bindings.scene_ops,
     )
     return _SyncStack(
         term_group=term_group,

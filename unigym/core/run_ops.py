@@ -66,11 +66,6 @@ class RunStartConfig:
     # --serve_pause -- the run parks at the FIRST step boundary
     # (`unigym resume latest` releases).  Off unless requested.
     paused: bool = False
-    # director mode: structured passthrough of collect_cli
-    # --direct -- mounts the director (the direct.* command family).
-    # Without it direct commands are rejected fail-fast.  Off unless
-    # requested.
-    direct: bool = False
     # spawn adapter params (structured overlay of the yaml adapter
     # section; serialized onto --adapter-params at spawn).  Values are
     # scalars / scalar lists only; the channel cannot touch any config
@@ -94,8 +89,6 @@ class RunStartConfig:
             errs.append("'passthrough' must be a list of strings")
         if not isinstance(self.paused, bool):
             errs.append("'paused' must be a boolean")
-        if not isinstance(self.direct, bool):
-            errs.append("'direct' must be a boolean")
         if not isinstance(self.adapter_params, dict):
             errs.append("'adapter_params' must be an object")
         else:
@@ -128,7 +121,6 @@ class RunStartConfig:
             multi=bool(d.get("multi")),
             gpu=d.get("gpu"),
             paused=bool(d.get("paused")),
-            direct=bool(d.get("direct")),
             label=(d.get("label") or None),
             adapter_params=(
                 dict(d.get("adapter_params") or {})
@@ -193,7 +185,6 @@ def start_run(spec: RunStartConfig, cfg: dict | None = None) -> RunHandle:
         bg=True,
         multi=spec.multi,
         paused=spec.paused,
-        direct=spec.direct,
     )
     if spec.env:
         ss.env_force.update(dict(spec.env))

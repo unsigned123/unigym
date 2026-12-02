@@ -79,7 +79,7 @@ def test_bridge_metrics_read_the_construction_clock(tmp_path: Path) -> None:
     """The Bridge feeds its construction clock to ticks and episodes."""
     clock = StepClockEnv(step_dt=0.02, decimation=4)
     bundle_env = StepClockEnv(step_dt=1.0, decimation=1)
-    bridge = Bridge(make_run_id("metrics"), None, state_dir=str(tmp_path), env=clock)
+    bridge = Bridge(make_run_id("metrics"), state_dir=str(tmp_path), env=clock)
     try:
         bridge.on_step(0, {})
         bridge.on_step(1, {})

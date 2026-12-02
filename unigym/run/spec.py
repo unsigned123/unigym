@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 import json
 from argparse import Namespace
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal, TypeAlias
@@ -101,7 +101,6 @@ class RunConfig:
     adapter_name: str | None
     adapter_params: dict[str, JsonValue]
     adapter_overrides: tuple[str, ...]
-    cameras: JsonValue
     #: the parsed ``observations:`` declaration (config-declared sources).
     observations: ObservationConfig
     recorder: dict[str, JsonValue]
@@ -116,9 +115,6 @@ class RunConfig:
     runner_kind: RunnerKind
     overrides: tuple[dict[str, JsonValue], ...]
     label: str | None
-    direct: bool
-    watch: str | None
-    enable_cameras: bool
     num_envs: int
     total_steps: int
     device: str
@@ -142,23 +138,16 @@ def _route_content(
     cfg: dict[str, JsonValue],
     env_cfg: dict[str, JsonValue],
     backend_label: str,
-    content_router: Callable[[], Callable[..., object]] | None,
 ) -> None:
-    """Route the run's content spec into ``env.params.content``.
+    """Reject the retired ``objects:`` content fill.
 
-    The spec was split out of the run's ``objects:`` block by
-    :func:`unigym.scenes.recipe.normalize_content_keys`; a backend with a
-    ``content_fill`` capability consumes it through the injected router
-    factory.  A fill always needs a composed scene
-    (``env.params.scene_provider``, written only by
-    :func:`unigym.scene_presets.apply_scene_preset`) and a backend with a
-    content router; either missing fails closed here, before any env is
-    constructed, instead of being silently dropped.
+    The neutral MuJoCo path serves no runtime props/content fill in N1, so a
+    config that still declares one fails closed before any env is constructed
+    instead of being silently dropped.
     """
     from unigym.errors import ConfigError
 
-    spec = cfg.get("content")
-    if spec is None:
+    if cfg.get("content") is None:
         return
     params = env_cfg.get("params")
     scene_provider = params.get("scene_provider") if isinstance(params, dict) else None
@@ -168,13 +157,11 @@ def _route_content(
             "scene | hint: declare 'scene_preset:' with a provider or drop the "
             "content keys (objects.filler)"
         )
-    if not backend_spec(backend_label).content_fill or content_router is None:
-        raise ConfigError(
-            f"the 'objects:' content spec is not supported by the {backend_label!r} "
-            f"backend | hint: declare a backend with a content fill or drop the "
-            f"content keys (objects.filler)"
-        )
-    content_router()(spec, env_cfg)
+    raise ConfigError(
+        f"the 'objects:' content spec is not supported by the {backend_label!r} "
+        f"backend | hint: the neutral MuJoCo path serves no runtime props in N1; "
+        f"drop the content keys (objects.filler)"
+    )
 
 
 _STATIC_SHAPE_HINT = (
@@ -623,7 +610,6 @@ def build_spec(
     *,
     runtime: PackLoader | None = None,
     robot_profiles: Mapping[str, RobotProfile] | None = None,
-    content_router: Callable[[], Callable[..., object]] | None = None,
 ) -> RunConfig:
     """Validate/normalize one run config + CLI overrides into a RunConfig.
 
@@ -631,8 +617,6 @@ def build_spec(
     selected (its ``BackendBinding`` drives world-format and backend-param
     selection).  A ``pack:`` / asset reference expands through an
     :class:`~unigym.assets.plan.AssetResolver` built from the same runtime.
-    ``content_router`` is the injected backend content-fill face (composition);
-    a spec with ``objects:`` content needs it.
     The removed ``mode`` / ``benchmark`` config keys are rejected with teaching
     errors.  This function is session-only: the runner-owned ``sink:`` /
     ``sinks:`` / output / replay grammar is parsed by
@@ -787,7 +771,7 @@ def build_spec(
     except ValueError as exc:
         raise ConfigError(f"{args.config}: {exc}") from exc
     _guard_scene_provider_support(env_cfg, backend_label)
-    _route_content(cfg, env_cfg, backend_label, content_router)
+    _route_content(cfg, env_cfg, backend_label)
     articulations = _normalize_articulations(cfg, args.config)
     try:
         observations = ObservationConfig.from_mapping(cfg.get("observations"))
@@ -812,7 +796,6 @@ def build_spec(
         "run_log": getattr(args, "run_log", None),
         "serve_pause": bool(getattr(args, "serve_pause", False)),
     }
-    direct = bool(getattr(args, "direct", False))
     adapter_name_value = adapter_cfg.get("name")
     adapter_name = None if adapter_name_value is None else str(adapter_name_value)
     return RunConfig(
@@ -830,7 +813,6 @@ def build_spec(
         adapter_name=adapter_name,
         adapter_params=adapter_params,
         adapter_overrides=tuple(adapter_overrides),
-        cameras=cfg.get("cameras"),
         observations=observations,
         recorder=recorder_cfg,
         bridges=bridges,
@@ -839,9 +821,6 @@ def build_spec(
         runner_kind=runner_kind,
         overrides=tuple(override_diffs),
         label=getattr(args, "label", None),
-        direct=direct,
-        watch=getattr(args, "watch", None),
-        enable_cameras=bool(getattr(args, "enable_cameras", False)),
         num_envs=num_envs,
         total_steps=total_steps,
         device=device,

@@ -30,7 +30,6 @@ def _parse(
     args: Namespace | None = None,
     run_name: str = "r",
     runner_kind: str = "sync",
-    direct: bool = False,
     bridges: dict[str, JsonValue] | None = None,
     recorder: dict[str, JsonValue] | None = None,
 ) -> SyncConfig:
@@ -39,7 +38,6 @@ def _parse(
         _args() if args is None else args,
         run_name=run_name,
         runner_kind=runner_kind,
-        direct=direct,
         bridges={} if bridges is None else bridges,
         recorder={} if recorder is None else recorder,
         config_path="run.yaml",

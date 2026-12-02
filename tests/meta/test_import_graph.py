@@ -138,7 +138,6 @@ def test_bindings_and_compose_import_no_engine() -> None:
     code = (
         "import sys\n"
         "import unigym.backends.compose\n"
-        "import unigym.backends.bindings\n"
         "heavy = sorted(\n"
         "    name for name in sys.modules\n"
         "    if name.split('.')[0] in {'mujoco', 'mujoco_warp', 'warp', 'isaaclab', 'torch'}\n"
@@ -198,9 +197,8 @@ def test_registry_facade_is_removed() -> None:
     assert importlib.util.find_spec("unigym.backends.registry") is None
 
 
-def test_backend_runtime_combines_the_canonical_spec_and_bindings_tables() -> None:
-    """``BackendRuntime`` is exactly the canonical spec + bindings pair."""
-    from unigym.backends.bindings import BACKEND_BINDINGS
+def test_backend_runtime_is_the_canonical_spec() -> None:
+    """``BackendRuntime`` wraps exactly the canonical spec."""
     from unigym.backends.compose import backend_runtime
     from unigym.capabilities.specs import BACKEND_SPECS
     from unigym.capabilities.traits import CANONICAL_BACKENDS
@@ -208,5 +206,4 @@ def test_backend_runtime_combines_the_canonical_spec_and_bindings_tables() -> No
     for name in CANONICAL_BACKENDS:
         runtime = backend_runtime(name)
         assert runtime.spec is BACKEND_SPECS[name]
-        assert runtime.bindings is BACKEND_BINDINGS[name]
         assert runtime.spec.name == name

@@ -187,7 +187,6 @@ def reject_external_outputs(
     *,
     runner_kind: str,
     sync: SyncConfig,
-    direct: bool,
     bridges: Mapping[str, JsonValue],
     recorder: Mapping[str, JsonValue],
     config_path: str,
@@ -215,11 +214,11 @@ def reject_external_outputs(
         for name in ("serve_camera", "serve_state_dir", "run_log", "serve_pause")
         if bridges.get(name)
     ]
-    if direct or bridge_faces:
-        requested = ", ".join((["direct"] if direct else []) + bridge_faces)
+    if bridge_faces:
+        requested = ", ".join(bridge_faces)
         raise ConfigError(
-            f"{config_path}: runner='external' owns no bridge/director "
-            f"(requested: {requested}); remove the bridge/director wiring | "
+            f"{config_path}: runner='external' owns no bridge "
+            f"(requested: {requested}); remove the bridge wiring | "
             "hint: use runner='sync' for the collect bridge"
         )
     if recorder.get("enabled"):
@@ -236,7 +235,6 @@ def parse_sync_config(
     *,
     run_name: str,
     runner_kind: str,
-    direct: bool,
     bridges: Mapping[str, JsonValue],
     recorder: Mapping[str, JsonValue],
     config_path: str,
@@ -275,7 +273,6 @@ def parse_sync_config(
     reject_external_outputs(
         runner_kind=runner_kind,
         sync=sync,
-        direct=direct,
         bridges=bridges,
         recorder=recorder,
         config_path=config_path,

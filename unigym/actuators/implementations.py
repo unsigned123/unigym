@@ -1,11 +1,8 @@
 """Actuator implementation registry: late-bound backend factories.
 
 A law descriptor is pure data.  The factory that turns it into a live
-``ActuatorBase`` (MuJoCo family) or a native actuator cfg (IsaacLab family) is
-an *implementation* and is materialized late:
-
-* ``mujoco`` / ``mjwarp`` at ``BACKEND_BUILD``;
-* ``isaaclab2`` / ``isaaclab3_*`` at ``ASSEMBLE``.
+``ActuatorBase`` is an *implementation* and is materialized late at
+``BACKEND_BUILD`` for the one supported MuJoCo backend.
 
 Implementation modules therefore never import during ``ACTIVATE``/``SPEC``.
 The core five laws' factories are registered lazily through
@@ -105,11 +102,7 @@ def _key(law: str, backend: str) -> str:
 
 def default_implementation_kind(backend: str) -> str:
     """The default implementation kind for one backend."""
-    if backend in ("mujoco", "mjwarp"):
-        return "mujoco_ctrl"
-    if backend.startswith("isaaclab"):
-        return "isaaclab_cfg"
-    return "factory"
+    return "mujoco_ctrl" if backend == "mujoco" else "factory"
 
 
 def register_actuator_implementation(
@@ -224,16 +217,6 @@ def _mujoco_factory(law_name: str) -> Callable[[ActuatorBuildContext], object]:
     return factory
 
 
-def _isaaclab_standard_pd_factory(context: ActuatorBuildContext) -> object:
-    """Return the standard_pd cfg kwargs (the plan translates them natively)."""
-    gains = dict(context.params)
-    return {
-        "joint_names_expr": list(context.joint_names),
-        "stiffness": gains.get("kp"),
-        "damping": gains.get("kd"),
-    }
-
-
 _MUJOCO_LAWS = (
     "standard_pd",
     "computed_torque_pd",
@@ -241,31 +224,23 @@ _MUJOCO_LAWS = (
     "direct_torque",
     "direct_velocity",
 )
-_ISAACLAB_BACKENDS = ("isaaclab2", "isaaclab3_physx", "isaaclab3_newton")
-_ALL_BACKENDS = ("mujoco", "mjwarp", *_ISAACLAB_BACKENDS)
+_ALL_BACKENDS = ("mujoco",)
 
 
 def ensure_core_implementations(backend: str | None = None) -> None:
     """Register the core factories for *backend* (or all) at the current phase.
 
-    This is the only core-implementation mutation point.  Callers pass the
-    backend whose materialization phase is active: ``mujoco``/``mjwarp`` at
-    ``BACKEND_BUILD``, IsaacLab at ``ASSEMBLE``.  ``backend=None`` is intended
-    for bootstrap/test setup and registers every core factory.
+    This is the only core-implementation mutation point.  ``backend=None`` is
+    intended for bootstrap/test setup and registers the one core backend.
     """
     backends = _ALL_BACKENDS if backend is None else (backend,)
     if backend is not None and backend not in _ALL_BACKENDS:
         return
     for be in backends:
-        laws = _MUJOCO_LAWS if be in ("mujoco", "mjwarp") else ("standard_pd",)
-        for law_name in laws:
+        for law_name in _MUJOCO_LAWS:
             if (law_name, be) in ACTUATOR_IMPLEMENTATION_REGISTRY:
                 continue
-            factory = (
-                _mujoco_factory(law_name)
-                if be in ("mujoco", "mjwarp")
-                else _isaaclab_standard_pd_factory
-            )
+            factory = _mujoco_factory(law_name)
             register_actuator_implementation(
                 law_name,
                 be,

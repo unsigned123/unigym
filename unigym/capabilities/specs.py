@@ -1,46 +1,28 @@
 """Pure backend metadata specs (``BackendSpec`` and the canonical spec table).
 
 A :class:`BackendSpec` describes *what* a backend is and what it can do.  It
-contains no callables and imports no concrete backend module.  Construction
-faces live in :mod:`unigym.backends.bindings`; the two are combined at the
-composition boundary (:mod:`unigym.backends.compose`).
-
-The removed ``terrain_presets`` and ``registration_policy`` fields are
-intentionally absent: neither had a production reader, and the registration
-policy is owned by :mod:`unigym.registration`.
+contains no callables and imports no concrete backend module.  The neutral
+backend contract owns the served capabilities; this module only owns the
+canonical composition metadata.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from unigym.assets.asset_ref import ASSET_FORMATS
 from unigym.capabilities.selection import canonical_or_error
-from unigym.capabilities.traits import (
-    CANONICAL_BACKENDS,
-    MUJOCO_SCOPES,
-    MUJOCO_TRAITS,
-    ModelEditField,
-    Trait,
-    TraitScope,
-    validate_trait_relations,
-    validate_trait_scopes,
-)
+from unigym.capabilities.traits import CANONICAL_BACKENDS
 
 __all__ = [
     "BACKEND_SPECS",
     "BackendSpec",
     "backend_spec",
-    "blocked_traits",
-    "has_traits",
-    "missing_traits",
     "normalize_asset_formats",
     "normalize_backend_param_keys",
-    "normalize_model_edit_fields",
     "validate_backend_options",
-    "validate_trait_specs",
 ]
 
 
@@ -73,81 +55,16 @@ def normalize_backend_param_keys(name: str, keys: Iterable[str]) -> frozenset[st
     return normalized
 
 
-def normalize_model_edit_fields(
-    name: str, fields: Iterable[ModelEditField]
-) -> frozenset[ModelEditField]:
-    """Validate and freeze one backend's model-edit field set."""
-    normalized = frozenset(fields)
-    if not normalized <= set(ModelEditField):
-        raise ValueError(
-            f"backend {name!r} declares unknown model-edit fields "
-            f"{sorted(field.value for field in normalized - set(ModelEditField))}"
-        )
-    return normalized
-
-
-def has_traits(declared: Collection[Trait], *traits: Trait) -> bool:
-    """True when every requested trait is declared."""
-    return set(traits) <= set(declared)
-
-
-def missing_traits(declared: Collection[Trait], *traits: Trait) -> tuple[Trait, ...]:
-    """The requested traits not declared (stable ``Trait`` order)."""
-    wanted = [trait for trait in Trait if trait in set(traits)]
-    return tuple(trait for trait in wanted if trait not in set(declared))
-
-
-def blocked_traits(
-    declared: Collection[Trait],
-    scopes: Mapping[Trait, TraitScope],
-    traits: Iterable[Trait],
-    num_envs: int | None = None,
-) -> tuple[tuple[Trait, TraitScope], ...]:
-    """Present-but-scope-blocked ``(trait, scope)`` pairs (enum order).
-
-    Missing traits are not reported here (use :func:`missing_traits`); a
-    ``num_envs`` of ``None`` means "no scope check" and yields an empty tuple.
-    """
-    if num_envs is None:
-        return ()
-    declared_set = set(declared)
-    wanted = [trait for trait in Trait if trait in set(traits)]
-    blocked: list[tuple[Trait, TraitScope]] = []
-    for trait in wanted:
-        if trait not in declared_set:
-            continue
-        scope = scopes.get(trait)
-        if scope is None or scope.max_envs is None:
-            continue
-        if num_envs > scope.max_envs:
-            blocked.append((trait, scope))
-    return tuple(blocked)
-
-
 @dataclass(frozen=True)
 class BackendSpec:
     """Pure metadata of one registered backend (no construction callables)."""
 
     name: str
     """Canonical backend name (``mujoco``)."""
-    traits: frozenset[Trait]
-    """Capability set (registration declares it)."""
-    scopes: Mapping[Trait, TraitScope] = field(default_factory=dict)
-    """Per-trait availability narrowing; keys must be declared traits."""
     options_schema: Mapping[str, object] = field(default_factory=dict)
     """Backend-private ``env.backend_options.<backend>`` schema."""
-    model_edit_fields: frozenset[ModelEditField] = frozenset()
-    """The model fields the backend's writer can edit."""
     asset_formats: tuple[str, ...] = ()
     """Supported robot asset formats in backend preference order."""
-    default_lighting: Mapping[str, float] | None = None
-    """Default lights for a textured usd prop when the config declares none."""
-    camera_enable_required: bool = False
-    """Cameras require the kit ``--enable_cameras`` pipeline."""
-    bind_all_declared_cameras: bool = False
-    """Bind every declared camera rig (vs config-selected instantiation)."""
-    world_base_consumer: bool = False
-    """Consumes the run-level ``world_base: {mjcf|urdf|usd: ...}`` asset."""
     scene_provider_consumer: bool = False
     """Consumes ``env.params.scene_provider`` and composes its neutral scene."""
     content_fill: bool = False
@@ -165,38 +82,6 @@ class BackendSpec:
             "backend_param_keys",
             normalize_backend_param_keys(self.name, self.backend_param_keys),
         )
-        object.__setattr__(
-            self,
-            "model_edit_fields",
-            normalize_model_edit_fields(self.name, self.model_edit_fields),
-        )
-
-    def has(self, *traits: Trait) -> bool:
-        """Every listed trait present?"""
-        return has_traits(self.traits, *traits)
-
-    def has_any(self, *traits: Trait) -> bool:
-        """At least one listed trait present?"""
-        return bool(set(traits) & set(self.traits))
-
-    def missing(self, *traits: Trait) -> tuple[Trait, ...]:
-        """The listed traits this backend lacks (stable declaration order)."""
-        return missing_traits(self.traits, *traits)
-
-    def available(self, trait: Trait, num_envs: int | None = None) -> bool:
-        """Is *trait* present AND usable at *num_envs* (``None`` = any)?"""
-        if trait not in self.traits:
-            return False
-        if num_envs is None:
-            return True
-        scope = self.scopes.get(trait)
-        return scope is None or scope.max_envs is None or num_envs <= scope.max_envs
-
-    def blocked(
-        self, traits: Iterable[Trait], num_envs: int | None = None
-    ) -> tuple[tuple[Trait, TraitScope], ...]:
-        """Present-but-scope-blocked ``(trait, scope)`` pairs (enum order)."""
-        return blocked_traits(self.traits, self.scopes, traits, num_envs)
 
 
 # MuJoCo-family compose options (backend-private).
@@ -206,8 +91,6 @@ BACKEND_SPECS: Mapping[str, BackendSpec] = MappingProxyType(
     {
         "mujoco": BackendSpec(
             name="mujoco",
-            traits=MUJOCO_TRAITS,
-            scopes=MUJOCO_SCOPES,
             options_schema=_MJ_COMPOSE_OPTIONS,
             asset_formats=("mjcf",),
             scene_provider_consumer=True,
@@ -231,20 +114,6 @@ def backend_spec(name: str) -> BackendSpec:
         BackendSelectionError: *name* is not a canonical backend name.
     """
     return BACKEND_SPECS[canonical_or_error(name)]
-
-
-def validate_trait_specs(backends: Mapping[str, BackendSpec] | None = None) -> None:
-    """Validate every backend spec's trait/scope declaration.
-
-    Pure: no construction faces are consulted.
-    """
-    specs = BACKEND_SPECS if backends is None else backends
-    for name, spec in specs.items():
-        traits = set(spec.traits)
-        validate_trait_scopes(name, traits, spec.scopes)
-        if not traits:
-            continue
-        validate_trait_relations(name, traits)
 
 
 # --------------------------------------------------------------------------- #

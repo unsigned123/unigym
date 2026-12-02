@@ -11,8 +11,6 @@ from collections.abc import Iterable
 
 from unigym._typing import JsonValue
 
-_ISAACLAB_FAMILY_BACKENDS = frozenset({"isaaclab2", "isaaclab3_physx", "isaaclab3_newton"})
-
 
 def _json_list(values: Iterable[JsonValue]) -> list[JsonValue]:
     """Materialize an iterable as a JSON list (the recursive alias's form)."""

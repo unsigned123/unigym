@@ -50,7 +50,6 @@ from pathlib import Path
 
 import yaml
 
-from unigym.backends.compose import backend_runtime
 from unigym.capabilities.traits import CANONICAL_BACKENDS
 
 parser = argparse.ArgumentParser(description="General robot locomotion data collection")
@@ -303,43 +302,31 @@ def _warn_retired_flags(args_cli) -> None:
         )
 
 
-simulation_app = None
-_kit_launcher = backend_runtime(backend_label).bindings.kit_launcher
-if _kit_launcher is not None:
-    # kit backends: full AppLauncher CLI (add_app_launcher_args) and kit
-    # launch BEFORE any kit-dependent builder runs (robot profiles import
-    # isaaclab_assets, which requires the kit up).  The launcher lives in
-    # the backend package; this script only asks the composition binding.
-    simulation_app, args_cli = _kit_launcher()(parser, warn=_warn_retired_flags)
-else:
-    # non-kit backends: keep the core CLI surface (--device/--headless/
-    # --enable_cameras/--livestream accepted) but skip the kit launch; values
-    # are consumed by main() as before, the launch itself is ignored.
-    parser.add_argument(
-        "--device",
-        type=str,
-        default="cpu",
-        help="device used by the backend simulation " "(non-isaaclab backends default to cpu)",
-    )
-    parser.add_argument(
-        "--headless", action="store_true", help="accepted for CLI parity; headless is always forced"
-    )
-    parser.add_argument(
-        "--enable_cameras",
-        "--enable-cameras",
-        dest="enable_cameras",
-        action="store_true",
-        help="accepted for CLI parity; ignored without a " "camera-capable backend",
-    )
-    parser.add_argument(
-        "--livestream",
-        type=int,
-        default=-1,
-        help="accepted for CLI parity; ignored without isaaclab",
-    )
-    args_cli = parser.parse_args()
-    args_cli.headless = True
-    _warn_retired_flags(args_cli)
+parser.add_argument(
+    "--device",
+    type=str,
+    default="cpu",
+    help="device used by the backend simulation (the neutral MuJoCo path is cpu)",
+)
+parser.add_argument(
+    "--headless", action="store_true", help="accepted for CLI parity; headless is always forced"
+)
+parser.add_argument(
+    "--enable_cameras",
+    "--enable-cameras",
+    dest="enable_cameras",
+    action="store_true",
+    help="accepted for CLI parity; the neutral MuJoCo path serves no cameras",
+)
+parser.add_argument(
+    "--livestream",
+    type=int,
+    default=-1,
+    help="accepted for CLI parity; the neutral MuJoCo path serves no camera stream",
+)
+args_cli = parser.parse_args()
+args_cli.headless = True
+_warn_retired_flags(args_cli)
 
 # collect_cli is the sync output driver: it owns the collect sink/writer/
 # recorder stack.  The runner kind is required at construction and never
@@ -390,14 +377,12 @@ def main():
         cfg,
         args_cli,
         runtime=runtime,
-        content_router=backend_runtime(backend_label).bindings.content_router,
     )
     sync = parse_sync_config(
         spec.cfg,
         args_cli,
         run_name=spec.run_name,
         runner_kind=spec.runner_kind,
-        direct=spec.direct,
         bridges=spec.bridges,
         recorder=spec.recorder,
         config_path=spec.config_path,
@@ -459,5 +444,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    if simulation_app is not None:
-        simulation_app.close()

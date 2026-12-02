@@ -22,7 +22,6 @@ from unigym.runtime.actions import OrderedActionConfig
 
 if TYPE_CHECKING:
     from unigym.assets.plan import AssetResolver
-    from unigym.backends.bindings import BackendBindings
     from unigym.capabilities.specs import BackendSpec
     from unigym.robots.base import CanonicalBodyId, RobotProfile
     from unigym.scenes.articulation import (
@@ -38,7 +37,6 @@ __all__ = [
     "control_profiles",
     "effective_profile",
     "prepare_articulation_models",
-    "realize_profiles",
 ]
 
 
@@ -391,22 +389,3 @@ def control_profiles(
             asset_format=asset_format,
         )
     return builds
-
-
-def realize_profiles(
-    bindings: BackendBindings,
-    builds: Mapping[str, ProfileBuild],
-    asset_plan: AssetResolver | None,
-) -> dict[str, object] | None:
-    """Build every backend robot realization through the injected seam.
-
-    ``None`` means the backend consumes the neutral profiles directly.
-    """
-    factory = bindings.robot_realizer
-    if factory is None:
-        return None
-    realizer = factory()
-    return {
-        name: realizer(build.profile, spec=build.spec, params=build.params, asset_plan=asset_plan)
-        for name, build in builds.items()
-    }
