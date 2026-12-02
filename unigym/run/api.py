@@ -209,6 +209,14 @@ class Run:
                 "terminal, or a backend-owned due mask | hint: delete the "
                 "episode_length_s argument"
             )
+        for removed in ("world_base", "cameras"):
+            if removed in overrides:
+                from unigym.errors import ConfigError
+
+                raise ConfigError(
+                    f"Run({removed}=...) was removed in N1; the MuJoCo "
+                    "NeutralEnv path serves no world_base or camera surface"
+                )
         if cfg is None and world is None:
             from unigym.errors import ConfigError
 

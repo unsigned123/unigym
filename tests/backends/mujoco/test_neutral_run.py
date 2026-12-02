@@ -82,3 +82,38 @@ def test_mujoco_run_builds_a_neutral_env() -> None:
         assert dict(env.articulations) == {"tiny": env.articulations["tiny"]}
     finally:
         run.close()
+
+
+import copy  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "feature"),
+    [
+        ("cameras", [{"name": "top"}], "cameras"),
+        ("contacts", [{"name": "feet"}], "contacts"),
+        ("props", {"types": [{"name": "crate"}]}, "props/objects"),
+        ("terrain", {"name": "flat"}, "terrain"),
+        ("randomization", {"events": []}, "randomization"),
+        ("init_pose", {"pos": [0, 0, 1]}, "init_pose"),
+    ],
+)
+def test_removed_run_features_fail_fast_before_engine_state(
+    key: str, value: object, feature: str
+) -> None:
+    cfg = copy.deepcopy(_config())
+    cfg[key] = value
+    run = Run(
+        cfg,
+        world=World.inline(Scene(name="empty")),
+        robot_profiles={"tiny": _profile()},
+        runner="sync",
+        inspect=True,
+    )
+    try:
+        with pytest.raises(NotImplementedError, match=feature):
+            run.build()
+    finally:
+        run.close()

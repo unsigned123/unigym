@@ -1,5 +1,10 @@
 # Documentation
 
+N1 status: the supported runtime is the MuJoCo `NeutralEnv` path only.
+Documents that describe MuJoCo Warp, Isaac Lab, cameras, contact groups,
+props, director, rewind, model IR, query or native handles are historical and
+do not describe the current runtime.
+
 The full documentation is being rewritten.
 English and Chinese versions will live under `docs/en/` and `docs/zh/`.
 See the root README for install and usage.

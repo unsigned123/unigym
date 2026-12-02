@@ -60,7 +60,6 @@ from unigym.world_primitives import (
     Sphere,
     _Primitive,
     _SHAPE_TYPES,
-    _validate_dynamic_entry,
 )
 
 if TYPE_CHECKING:
@@ -600,18 +599,11 @@ class World:
         is_dynamic = obj.dynamic if dynamic is None else bool(dynamic)
         used = self._used_names()
         if is_dynamic:
-            if obj.kind == "plane":
-                raise ValueError(
-                    f"World.add: plane {obj.name!r} cannot be dynamic -- a "
-                    f"plane is infinite static scene geometry; use Box/"
-                    f"Sphere/Cylinder/Capsule for free bodies"
-                )
-            self._assign_name(obj, used)
-            entry = obj._dynamic_declaration()
-            _validate_dynamic_entry(entry)
-            obj._world = self
-            self._dynamic.append(obj)
-            return obj
+            raise NotImplementedError(
+                "World.add(dynamic=True) is unsupported in N1: the neutral "
+                "MuJoCo path serves static scene primitives only (the props "
+                "runtime was removed); add static geometry instead"
+            )
         self._ensure_inline()
         self._assign_name(obj, used)
         # Validate the exact payload the composer will build (one gate).

@@ -6,11 +6,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/unsigned123/unigym/blob/main/LICENSE)
 [![Status: public beta](https://img.shields.io/badge/status-public%20beta-orange.svg)](#project-status)
 
-**Multi-backend robot simulation with one explicit contract.**
+**Neutral robot simulation with one explicit contract.**
 
-Define robots, scenes, actions and runs once. Execute them on MuJoCo,
-MuJoCo Warp or Isaac Lab, with explicit configuration and no hidden backend
-aliases.
+Define robots, scenes, actions and runs once. The N1 core executes them on
+MuJoCo through the neutral `NeutralEnv` adapter, with explicit configuration
+and no hidden backend aliases.
 
 [Quickstart](#quickstart) · [Packages](https://github.com/unsigned123/unigym-packages) · [Backends](#backends) · [Documentation](#documentation) · [Examples](https://github.com/unsigned123/unigym/tree/main/examples)
 
@@ -36,7 +36,6 @@ t=1 target=[0.20000000298023224]
 t=2 target=[0.30000001192092896]
 t=3 target=[0.4000000059604645]
 t=4 target=[0.5]
-final hinge qpos: 0.11291945913207943
 ```
 
 The example uses a tiny MIT-clean MJCF, the `ManualAdapter` and
@@ -63,9 +62,9 @@ Next steps:
 
 ## Why UniGym
 
-- **One contract, multiple simulators.**
-  Define robot, scene, action and run behavior once; execute on MuJoCo,
-  MuJoCo Warp or Isaac Lab without rewriting the task.
+- **One explicit contract.**
+  Define robot, scene, action and run behavior once; the N1 neutral adapter
+  serves the MuJoCo path without hidden fallbacks.
 
 - **Explicit and inspectable.**
   Packs, resources and run configuration are explicit. `unigym pack show`
@@ -100,24 +99,18 @@ The core stays framework-only; packages depend on a compatible core version.
 
 | Backend | Install | Status |
 |---|---|---|
-| `mujoco` | base install | Supported, CPU |
-| `mjwarp` | `pip install "unigym[warp]"` | Optional / nightly |
-| `isaaclab2` | external Isaac Lab environment | Supported in container |
-| `isaaclab3_physx` | external Isaac Lab environment | Nightly |
-| `isaaclab3_newton` | external Isaac Lab environment | Experimental |
+| `mujoco` | base install | Supported, CPU (`NeutralEnv`) |
 
-The base package is asset-agnostic: use your own MJCF/USD, or load assets from an
-explicit pack. Isaac Lab is not installed by `pip`; use a pinned Isaac Lab
-environment.
+The N1 core is asset-agnostic: use your own MJCF, or load assets from an
+explicit pack. MuJoCo Warp and Isaac Lab backends were removed from this line;
+camera, contact-group, props, director, rewind, model-IR, query and native
+surfaces are no longer part of the neutral MuJoCo path.
 
 ## Choose your setup
 
 | Goal | Start here |
 |---|---|
 | Local CPU simulation | `pip install unigym` |
-| MuJoCo Warp | `pip install "unigym[warp]"` |
-| Isaac Lab 2 | external Isaac Lab environment |
-| Isaac Lab 3 PhysX | external Isaac Lab environment |
 | Isaac Lab 3 Newton | external Isaac Lab environment |
 | Daemon / Web UI | `pip install "unigym[webui]"` |
 | Recording | `pip install "unigym[record]"` |

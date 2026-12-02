@@ -115,9 +115,27 @@ if TYPE_CHECKING:  # pragma: no cover - typing-only
     import torch
     from numpy.typing import NDArray
 
-    from unigym.cameras.manager import CameraManager
-    from unigym.cameras.base import CameraRigConfig
     from unigym.runtime.metrics import StepClock
+
+    class _CameraManagerFace(Protocol):
+        """The camera-manager read/capture face the bridge duck-types."""
+
+        names: Sequence[str]
+        specs: Sequence[object]
+        capture_backend: str | None
+
+        def capture(self, *args: object, **kwargs: object) -> dict[str, Any]: ...
+
+        def get_view(self, *args: object, **kwargs: object) -> Any: ...
+
+        def apply_properties(self, *args: object, **kwargs: object) -> None: ...
+
+        def get_world_pose(self, *args: object, **kwargs: object) -> Any: ...
+
+        def effective_fps(self, *args: object, **kwargs: object) -> float | None: ...
+
+        def render_state(self, *args: object, **kwargs: object) -> Any: ...
+
 
 __all__ = [
     "Bridge",
@@ -873,7 +891,7 @@ class Bridge:
 
     Args:
         run_id: unique run identifier (shm name `unigym_<run_id>`).
-        camera_manager: CameraManager or None (no-camera run: broadcast /
+        camera_manager: _CameraManagerFace or None (no-camera run: broadcast /
             get_view report an error instead of frames).
         camera: broadcast (publishing) camera name (default: first
             instantiated).  Re-bindable live via the ``set_camera`` command.
@@ -933,7 +951,7 @@ class Bridge:
     def __init__(
         self,
         run_id: str,
-        camera_manager: CameraManager | None = None,
+        camera_manager: _CameraManagerFace | None = None,
         *,
         camera: str | None = None,
         frame_capacity: int = DEFAULT_FRAME_CAPACITY,
@@ -1313,7 +1331,7 @@ class Bridge:
         self._frame_count += 1
         return self._frame_count
 
-    def _specs(self) -> Sequence[CameraRigConfig]:
+    def _specs(self) -> Sequence[object]:
         """The instantiated camera specs (empty without a manager)."""
         manager = self.camera_manager
         return tuple(manager.specs) if manager is not None else ()

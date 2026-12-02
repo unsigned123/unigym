@@ -4,9 +4,10 @@ Run the packaged quickstart directly::
 
     python -m unigym.examples.manual_driver
 
-No robot asset, policy adapter, or task pack is involved.  The manual
-adapter deliberately has no ``act`` forward; the caller owns the clock and
-supplies ``Sequence[NamedAction]`` through ``ExternalRunner.step``.
+No robot pack, policy adapter or task pack is involved.  The manual adapter
+deliberately has no ``act`` forward; the caller owns the clock and supplies
+``Sequence[NamedAction]`` through ``ExternalRunner.step``.  The engine path is
+the N1 neutral MuJoCo adapter.
 """
 
 from __future__ import annotations
@@ -15,88 +16,50 @@ from pathlib import Path
 
 import torch
 
-from unigym.actuators import ActuationGroup
-from unigym.actuators.ir import resolve_actuation_groups
-from unigym.adapters.manual import ManualAdapter
+from unigym.assets.asset_ref import AssetRef
+from unigym.env.backends import build_neutral_env
 from unigym.env.obs import ObservationConfig
-from unigym.backends.mujoco.env import MujocoEnv
-from unigym.robots.base import BodyBinding, CanonicalBodyId, RobotProfile
+from unigym.runtime.actions import NamedAction
+from unigym.runtime.controllers import ControlRuntime
 from unigym.runner import ExternalRunner
-from unigym.runtime.actions import (
-    NamedAction,
-    OrderedActionGroup,
-    OrderedActionConfig,
-    PolicyBinding,
-)
-from unigym.runtime.controllers import build_control_runtimes
 from unigym.scenes.articulation import ArticulationConfig
+from unigym.scenes.scene_ir import Scene
 
 MJCF = Path(__file__).resolve().parent / "tiny_arm.xml"
+KP = 40.0
+KD = 2.0
 
 
 def make_env():
-    """Build the tiny free-base arm and its manual control group."""
-    profile = RobotProfile(
-        name="tiny",
-        joint_sets={"body": ("hinge",)},
-        default_joint_pos={"hinge": 0.0},
-        assets=None,
-        extra_action_sets={},
-        base_body=CanonicalBodyId("base"),
-        foot_bodies=(),
-        body_sets={},
-        body_bindings={
-            CanonicalBodyId("base"): BodyBinding(CanonicalBodyId("base"), {"mjcf": "base"})
-        },
-    )
-    actuation = ActuationGroup(
-        name="body",
-        law="standard_pd",
-        joints=("hinge",),
-        gains={"kp": 40.0, "kd": 2.0},
-    )
+    """Build the tiny free-base arm and its single position-PD control."""
     articulation = ArticulationConfig(
         name="tiny",
+        model=AssetRef(mjcf=str(MJCF)),
+        root="free",
         spawn={"pos": [0.0, 0.0, 0.8]},
-        actuation=(actuation,),
     )
-    actuation_plans = {
-        "tiny": resolve_actuation_groups(
-            articulation.actuation,
-            articulation="tiny",
-            joints=("hinge",),
-        )
-    }
-    group = OrderedActionGroup(
-        name="tiny",
+    control = ControlRuntime(
+        name="body",
+        adapter="manual",
         articulation="tiny",
-        joints=("hinge",),
+        joint_names=("hinge",),
+        q0=(0.0,),
+        drive="position_pd",
         target="position",
+        required=True,
         role="body",
     )
-    controls = build_control_runtimes(
-        OrderedActionConfig((group,)),
-        (PolicyBinding(adapter="manual", groups=(("tiny", "tiny"),)),),
-        (articulation,),
-        {"tiny": profile},
-        actuation_plans,
-    )
-    env = MujocoEnv(
-        robot_profile=profile,
-        adapter=ManualAdapter(),
-        num_envs=1,
+    return build_neutral_env(
+        scene=Scene(name="empty"),
+        articulations=(articulation,),
+        profiles={},
+        controls=(control,),
+        observations=ObservationConfig(robot=("tiny",)),
         decimation=4,
         sim_dt=0.005,
-        world_base={"mjcf": str(MJCF)},
-        backend_params={},
-        device="cpu",
-        articulations=(articulation,),
-        controls=controls,
-        profiles={"tiny": profile},
-        actuation_plans=actuation_plans,
-        observations=ObservationConfig(robot=("tiny",)),
+        num_envs=1,
+        pd_gains={("tiny", "hinge"): (KP, KD)},
     )
-    return env
 
 
 def main() -> None:
@@ -114,7 +77,6 @@ def main() -> None:
             )
             result = runner.step((action,))
             print(f"t={result.t} target={target}")
-        print("final hinge qpos:", float(env.mj_data.qpos[-1]))
     finally:
         env.close()
 
