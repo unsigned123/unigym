@@ -12,7 +12,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, TypeAlias
 
 from unigym._typing import JsonValue
-from unigym.camera import CameraSet
 from unigym.run._config import _json_list, _list_section, _section
 from unigym.run.passive import declare_passive_joints
 from unigym.run.spec import require_backend_name
@@ -289,36 +288,6 @@ def _minimal_cfg(
     return config
 
 
-def _camera_entries(
-    cameras: CameraSet | JsonValue,
-) -> list[dict[str, JsonValue]]:
-    """Normalize the ``cameras=`` constructor form to a list of entries."""
-    if cameras is None:
-        return []
-    if isinstance(cameras, CameraSet):
-        raw_entries = cameras.to_list()
-        entries: list[dict[str, JsonValue]] = []
-        for entry in raw_entries:
-            if isinstance(entry, dict):
-                entries.append(copy.deepcopy(entry))
-            else:
-                raise TypeError(f"CameraSet.to_list() yielded {type(entry).__name__}")
-        return entries
-    if isinstance(cameras, dict):
-        return [copy.deepcopy(cameras)]
-    if isinstance(cameras, (list, tuple)):
-        entries = []
-        for entry in cameras:
-            if isinstance(entry, dict):
-                entries.append(copy.deepcopy(entry))
-            else:
-                raise TypeError(f"cameras= entries must be dicts, got " f"{type(entry).__name__}")
-        return entries
-    raise TypeError(
-        f"cameras= expects a camera dict / list / CameraSet, got " f"{type(cameras).__name__}"
-    )
-
-
 def _observation_section(value: JsonValue) -> JsonValue:
     """Normalize an ``observations=`` constructor value to a config mapping."""
     from unigym.env.obs import ObservationConfig
@@ -331,7 +300,6 @@ def _observation_section(value: JsonValue) -> JsonValue:
 def assemble_minimal(
     *,
     world: World | None,
-    cameras: CameraSet | JsonValue,
     observations: JsonValue,
     adapter: JsonValue,
     robot: JsonValue,
@@ -366,8 +334,6 @@ def assemble_minimal(
     )
     if world is not None:
         world.apply(raw)
-    if cameras is not None:
-        raw["cameras"] = _json_list(_camera_entries(cameras))
     if observations is not None:
         raw["observations"] = _observation_section(observations)
     return raw
@@ -378,7 +344,6 @@ def assemble_from_cfg(
     *,
     world: World | None,
     backend_options: dict[str, JsonValue] | None,
-    cameras: CameraSet | JsonValue,
     observations: JsonValue,
     adapter: JsonValue,
     robot: JsonValue | None,
@@ -392,8 +357,6 @@ def assemble_from_cfg(
         world.apply(raw)
     if backend_options is not None:
         _section(raw, "env")["backend_options"] = copy.deepcopy(backend_options)
-    if cameras is not None:
-        raw["cameras"] = _json_list(_camera_entries(cameras))
     if observations is not None:
         raw["observations"] = _observation_section(observations)
     if adapter is not None:

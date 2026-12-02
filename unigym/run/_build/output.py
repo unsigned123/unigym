@@ -22,12 +22,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from unigym.adapters.base import Adapter
-    from unigym.contacts.manager import ContactManager
     from unigym.core.identity import RunIdentity
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
     from unigym.logger import DataCollectLogger
-    from unigym.recorder import Recorder
     from unigym.run.spec import RunConfig
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import MetricsSource
@@ -51,7 +49,7 @@ def _build_sinks(
     logger: DataCollectLogger,
     language_gen: LanguageGenerator | None,
     lang_interval: int,
-    recorder: Recorder,
+    recorder: object | None,
     num_envs: int,
     total_steps: int,
     device: str,
@@ -59,7 +57,7 @@ def _build_sinks(
     out_dir: str,
     seed: int,
     command_dim: int,
-    contact_manager: ContactManager | None,
+    contact_manager: object | None,
     director_config: object | None,
     values: ValuePublisher,
     sink_plan: SinkChain,

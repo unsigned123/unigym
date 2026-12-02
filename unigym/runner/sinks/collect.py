@@ -53,7 +53,6 @@ if TYPE_CHECKING:
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
     from unigym.logger import DataCollectLogger
-    from unigym.recorder import Recorder
     from unigym.runtime.rewind_providers import CollectSinkProvider
     from unigym.sink import Sink
 
@@ -412,7 +411,11 @@ class CollectSink:
             audit(t, rec)
         self.writer.append(rec)
         # camera capture (recorder reads its referenced camera's env slice)
-        if self.recorder.enabled and t % self.recorder.record_interval == 0:
+        if (
+            self.recorder is not None
+            and self.recorder.enabled
+            and t % self.recorder.record_interval == 0
+        ):
             frame = self.recorder.capture_frame()
             if frame is not None:
                 self.rec_frames.append(frame)
@@ -427,7 +430,11 @@ class CollectSink:
             dur = float(record["time_in_episode"][ei])
             self.logger.log_episode({"duration_s": dur})
         # recorder: write video if record_env's episode ended
-        if self.recorder.enabled and self.recorder.record_env in due_list:
+        if (
+            self.recorder is not None
+            and self.recorder.enabled
+            and self.recorder.record_env in due_list
+        ):
             if self.rec_frames:
                 path = os.path.join(
                     self.out_dir, f"video_env{self.recorder.record_env}_ep{self.rec_ep_id}.mp4"
@@ -476,7 +483,7 @@ class CollectSink:
     # ------------------------------------------------------------------ #
     def on_run_end(self) -> dict:
         # flush remaining recorder frames (incomplete last episode)
-        if self.recorder.enabled and self.rec_frames:
+        if self.recorder is not None and self.recorder.enabled and self.rec_frames:
             path = os.path.join(
                 self.out_dir, f"video_env{self.recorder.record_env}_ep{self.rec_ep_id}.mp4"
             )
@@ -502,7 +509,7 @@ class CollectSink:
             "language_interval_steps": self.lang_interval,
             # NOTE: terminations config lives in summary["config"] snapshot;
             # summary["terminations"] is reserved for per-term firing fractions
-            "camera_enabled": self.recorder.enabled,
+            "camera_enabled": bool(self.recorder is not None and self.recorder.enabled),
         }
         # P11: recovery-switching statistics (present only for such adapters)
         recovery_stats = getattr(self.adapter, "recovery_stats", None)
@@ -531,7 +538,7 @@ def build_collect_sink(
     logger: DataCollectLogger,
     language_gen: LanguageGenerator | None,
     lang_interval: int,
-    recorder: Recorder,
+    recorder: object | None,
     adapter: Adapter,
     num_envs: int,
     total_steps: int,

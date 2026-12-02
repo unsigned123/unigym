@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypedDict
 
 from unigym._typing import JsonValue
-from unigym.backends.compose import backend_runtime
 from unigym.run._config import _config_dict
 from unigym.run._spec.robot import (
     contact_declarations,
@@ -23,7 +22,6 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.assets.plan import AssetResolver
     from unigym.backends.compose import BackendRuntime
-    from unigym.props.base import PropManager
     from unigym.robots.base import RobotProfile
     from unigym.run.spec import RunConfig
 
@@ -35,7 +33,7 @@ class RobotSetup(TypedDict):
     robot_realizations: dict[str, object] | None
     terrain: object | None
     """Backend-built terrain object; opaque to the run layer."""
-    prop_manager: PropManager | None
+    prop_manager: object | None
     adapter: Adapter
     policy_dt: float
     articulation_body_sets: dict[str, dict[str, tuple[str, ...]]]
@@ -83,21 +81,8 @@ def build_robot_setup(
         terrain_factory = runtime.bindings.build_terrain()
         terrain = terrain_factory(cfg, num_envs, env_spacing, spec.terrain)
     from unigym.adapters import build_adapter
-    from unigym.props import build_prop_manager
 
-    prop_manager = build_prop_manager(
-        _config_dict(cfg.get("props")),
-        num_envs=num_envs,
-        env_spacing=env_spacing,
-        device=device,
-        base_dir=config_dir,
-        backend=backend_label,
-        asset_plan=asset_plan,
-        prop_backend=runtime.bindings.prop_backend,
-        mujoco_prop_backend=backend_runtime("mujoco").bindings.prop_backend,
-    )
-    if prop_manager is not None:
-        print(f"[collect] props enabled: " f"{[s.name for s in prop_manager.specs]}", flush=True)
+    prop_manager = None
     adapter_section = _config_dict(cfg.get("adapter"))
     if adapter_section is None:
         raise TypeError("run config 'adapter' section must be a mapping")

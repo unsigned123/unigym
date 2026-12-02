@@ -82,7 +82,6 @@ def test_sync_runner_from_build_rejects_multiple_policy_adapters():
             writer=None,
             logger=None,
             recorder=None,
-            replay=None,
             values=None,
             rewind_providers=[],
             stop_when=None,

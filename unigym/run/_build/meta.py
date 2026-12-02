@@ -16,16 +16,12 @@ from unigym.actuators.config import reject_removed_actuator_sources
 from unigym.actuators.ir import validate_drive_law_matrix
 from unigym.assets.plan import build_asset_plan
 from unigym.backends.compose import backend_runtime
-from unigym.camera import CameraSet
-from unigym.cameras.config import mount_body_cameras, parse_camera_config, policy_hz
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
-from unigym.contacts.config import parse_contact_config
 from unigym.core.identity import build_run_identity, initializer_reset_seed
 from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
 from unigym.packs.actuators import materialize_pack_actuators
-from unigym.recorder.config import parse_recorder_config
 from unigym.run._config import (
     _ISAACLAB_FAMILY_BACKENDS,
     _config_float,
@@ -47,14 +43,12 @@ from unigym.runtime.controllers import (
     build_control_runtimes,
     control_key,
 )
-from unigym.runtime.randomization import parse_events_config
 from unigym.terminations.config import build_core_termination_group
 
 from .bridge import _build_bridge_and_wiring
 from .env import _build_env_and_sampler
 from .output import _build_sinks
 from .robot import build_robot_setup
-from .sensing import _build_sensing
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
@@ -63,8 +57,6 @@ if TYPE_CHECKING:
     from unigym.core.identity import RunIdentity
     from unigym.io.writer import ShardWriter
     from unigym.packs.loader import PackLoader
-    from unigym.recorder import Recorder
-    from unigym.recorder.config import RecorderConfig
     from unigym.run.spec import RunConfig
     from unigym.runner.base import Runner
     from unigym.runner.sinks.declarations import SinkChain
@@ -72,7 +64,6 @@ if TYPE_CHECKING:
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import Bridge
     from unigym.runtime.bridge_config import BridgeConfig
-    from unigym.runtime.randomization import EventsConfig
     from unigym.terminations import TerminationGroup
     from unigym.values import ValueStore
 
@@ -80,7 +71,6 @@ if TYPE_CHECKING:
     from ._shared import RunEnv
     from .bridge import _WiringBundle
     from .env import _EnvBundle
-    from .sensing import _SensingBundle
 
 
 @dataclass(frozen=True)
@@ -142,8 +132,6 @@ class _BuildSections:
     runtime: BackendRuntime
     loader: PackLoader | None
     bridge_config: BridgeConfig | None
-    recorder_config: RecorderConfig
-    events_config: EventsConfig | None
     sink_plan: SinkChain
 
 
@@ -167,7 +155,6 @@ class _PrimaryBuild:
     sampler: CommandSampler | None
     adapter: Adapter
     policy_dt: float
-    sensing: _SensingBundle
     built: _EnvBundle
     effective_groups: tuple[OrderedActionGroup, ...]
     identity: RunIdentity
@@ -182,7 +169,6 @@ class _SyncStack:
     term_group: TerminationGroup
     writer: ShardWriter
     logger: DataCollectLogger
-    recorder: Recorder
     values: ValueStore
     wiring: _WiringBundle
 
@@ -208,8 +194,6 @@ def _parse_build_sections(
         if output_enabled
         else None
     )
-    recorder_config = parse_recorder_config(cfg.get("recorder"), config_path=spec.config_path)
-    events_config = parse_events_config(cfg.get("randomization"), config_path=spec.config_path)
     # Normalize the sink selection and resolve every custom factory BEFORE any
     # engine allocation: a bad import path must fail here, never after a
     # half-built backend.  An external run owns an empty chain.
@@ -240,8 +224,6 @@ def _parse_build_sections(
         runtime=runtime,
         loader=loader,
         bridge_config=bridge_config,
-        recorder_config=recorder_config,
-        events_config=events_config,
         sink_plan=sink_plan,
     )
 
@@ -359,33 +341,6 @@ def _build_primary(
     for art_name, plan in actuation_plans.items():
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
-    recorder_ref = sections.recorder_config.camera_ref if sections.recorder_config.enabled else None
-    camera_config = parse_camera_config(
-        mount_body_cameras(cfg.get("cameras"), profiles, robot["asset_formats"]),
-        obs_cameras=spec.observations.camera,
-        enable_cameras=spec.enable_cameras,
-        recorder_ref=recorder_ref,
-        policy_hz=policy_hz(policy_dt),
-        config_path=spec.config_path,
-    )
-    contact_config = parse_contact_config(cfg.get("contacts"), config_path=spec.config_path)
-    sensing = _build_sensing(
-        spec,
-        env_cfg,
-        runtime,
-        device,
-        num_envs,
-        camera_config,
-        contact_config,
-        sections.recorder_config,
-        None,
-        sections.events_config,
-        robot["articulation_body_sets"],
-        robot["contact_assets"],
-        prop_manager,
-        spec.observations,
-        with_recorder=sections.output_enabled,
-    )
     built = _build_env_and_sampler(
         spec,
         cfg,
@@ -395,14 +350,14 @@ def _build_primary(
         num_envs,
         profile,
         adapter,
-        prop_manager,
-        robot["terrain"],
-        sensing["camera_manager"],
-        sensing["contact_manager"],
-        sensing["effective_lighting"],
-        sensing["director_cfg"],
-        sensing["events_cfg"],
-        sensing["recorder"],
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
         out_dir=out_dir,
         artifacts_dir=artifacts_dir,
         policy_dt=policy_dt,
@@ -438,7 +393,6 @@ def _build_primary(
     effective_groups = build_effective_action_groups(spec.action_spec, env.controls)
     env.control_plan = control_plan
     env.action_groups = effective_groups
-    env.declared_cameras = CameraSet(spec.cameras or [])
     # one-release compatibility alias: consumers move to ``env.action_groups``
     env.effective_action_groups = effective_groups
     assert_run_env_ownership(env)
@@ -467,7 +421,6 @@ def _build_primary(
         sampler=built["sampler"],
         adapter=adapter,
         policy_dt=built["policy_dt"],
-        sensing=sensing,
         built=built,
         effective_groups=effective_groups,
         identity=identity,
@@ -488,8 +441,6 @@ def _build_sync_stack(
     env_cfg = primary.env_cfg
     col_cfg = primary.col_cfg
     out_dir = primary.out_dir
-    recorder = primary.sensing["recorder"]
-    assert recorder is not None  # a sync build always constructs the recorder
 
     term_group = build_core_termination_group(
         cfg.get("terminations"),
@@ -530,17 +481,8 @@ def _build_sync_stack(
         ),
         "language_interval_steps": primary.built["lang_interval"],
     }
-    # contact force-fact provenance: static owner/frame/unit/bodies metadata
-    # lives in meta, never in per-step records.
-    contact_manager = primary.sensing["contact_manager"]
-    if contact_manager is not None:
-        meta["contacts"] = contact_manager.metadata()
     meta["terminations"] = cfg.get("terminations")
     meta["init_pose"] = cfg.get("init_pose")
-    meta["camera_enabled"] = recorder.enabled
-    # director: static startup face (live state lives in
-    # director/status.json + commands.jsonl, contract §7)
-    meta["director_enabled"] = bool(spec.direct)
     # watchers: the born-armed pack (reproducibility, §8.6)
     meta["watch_file"] = os.path.abspath(spec.watch) if spec.watch else None
     # effective diff (reproducibility; key ABSENT when no
@@ -597,7 +539,7 @@ def _build_sync_stack(
         logger,
         primary.built["language_gen"],
         primary.built["lang_interval"],
-        recorder,
+        None,
         primary.num_envs,
         primary.total_steps,
         primary.device,
@@ -605,7 +547,7 @@ def _build_sync_stack(
         out_dir,
         primary.seed,
         primary.built["command_dim"],
-        primary.sensing["contact_manager"],
+        None,
         None,
         values.publisher("sink"),
         sections.sink_plan,
@@ -620,7 +562,7 @@ def _build_sync_stack(
         primary.backend_label,
         env,
         primary.adapter,
-        primary.sensing["camera_manager"],
+        None,
         out_dir,
         sinks["metrics_source"],
         sinks["sink"],
@@ -633,7 +575,6 @@ def _build_sync_stack(
         term_group=term_group,
         writer=writer,
         logger=logger,
-        recorder=recorder,
         values=values,
         wiring=wiring,
     )
@@ -666,8 +607,7 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         sink=stack.wiring["sink"],
         writer=stack.writer,
         logger=stack.logger,
-        recorder=stack.recorder,
-        replay=stack.wiring["replay"],
+        recorder=None,
         values=stack.values,
         rewind_providers=[],
         stop_when=stack.wiring["stop_when"],

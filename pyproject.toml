@@ -345,8 +345,6 @@ name = "neutral layers never import backends"
 type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
-    "unigym.cameras",
-    "unigym.contacts",
     # Only the truly neutral run modules; run.build/run.api are composition.
     "unigym.run.spec",
     "unigym.runner.sinks.declarations",
@@ -414,11 +412,7 @@ name = "domain config modules never import the run layer"
 type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
-  "unigym.cameras.config",
-  "unigym.contacts.config",
-  "unigym.recorder.config",
   "unigym.runtime.bridge_config",
-  "unigym.runtime.randomization",
 ]
 forbidden_modules = ["unigym.run", "unigym.run.**"]
 
@@ -429,7 +423,6 @@ allow_indirect_imports = true
 source_modules = [
   "unigym.runner.sinks.selection",
   "unigym.runner.sinks.collect",
-  "unigym.runner.replay",
 ]
 forbidden_modules = ["unigym.run", "unigym.run.**"]
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict
 
-from unigym.runner.replay import build_trace_replay
 from unigym.runtime.bridge_config import BridgeConfig, build_bridge
 
 if TYPE_CHECKING:
@@ -12,12 +11,10 @@ if TYPE_CHECKING:
 
     from unigym._typing import JsonValue
     from unigym.adapters.base import Adapter
-    from unigym.cameras.manager import CameraManager
     from unigym.sink import Sink
     from unigym.run.spec import RunConfig
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.bridge import Bridge, MetricsSource
-    from unigym.trace.replay import TraceReplay
 
     from ._shared import RunEnv
 
@@ -25,7 +22,6 @@ if TYPE_CHECKING:
 class _WiringBundle(TypedDict):
     bridge: Bridge
     sink: Sink
-    replay: TraceReplay | None
     rewind_providers: list[object]
     stop_when: Callable[[], bool]
 
@@ -37,7 +33,7 @@ def _build_bridge_and_wiring(
     backend_label: str,
     env: RunEnv,
     adapter: Adapter,
-    camera_manager: CameraManager | None,
+    camera_manager: object | None,
     out_dir: str,
     metrics_source: MetricsSource | None,
     sink: Sink,
@@ -47,17 +43,9 @@ def _build_bridge_and_wiring(
     scene_ops_factory: Callable[[], object] | None = None,
 ) -> _WiringBundle:
     """Step 6: replay + bridge + runtime attach (no rewind/director/watchers)."""
-    del backend_label, scene_ops_factory
+    del backend_label, scene_ops_factory, sync, num_envs
     from unigym.runner.sinks import FanOutSink
 
-    replay = build_trace_replay(
-        path=sync.replay_path,
-        mode=sync.replay_mode,
-        key=sync.replay_key,
-        strict=sync.replay_strict,
-        freeze_rng=sync.replay_freeze_rng,
-        num_envs=num_envs,
-    )
     from unigym.runtime.metrics import StepClock
 
     step_clock = env if isinstance(env, StepClock) else None
@@ -90,7 +78,6 @@ def _build_bridge_and_wiring(
     return {
         "bridge": bridge,
         "sink": sink,
-        "replay": replay,
         "rewind_providers": [],
         "stop_when": _stop_when,
     }

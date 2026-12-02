@@ -12,26 +12,19 @@ Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
 
 * ``Run.from_config(path, runner=...)`` / ``Run(cfg_dict, runner=...)`` -- an
   existing run yaml;
-* ``Run(world=..., cameras=[...], adapter=..., robot=..., runner=..., ...)``
+* ``Run(world=..., adapter=..., robot=..., runner=..., ...)``
   -- a programmatic assembly whose pieces are builder
   objects that emit the existing config schema (see :mod:`unigym.world` /
-  :mod:`unigym.camera`); ``robot`` is required here;
+  ``robot`` is required here;
 * ``Run()`` / ``Run.minimal()`` with neither a cfg nor a world/base raise
   :class:`~unigym.errors.ConfigError`: there is no zero-argument default
   model: ``DEFAULT_MJ_MODEL`` and ``env.params.mj_model`` were removed.
 
 The live and static surfaces are deliberately separate:
 
-* ``run.env`` -- the live backend (profiles, controls, articulations,
-  declared cameras and managers); ``run.env.model`` is the frozen
-  :class:`~unigym.model.set.ModelSet`: one backend-neutral ``ModelIR`` per
-  articulation plus the whole-scene ``merged`` IR (``None`` when the backend
-  cannot merge losslessly);
+* ``run.env`` -- the live backend (profiles, controls, articulations);
 * ``run.runner`` -- the active runner object for the construction kind
   (sync: adapter/outputs/rewind/stop; external: caller-driven clock only);
-* ``run.env.query`` -- typed on-demand runtime reads (state, kinematics,
-  geometry, contacts, actuators); ``run.env.model`` stays the static IR
-  source.
 """
 
 from __future__ import annotations
@@ -48,7 +41,6 @@ from types import TracebackType
 from typing import TYPE_CHECKING, TypeAlias, Unpack
 
 from unigym._typing import JsonValue
-from unigym.camera import CameraSet
 from unigym.run._config import _existing_section, _section
 from unigym.run._spec.assembly import (
     _robot_profile,
@@ -104,7 +96,7 @@ class Run:
 
     * ``Run(cfg_dict, runner=...)`` / ``Run.from_config(path, runner=...)`` --
       existing configs; the runner kind is required;
-    * ``Run(world=..., cameras=..., adapter=..., robot=..., runner=...)`` --
+    * ``Run(world=..., adapter=..., robot=..., runner=...)`` --
       assemble the config from programmatic builders
       (``robot`` required);
     * ``Run()`` / ``Run.minimal()`` with no cfg/world/base raise
@@ -114,8 +106,7 @@ class Run:
 
     A static ``spec`` read does not need a runner.  Live reads (``step``,
     ``steps``, ``reset``) build the one runner kind fixed at construction.
-    ``run.env.model`` stays readable after ``close`` because the IR is pure
-    data; the live faces refuse once the run is closed.
+    The live faces refuse once the run is closed.
 
     Runner ownership: the required ``runner`` kind freezes into the spec and
     :meth:`build` constructs exactly that runner.  ``sync`` owns the collect
@@ -131,7 +122,6 @@ class Run:
             rollout with the output stack) or ``"external"`` (caller-driven
             env steps with no output stack).
         world: A :class:`unigym.world.World` declaration.
-        cameras: Camera-spec dicts (``unigym.Camera.*``) or a ``CameraSet``.
         observations: The run's ``observations:`` declaration mapping (or an
             :class:`~unigym.env.obs.ObservationConfig`).
         adapter: ``None`` (ManualAdapter) / a registered adapter name.
@@ -183,7 +173,6 @@ class Run:
         *,
         runner: RunnerKind,
         world: World | None = None,
-        cameras: CameraSet | JsonValue = None,
         observations: JsonValue = None,
         adapter: JsonValue = None,
         robot: JsonValue | None = None,
@@ -245,7 +234,6 @@ class Run:
         if cfg is None:
             raw = assemble_minimal(
                 world=world,
-                cameras=cameras,
                 observations=observations,
                 adapter=adapter,
                 robot=robot,
@@ -264,7 +252,6 @@ class Run:
                 cfg,
                 world=world,
                 backend_options=backend_options,
-                cameras=cameras,
                 observations=observations,
                 adapter=adapter,
                 robot=robot,
@@ -322,7 +309,6 @@ class Run:
         *,
         runner: RunnerKind,
         world: World | None = None,
-        cameras: CameraSet | JsonValue = None,
         observations: JsonValue = None,
         adapter: JsonValue = None,
         robot: JsonValue | None = None,
@@ -347,7 +333,6 @@ class Run:
             None,
             runner=runner,
             world=world,
-            cameras=cameras,
             observations=observations,
             adapter=adapter,
             robot=robot,

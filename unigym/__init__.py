@@ -30,7 +30,6 @@ __all__ = [
     "load",
     "Sink",
     "World",
-    "Camera",
     "Box",
     "Sphere",
     "Cylinder",
@@ -48,7 +47,6 @@ _LAZY = {
     "load": ("unigym.run.api", "load"),
     "Sink": ("unigym.sink", "Sink"),
     "World": ("unigym.world", "World"),
-    "Camera": ("unigym.camera", "Camera"),
     "Box": ("unigym.world", "Box"),
     "Sphere": ("unigym.world", "Sphere"),
     "Cylinder": ("unigym.world", "Cylinder"),
@@ -65,7 +63,6 @@ _LAZY = {
 if TYPE_CHECKING:
     # Static view of the lazy surface above: pyright resolves ``unigym.Run``
     # etc. here while runtime importing stays PEP-562 lazy.
-    from unigym.camera import Camera
     from unigym.errors import (
         BackendError,
         CapabilityError,

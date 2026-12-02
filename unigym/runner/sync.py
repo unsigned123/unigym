@@ -65,7 +65,6 @@ if TYPE_CHECKING:
     from unigym.runtime.rewind_providers import RewindStateProvider
     from unigym.sink import Sink
     from unigym.terminations.composite import TerminationGroup
-    from unigym.trace.replay import TraceReplay
 
 
 def _value_snapshot(store: ValueStore | None) -> ValueView:
@@ -233,8 +232,6 @@ class SyncRunner:
         reset_mask_fn: optional callable ``bundle -> LongTensor(env_ids)``
             fully replacing the terminated-rows term of the reset policy
             (future reset strategies, e.g. graded failure).  Default None.
-        replay: optional trace replay source (``unigym.trace.replay.
-            TraceReplay``, contract docs/contracts/trace_contract.md §7).
             Two injection points per tick: obs mode feeds the recorded
             policy frame BEFORE ``adapter.act``; action mode replaces the
             adapter's raw output with the recorded raw AFTER ``act`` and
@@ -296,7 +293,6 @@ class SyncRunner:
         writer: ShardWriter,
         logger: DataCollectLogger,
         recorder: Recorder,
-        replay: TraceReplay | None,
         values: ValueStore,
         rewind_providers: list[RewindStateProvider],
         stop_when: Callable[[], bool] | None,
@@ -331,7 +327,6 @@ class SyncRunner:
             sink=sink,
             reset_on_termination=reset_on_termination,
             reset_mask_fn=reset_mask_fn,
-            replay=replay,
             auto_reset=auto_reset,
             adapter_joint_targets=adapter_joint_targets,
             control_dt=control_dt,
@@ -356,7 +351,6 @@ class SyncRunner:
         sink: Sink | None = None,
         reset_on_termination: bool = False,
         reset_mask_fn=None,
-        replay: TraceReplay | None = None,
         auto_reset: bool = True,
         adapter_joint_targets: Mapping[tuple[str, str], str] | None = None,
         adapter_groups: Mapping[str, Sequence[tuple[str, str]]] | None = None,
@@ -381,7 +375,6 @@ class SyncRunner:
         self.writer = writer
         self.logger = logger
         self.recorder = recorder
-        self.replay = replay
         self.values = values
         self.rewind_providers = rewind_providers if rewind_providers is not None else []
         self.stop_when = stop_when
@@ -919,19 +912,7 @@ class SyncRunner:
         if actions_override is None:
             # 1) policy forward (history-managing adapters use their internal
             # history; the first step has zero history)
-            # replay obs mode: the recorded policy frame feeds act (§7.2)
-            if self.replay is not None:
-                injected = self.replay.obs_for(t, obs_frame)
-                if injected is not None:
-                    obs_frame = injected
             raw = adapter.act(obs_frame)
-            # replay action mode: recorded raw replaces the adapter output
-            # BEFORE postprocess (§7.2 injection point; None = pre-roll,
-            # the live action runs)
-            if self.replay is not None:
-                injected_raw = self.replay.raw_for(t, raw)
-                if injected_raw is not None:
-                    raw = injected_raw
             # 2) action -> self-describing sequence[NamedAction] (by identity)
             targets = adapter.postprocess_action(raw)
         else:
@@ -1155,8 +1136,6 @@ class SyncRunner:
             exhausted = getattr(self.adapter, "actions_exhausted", None)
             if callable(exhausted) and exhausted():
                 break
-            if self.replay is not None and not self.replay.has_tick(int(self._tick)):
-                break  # trace exhausted (§7.3: stop)
             self.tick()
 
         return self.sink.on_run_end()

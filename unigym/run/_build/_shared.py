@@ -7,9 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Protocol
 
-    from unigym.camera import CameraSet
     from unigym.env.backends.base import EnvBackend
-    from unigym.env.native import NativeHandle
     from unigym.runtime.actions import OrderedActionGroup
 
     class RunEnv(EnvBackend, Protocol):
@@ -24,16 +22,3 @@ if TYPE_CHECKING:
         """
 
         effective_action_groups: tuple[OrderedActionGroup, ...]
-        declared_cameras: CameraSet
-
-        def snapshot(self) -> object:
-            """Capture the engine state for a rewind checkpoint."""
-            ...
-
-        def restore(self, state: object) -> None:
-            """Restore a state captured by :meth:`snapshot`."""
-            ...
-
-        def native(self, backend: str) -> NativeHandle:
-            """Return the backend's unstable native escape hatch."""
-            ...

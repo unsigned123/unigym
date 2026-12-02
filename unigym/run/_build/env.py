@@ -23,13 +23,9 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.assets.plan import AssetResolver
     from unigym.backends.compose import BackendRuntime
-    from unigym.cameras.manager import CameraManager
     from unigym.commands.base import CommandSampler
-    from unigym.contacts.manager import ContactManager
     from unigym.env.obs import ObservationConfig
     from unigym.language.base import LanguageGenerator
-    from unigym.props.base import PropManager
-    from unigym.recorder import Recorder
     from unigym.robots.base import RobotProfile
     from unigym.actuators.ir import ResolvedActuationGroup
     from unigym.run.spec import RunConfig
@@ -137,15 +133,16 @@ def _reject_neutral_unsupported(
     cfg: dict[str, JsonValue],
     *,
     spec: RunConfig,
-    prop_manager: PropManager | None,
+    prop_manager: object | None,
     terrain: object | None,
-    camera_manager: CameraManager | None,
-    contact_manager: ContactManager | None,
+    camera_manager: object | None,
+    contact_manager: object | None,
     director_cfg: dict[str, JsonValue] | None,
     events_cfg: object | None,
-    recorder: Recorder | None,
+    recorder: object | None,
 ) -> None:
     """Fail fast for features the MuJoCo NeutralEnv does not serve in N1."""
+    del recorder
     checks = (
         (
             camera_manager is not None or bool(cfg.get("cameras")),
@@ -160,7 +157,6 @@ def _reject_neutral_unsupported(
         (director_cfg is not None, "director"),
         (events_cfg is not None or cfg.get("randomization") is not None, "randomization"),
         (cfg.get("init_pose") is not None, "init_pose"),
-        (recorder is not None and recorder.enabled, "recorder"),
     )
     for requested, feature in checks:
         if requested:
@@ -317,14 +313,14 @@ def _build_env_and_sampler(
     num_envs: int,
     profile: RobotProfile,
     adapter: Adapter,
-    prop_manager: PropManager | None,
+    prop_manager: object | None,
     terrain: object | None,
-    camera_manager: CameraManager | None,
-    contact_manager: ContactManager | None,
+    camera_manager: object | None,
+    contact_manager: object | None,
     effective_lighting: JsonValue,
     director_cfg: dict[str, JsonValue] | None,
     events_cfg: object | None,
-    recorder: Recorder | None,
+    recorder: object | None,
     out_dir: str,
     artifacts_dir: Path | None,
     policy_dt: float | None = None,
