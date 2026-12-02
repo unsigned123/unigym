@@ -17,6 +17,8 @@ _EXPECTED_FIELDS = (
     "native_torque_control",
     "soft_torque_control",
     "camera_read",
+    "camera_rgb",
+    "camera_depth",
     "contact_body_read",
     "contact_read",
     "contact_detail_read",

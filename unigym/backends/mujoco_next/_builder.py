@@ -38,9 +38,13 @@ from dataclasses import dataclass
 
 import mujoco
 import numpy as np
+from numpy.typing import NDArray
+
 from unigym._typing import JsonValue
 from unigym.actuators.ir import ActuationError, resolve_group_joints, validate_actuation_group
 from unigym.assets.asset_ref import AssetRefError, select_asset_format
+from unigym.camera_contract import CameraConfig
+from unigym.core.quat import camera_isaac_to_mujoco
 from unigym.props.articulation import validate_joints, validate_latch
 from unigym.props.base import PropConfig
 from unigym.scenes.articulation import ArticulationConfig, JointConfig, resolve_spawn_quat
@@ -54,7 +58,8 @@ from unigym.scenes.primitives import (
 )
 from unigym.scenes.scene_ir import AssetInstance, Instance, Material, Scene
 
-from ._layout import _ArticulationPlan, _PropPlan
+from ._layout import _ArticulationPlan, _CameraPlan, _PropPlan
+from .camera import _CameraOwner
 from .scene import UnsupportedSceneFeature
 
 __all__: list[str] = []
@@ -158,6 +163,21 @@ def _root_cameras(root: mujoco.MjsBody) -> tuple[str, ...]:
     return tuple(camera.name for body in _subtree(root) for camera in body.cameras if camera.name)
 
 
+def _camera_fovy(config: CameraConfig) -> float:
+    """Horizontal FOV plus resolution -> MuJoCo vertical FOV in degrees."""
+    tan_h = math.tan(math.radians(float(config.hfov_deg)) / 2.0)
+    tan_v = tan_h * float(config.height) / float(config.width)
+    return math.degrees(2.0 * math.atan(tan_v))
+
+
+def _camera_quat(config: CameraConfig) -> NDArray[np.float64]:
+    """Isaac mount-local wxyz -> MuJoCo camera wxyz through ``core.quat``."""
+    return np.asarray(
+        camera_isaac_to_mujoco(np.asarray(config.quaternion_wxyz, dtype=np.float64)),
+        dtype=np.float64,
+    )
+
+
 def _subtree_body_names(root: mujoco.MjsBody, *, field: str) -> tuple[str, ...]:
     """Return every named body in a root body's subtree."""
     names: list[str] = []
@@ -253,7 +273,12 @@ class _MjSpecBuilder:
         scene: Scene,
         articulations: Sequence[ArticulationConfig],
         props: Sequence[PropConfig] = (),
-    ) -> tuple[mujoco.MjSpec, tuple[_ArticulationPlan, ...], tuple[_PropPlan, ...]]:
+    ) -> tuple[
+        mujoco.MjSpec,
+        tuple[_ArticulationPlan, ...],
+        tuple[_PropPlan, ...],
+        tuple[_CameraPlan, ...],
+    ]:
         """Build one pre-compile spec and its explicit per-entity plans."""
         if not isinstance(scene, Scene):
             raise _unsupported("scene", "non-Scene input", type(scene).__name__)
@@ -293,8 +318,44 @@ class _MjSpecBuilder:
             self._add_prop(spec, index, prop) for index, prop in enumerate(props)
         )
         prop_plans = asset_prop_plans + config_prop_plans
+        camera_plans: list[_CameraPlan] = []
+        for index, config in enumerate(scene.cameras):
+            camera_plans.append(
+                self._add_camera(
+                    spec,
+                    config,
+                    owner="world",
+                    owner_name=None,
+                    field=f"scene.cameras[{index}]",
+                    allowed_bodies=(),
+                )
+            )
+        for articulation, articulation_plan in zip(articulations, articulation_plans):
+            for index, config in enumerate(articulation.cameras):
+                camera_plans.append(
+                    self._add_camera(
+                        spec,
+                        config,
+                        owner="articulation",
+                        owner_name=articulation.name,
+                        field=f"articulations[{articulation.name!r}].cameras[{index}]",
+                        allowed_bodies=articulation_plan.body_names,
+                    )
+                )
+        for index, (prop, prop_plan) in enumerate(zip(props, config_prop_plans)):
+            for camera_index, config in enumerate(prop.cameras):
+                camera_plans.append(
+                    self._add_camera(
+                        spec,
+                        config,
+                        owner="prop",
+                        owner_name=prop.name,
+                        field=f"props[{index}][{prop.name!r}].cameras[{camera_index}]",
+                        allowed_bodies=prop_plan.body_names,
+                    )
+                )
         self._assert_unique_names(spec)
-        return spec, articulation_plans, prop_plans
+        return spec, articulation_plans, prop_plans, tuple(camera_plans)
 
     def _validate_prop_sources(
         self,
@@ -1197,12 +1258,83 @@ class _MjSpecBuilder:
             camera_names=camera_names,
         )
 
+    def _add_camera(
+        self,
+        spec: mujoco.MjSpec,
+        config: CameraConfig,
+        *,
+        owner: _CameraOwner,
+        owner_name: str | None,
+        field: str,
+        allowed_bodies: tuple[str, ...],
+    ) -> _CameraPlan:
+        """Validate mount ownership and inject one declared camera."""
+        if "rgb" not in config.streams:
+            raise _unsupported(
+                field,
+                "depth-only camera stream",
+                "CameraFrame.rgb is required",
+            )
+        if owner == "world":
+            if config.body is not None:
+                raise _unsupported(
+                    field,
+                    "camera mount",
+                    f"a world camera must not name a body, got {config.body!r}",
+                )
+            parent = spec.worldbody
+            mount_body: str | None = None
+        else:
+            body = config.body
+            if body is None:
+                raise _unsupported(
+                    field,
+                    "camera mount",
+                    "a body camera must name a body, got None",
+                )
+            if body not in allowed_bodies:
+                raise _unsupported(
+                    field,
+                    "camera mount",
+                    f"body {body!r} is not one of the declaring owner's bodies "
+                    f"{list(allowed_bodies)!r}",
+                )
+            parent = spec.body(body)
+            if parent is None:
+                raise _unsupported(
+                    field,
+                    "camera mount",
+                    f"body {body!r} did not resolve after attachment",
+                )
+            mount_body = body
+        existing_camera_names = {camera.name for camera in spec.cameras if camera.name}
+        if config.name in existing_camera_names:
+            raise _unsupported(
+                "scene",
+                "duplicate camera names after attachment",
+                repr(config.name),
+            )
+        parent.add_camera(
+            name=config.name,
+            pos=config.position,
+            quat=[float(value) for value in _camera_quat(config)],
+            fovy=_camera_fovy(config),
+        )
+        return _CameraPlan(
+            name=config.name,
+            owner=owner,
+            owner_name=owner_name,
+            mount_body=mount_body,
+            config=config,
+        )
+
     def _assert_unique_names(self, spec: mujoco.MjSpec) -> None:
         """Fail fast when attached subtrees collide in one MuJoCo namespace."""
         for kind, entries in (
             ("body", spec.bodies),
             ("joint", spec.joints),
             ("actuator", spec.actuators),
+            ("camera", spec.cameras),
         ):
             names = [element.name for element in entries if element.name]
             duplicates = sorted({name for name in names if names.count(name) > 1})

@@ -12,6 +12,7 @@ to keep it distinct from the old ``unigym.cameras.config.CameraConfig``.
 
 from __future__ import annotations
 
+from unigym.camera_contract.capabilities import RendererCapabilities
 from unigym.camera_contract.config import (
     CAMERA_STREAMS,
     CameraConfig,
@@ -26,5 +27,6 @@ __all__ = [
     "CONTRACT_API_VERSION",
     "CameraConfig",
     "CameraStream",
+    "RendererCapabilities",
     "validate_cameras",
 ]

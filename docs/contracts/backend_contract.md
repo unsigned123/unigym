@@ -63,7 +63,9 @@ defaulting to `False`:
 | `native_velocity_control` | a native joint-velocity target path exists |
 | `native_torque_control` | a native joint-torque target path exists |
 | `soft_torque_control` | `write_soft_joint_torque` is accepted |
-| `camera_read` | `read_camera_frame` accepted |
+| `camera_read` | `read_camera_frame` accepted; at least one declared renderable camera exists |
+| `camera_rgb` | a declared camera serves the `rgb` stream |
+| `camera_depth` | at least one declared camera serves the `depth` stream |
 | `contact_body_read` | L0 `read_contact_body` accepted; the record is `contact_contract.ContactBodyInfo` |
 | `contact_read` | L1 core contact point read accepted; the canonical raw record is `contact_contract.ContactPointInfo` |
 | `contact_detail_read` | L1 optional detail fields accepted |
@@ -139,7 +141,16 @@ canonical raw type. No read returns a generic validated wrapper.
   and requires `point_info=True` plus a non-empty filter.  L0 always aggregates
   any side and is unaffected by `body_match`.
 - `read_camera_frame(env_ids, camera)` -> `CameraFrame(rgb=(N,H,W,3) uint8,
-  depth=(N,H,W) float64 | None)`; gated by `camera_read`.
+  depth=(N,H,W) float64 | None)`; gated by `camera_read`. `camera` is a
+  declared renderable camera: asset-internal cameras stay scene inventory but
+  are not auto-enabled. RGB is mandatory; a depth-only declaration is rejected
+  at build time because `CameraFrame.rgb` is required. Depth is optional metric
+  z-depth (`Renderer` optical-axis depth), returned as `float64`; values greater
+  than the declared `far_clip` are masked to `inf`. Frames are env-major and
+  follow the requested `env_ids` order, with an empty selection returning zero
+  rows without creating a renderer. The renderer reads from a private
+  `MjData` copy refreshed by `mj_copyData` + `mj_forward`, so a camera read
+  never forwards or solves the live env data and cannot perturb physics.
 - `read_jacobian(env_ids, articulation, name)` -> `(N,6,J)` `float64`; gated by
   `jacobian_read`. `name` is one body of that articulation. The target is the
   body frame origin in the world frame (not the body COM), rows `0:3` are
@@ -265,3 +276,19 @@ re-entrancy invariant violations.
   roots (`torch`, `mujoco`, `mujoco_warp`, `warp`, `isaaclab`, `omni`), because
   import-linter 2.15 needs `include_external_packages` for external forbidden
   modules and this repository does not enable it globally.
+
+
+## Camera rendering (B2c-4 slice 2)
+
+The MuJoCo backend builds declared world cameras on the model world body and
+declared articulation/prop cameras on their owner's compiled mount body. A
+camera declares its intrinsics once; the compiled descriptor owns the camera id
+and mount facts. Rendering is synchronous and lazy: the backend creates and
+caches one `mujoco.Renderer` per camera/intrinsics/streams key on first read and
+closes every cached renderer before clearing its `MjData` tuple.
+
+Production deployments use `MUJOCO_GL=egl`. The backend does not mutate process
+environment variables; set `MUJOCO_GL=egl` in the deployment environment before
+importing `mujoco`. A renderer creation failure is a teaching
+`BackendInvariantError` naming the backend, camera, original exception and the
+EGL hint; it never returns a synthetic frame.

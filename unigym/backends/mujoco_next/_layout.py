@@ -12,6 +12,9 @@ from dataclasses import dataclass
 
 from unigym._typing import JsonValue
 from unigym.backend_contract import PropKind
+from unigym.camera_contract import CameraConfig
+
+from .camera import _CameraOwner
 
 __all__: list[str] = []
 
@@ -49,3 +52,14 @@ class _PropPlan:
     geom_names: tuple[str, ...]
     camera_names: tuple[str, ...]
     latch: Mapping[str, JsonValue] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _CameraPlan:
+    """Names and authoring intrinsics of one injected declared camera."""
+
+    name: str
+    owner: _CameraOwner
+    owner_name: str | None
+    mount_body: str | None
+    config: CameraConfig

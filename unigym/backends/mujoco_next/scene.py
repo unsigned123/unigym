@@ -33,6 +33,7 @@ from unigym.scenes.scene_ir import Scene
 
 from ._index import _free_joint_id, _joint_rows, _named, _object_id
 from .articulation import MujocoArticulation
+from .camera import MujocoCameraDescriptor
 from .native_actuator import _native_map
 from .prop import MujocoProp
 
@@ -76,6 +77,7 @@ class MujocoScene(BackendScene):
         name: str,
         articulations: Mapping[str, MujocoArticulation],
         props: Mapping[str, MujocoProp],
+        camera_descriptors: Mapping[str, MujocoCameraDescriptor],
     ) -> None:
         if not isinstance(name, str) or not name:
             raise BackendInvariantError(f"scene name must be non-empty, got {name!r}")
@@ -93,6 +95,7 @@ class MujocoScene(BackendScene):
             }
         )
         self._cameras = tuple(_named(model, int(mujoco.mjtObj.mjOBJ_CAMERA)))
+        self._camera_descriptors = MappingProxyType(dict(camera_descriptors))
         body_owner: dict[str, str] = {}
         joint_owner: dict[str, str] = {}
         actuator_owner: dict[str, str] = {}
@@ -125,6 +128,25 @@ class MujocoScene(BackendScene):
                 geom_owner[geom] = prop.name
             for camera in prop.camera_names:
                 camera_owner[camera] = prop.name
+        for name, descriptor in self._camera_descriptors.items():
+            if name != descriptor.name:
+                raise BackendInvariantError(
+                    f"camera descriptor mapping key {name!r} does not match descriptor "
+                    f"name {descriptor.name!r}"
+                )
+            if name not in self._cameras:
+                raise BackendInvariantError(
+                    f"declared camera {name!r} is not in the compiled camera inventory "
+                    f"{self._cameras!r}"
+                )
+            camera_id = _object_id(model, int(mujoco.mjtObj.mjOBJ_CAMERA), name, kind="camera")
+            if camera_id != descriptor.camera_id:
+                raise BackendInvariantError(
+                    f"camera {name!r} descriptor id {descriptor.camera_id!r} does not match "
+                    f"the compiled id {camera_id!r}"
+                )
+            if descriptor.owner_name is not None:
+                camera_owner[descriptor.name] = descriptor.owner_name
         self._body_owner = MappingProxyType(body_owner)
         self._joint_owner = MappingProxyType(joint_owner)
         self._actuator_owner = MappingProxyType(actuator_owner)
@@ -167,7 +189,9 @@ class MujocoScene(BackendScene):
         from ._builder import _MjSpecBuilder
 
         builder = _MjSpecBuilder()
-        spec, articulation_plans, prop_plans = builder.build(scene, articulations, props)
+        spec, articulation_plans, prop_plans, camera_plans = builder.build(
+            scene, articulations, props
+        )
         model = spec.compile()
         if int(model.na) != 0:
             raise BackendInvariantError(
@@ -253,11 +277,28 @@ class MujocoScene(BackendScene):
                 native_actuators=_native_map(model, plan.actuator_names, plan.joint_names),
                 latch=plan.latch,
             )
+        camera_map: dict[str, MujocoCameraDescriptor] = {}
+        for plan in camera_plans:
+            camera_id = _object_id(model, int(mujoco.mjtObj.mjOBJ_CAMERA), plan.name, kind="camera")
+            camera_map[plan.name] = MujocoCameraDescriptor(
+                name=plan.name,
+                camera_id=camera_id,
+                owner=plan.owner,
+                owner_name=plan.owner_name,
+                mount_body=plan.mount_body,
+                width=plan.config.width,
+                height=plan.config.height,
+                hfov_deg=plan.config.hfov_deg,
+                near_clip=plan.config.near_clip,
+                far_clip=plan.config.far_clip,
+                streams=plan.config.streams,
+            )
         return cls(
             model=model,
             name=scene.name,
             articulations=articulation_map,
             props=prop_map,
+            camera_descriptors=camera_map,
         )
 
     @property
@@ -277,6 +318,10 @@ class MujocoScene(BackendScene):
     def prop_descriptors(self) -> Mapping[str, MujocoProp]:
         """Backend-local prop descriptors keyed by name."""
         return self._props
+
+    def camera_descriptors(self) -> Mapping[str, MujocoCameraDescriptor]:
+        """Declared renderable cameras keyed by name."""
+        return self._camera_descriptors
 
     def get_articulation(self, name: str) -> MujocoArticulation:
         """Return one articulation descriptor or raise ``UnknownEntityError``."""
@@ -413,6 +458,39 @@ class MujocoScene(BackendScene):
     def cameras(self) -> tuple[str, ...]:
         """Declared camera names in compiled order."""
         return self._cameras
+
+    def get_camera(self, name: str) -> MujocoCameraDescriptor:
+        """Return one declared camera or raise ``UnknownEntityError``."""
+        if not isinstance(name, str) or not name:
+            raise InvalidBackendRequest(
+                field="camera",
+                expected="a non-empty str name",
+                actual=repr(name),
+            )
+        descriptor = self._camera_descriptors.get(name)
+        if descriptor is None:
+            raise UnknownEntityError(
+                entity_kind="camera",
+                name=name,
+                available=tuple(self._camera_descriptors),
+            )
+        return descriptor
+
+    def owner_of_camera(self, camera: str) -> str | None:
+        """Return the articulation/prop owner, or None for world/static cameras."""
+        if not isinstance(camera, str) or not camera:
+            raise InvalidBackendRequest(
+                field="camera",
+                expected="a non-empty str name",
+                actual=repr(camera),
+            )
+        if camera not in self._cameras:
+            raise UnknownEntityError(
+                entity_kind="camera",
+                name=camera,
+                available=self._cameras,
+            )
+        return self._camera_owner.get(camera)
 
     def contact_groups(self) -> tuple[str, ...]:
         """Declared contact groups (none in this backend slice)."""

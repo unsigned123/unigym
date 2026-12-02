@@ -10,6 +10,11 @@ uses the world frame with ``body=None``; a body camera names a mount body.
 Mount presence (world vs body) is enforced by the declaring container.  Body
 membership, cross-owner mounts and global camera-name uniqueness need the
 compiled body tree and are enforced by the builder, not here.
+
+``quaternion_wxyz`` uses the repository's Isaac camera convention: forward is
+``+X`` and up is ``+Z``.  The MuJoCo builder bridges it to the MuJoCo camera
+convention (forward ``-Z``, up ``+Y``) with
+:func:`unigym.core.quat.camera_isaac_to_mujoco`.
 """
 
 from __future__ import annotations

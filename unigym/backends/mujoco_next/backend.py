@@ -77,6 +77,7 @@ from unigym.backend_contract import (
     UnknownEntityError,
     normalize_env_ids,
 )
+from unigym.camera_contract import CameraStream
 from unigym.backend_contract._validation import (
     require_matrix,
     require_model_fields,
@@ -86,6 +87,12 @@ from unigym.backend_contract._validation import (
     require_quaternion_rows,
 )
 from unigym.backends.mujoco_next.articulation import MujocoArticulation
+from unigym.backends.mujoco_next.camera import (
+    MujocoCameraDescriptor,
+    MujocoRenderTarget,
+    Renderer,
+    _MujocoRenderer,
+)
 from unigym.backends.mujoco_next.contact import _MujocoContactSource
 from unigym.backends.mujoco_next.native_actuator import (
     MujocoNativeActuatorConfig,
@@ -100,6 +107,23 @@ from unigym.contact_contract import (
 )
 
 __all__ = ["MujocoBackend"]
+
+
+def _require_frame_shape(frame: CameraFrame, descriptor: MujocoCameraDescriptor) -> None:
+    """Reject a renderer frame that disagrees with the declared camera shape."""
+    expected_rgb = (1, descriptor.height, descriptor.width, 3)
+    if frame.rgb.dtype != np.dtype(np.uint8) or frame.rgb.shape != expected_rgb:
+        raise BackendInvariantError(
+            f"camera {descriptor.name!r} returned rgb dtype {frame.rgb.dtype!r} "
+            f"shape {frame.rgb.shape!r}, expected uint8 {expected_rgb!r}"
+        )
+    if frame.depth is not None:
+        expected_depth = (1, descriptor.height, descriptor.width)
+        if frame.depth.dtype != np.dtype(np.float64) or frame.depth.shape != expected_depth:
+            raise BackendInvariantError(
+                f"camera {descriptor.name!r} returned depth dtype {frame.depth.dtype!r} "
+                f"shape {frame.depth.shape!r}, expected float64 {expected_depth!r}"
+            )
 
 
 class MujocoBackend(Backend):
@@ -142,6 +166,8 @@ class MujocoBackend(Backend):
             if (contact_config.body_info or contact_config.point_info)
             else None
         )
+        self._renderers: dict[tuple[str, int, int, tuple[CameraStream, ...]], Renderer] = {}
+        declared_cameras = scene.camera_descriptors()
         self._articulations: Mapping[str, BackendArticulation] = scene.articulation_descriptors()
         self._props: Mapping[str, BackendProp] = scene.prop_descriptors()
         native_kinds: set[NativeTargetKind] = set()
@@ -157,6 +183,11 @@ class MujocoBackend(Backend):
             native_velocity_control="velocity" in native_kinds,
             native_torque_control="torque" in native_kinds,
             soft_torque_control=True,
+            camera_read=bool(declared_cameras),
+            camera_rgb=bool(declared_cameras),
+            camera_depth=any(
+                "depth" in descriptor.streams for descriptor in declared_cameras.values()
+            ),
             contact_body_read=contact_config.body_info,
             contact_read=contact_config.point_info,
             contact_detail_read=contact_config.point_detail,
@@ -257,6 +288,56 @@ class MujocoBackend(Backend):
             capability=capability,
             kind=kind,
         )
+
+    def _require_camera(self, camera: str) -> MujocoCameraDescriptor:
+        """Resolve a declared camera descriptor after request validation."""
+        return self._scene.get_camera(camera)
+
+    def _require_camera_streams(self, descriptor: MujocoCameraDescriptor) -> None:
+        """Gate RGB/depth stream support against backend capabilities."""
+        if "rgb" in descriptor.streams and not self._capabilities.camera_rgb:
+            self._unsupported("camera_rgb", "camera_frame")
+        if "depth" in descriptor.streams and not self._capabilities.camera_depth:
+            self._unsupported("camera_depth", "camera_frame")
+
+    def _renderer(self, descriptor: MujocoCameraDescriptor) -> Renderer:
+        """Return the cached renderer for this camera/intrinsics/streams key."""
+        key = (descriptor.name, descriptor.width, descriptor.height, descriptor.streams)
+        renderer = self._renderers.get(key)
+        if renderer is None:
+            renderer = _MujocoRenderer(
+                self._model,
+                camera_name=descriptor.name,
+                width=descriptor.width,
+                height=descriptor.height,
+            )
+            if renderer.capabilities.backend != "mujoco":
+                renderer.close()
+                raise BackendInvariantError(
+                    f"camera renderer backend mismatch for {descriptor.name!r}: "
+                    f"got {renderer.capabilities.backend!r}, expected 'mujoco'"
+                )
+            self._renderers[key] = renderer
+        return renderer
+
+    def _close_renderers(self) -> None:
+        """Close every cached renderer and clear the cache."""
+        entries = tuple(self._renderers.items())
+        self._renderers.clear()
+        first_error: BackendInvariantError | None = None
+        first_cause: Exception | None = None
+        for (camera_name, _width, _height, _streams), renderer in entries:
+            try:
+                renderer.close()
+            except Exception as exc:
+                if first_error is None:
+                    first_error = BackendInvariantError(
+                        f"backend {self._settings.name!r} failed to close camera renderer "
+                        f"{camera_name!r}: {exc}"
+                    )
+                    first_cause = exc
+        if first_error is not None:
+            raise first_error from first_cause
 
     def _quat_to_matrix(self, quaternion: NDArray[np.float64]) -> NDArray[np.float64]:
         matrix = np.zeros(9, dtype=np.float64)
@@ -710,11 +791,44 @@ class MujocoBackend(Backend):
         env_ids: EnvIds | Sequence[int] | None,
         camera: str,
     ) -> CameraFrame:
-        """Reject camera reads: this slice declares ``camera_read=False``."""
-        self._require_datas()
-        self._normalize_env_ids(env_ids)
+        """Return env-major RGB and optional depth for one declared camera."""
+        datas = self._require_datas()
+        ids = self._normalize_env_ids(env_ids)
         require_name(camera, field="camera")
-        self._unsupported("camera_read", "camera_frame")
+        if not self._capabilities.camera_read:
+            self._unsupported("camera_read", "camera_frame")
+        descriptor = self._require_camera(camera)
+        self._require_camera_streams(descriptor)
+        rows = int(ids.shape[0])
+        rgb = np.empty((rows, descriptor.height, descriptor.width, 3), dtype=np.uint8)
+        depth: NDArray[np.float64] | None = (
+            np.empty((rows, descriptor.height, descriptor.width), dtype=np.float64)
+            if "depth" in descriptor.streams
+            else None
+        )
+        if rows == 0:
+            return CameraFrame(rgb=rgb, depth=depth)
+        renderer = self._renderer(descriptor)
+        for row, env in enumerate(ids.tolist()):
+            frame = renderer.render(
+                MujocoRenderTarget(self._model, datas[env]),
+                descriptor.camera_id,
+                width=descriptor.width,
+                height=descriptor.height,
+                streams=descriptor.streams,
+            )
+            _require_frame_shape(frame, descriptor)
+            rgb[row] = frame.rgb[0]
+            if depth is not None:
+                if frame.depth is None:
+                    raise BackendInvariantError(
+                        f"camera {descriptor.name!r} requested depth but the renderer "
+                        "returned no depth"
+                    )
+                block = frame.depth[0].copy()
+                block[block > descriptor.far_clip] = np.inf
+                depth[row] = block
+        return CameraFrame(rgb=rgb, depth=depth)
 
     def read_jacobian(
         self,
@@ -857,10 +971,13 @@ class MujocoBackend(Backend):
             self._contacts.refresh(ids, datas)
 
     def close(self) -> None:
-        """Release the owned ``MjData`` tuple; idempotent and a stale-use guard."""
+        """Release renderers then the owned ``MjData``; idempotent."""
         if self._closed:
             return
         self._closed = True
-        if self._contacts is not None:
-            self._contacts.clear()
-        self._datas = ()
+        try:
+            self._close_renderers()
+        finally:
+            if self._contacts is not None:
+                self._contacts.clear()
+            self._datas = ()
