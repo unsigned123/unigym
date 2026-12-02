@@ -129,7 +129,7 @@ class BackendSpec:
     """Pure metadata of one registered backend (no construction callables)."""
 
     name: str
-    """Canonical backend name (``mujoco`` / ``mjwarp`` / ``isaaclab2`` / …)."""
+    """Canonical backend name (``mujoco``)."""
     traits: frozenset[Trait]
     """Capability set (registration declares it)."""
     scopes: Mapping[Trait, TraitScope] = field(default_factory=dict)
@@ -154,10 +154,6 @@ class BackendSpec:
     """Supports the neutral ``objects:`` content fill (has a content router)."""
     backend_param_keys: frozenset[str] = frozenset()
     """Keys a backend accepts under ``backend_params.<backend>``."""
-    probe_in_host: bool = False
-    """``unigym probe`` runs in the host venv (vs the container lane)."""
-    probe_env: tuple[tuple[str, str], ...] = ()
-    """Environment defaults injected into a host-lane probe subprocess."""
 
     def __post_init__(self) -> None:
         """Validate and freeze the pure metadata fields."""
@@ -215,8 +211,6 @@ BACKEND_SPECS: Mapping[str, BackendSpec] = MappingProxyType(
             options_schema=_MJ_COMPOSE_OPTIONS,
             asset_formats=("mjcf",),
             scene_provider_consumer=True,
-            probe_in_host=True,
-            probe_env=(("MUJOCO_GL", "egl"),),
         ),
     }
 )

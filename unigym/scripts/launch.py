@@ -22,7 +22,7 @@ _SELF = __name__
 _COMMANDS: dict[str, tuple[str, str, str]] = {
     "run": (_SELF, "_register_run", "run one or more collect configs"),
     "wait": (_SELF, "_register_run", "poll completion criteria"),
-    "probe-mod": (_SELF, "_register_run", "run unigym.scripts.probe_<name>"),
+    "probe-mod": (_SELF, "_register_run", "removed probe surface (teaching error)"),
     "bash": (_SELF, "_register_run", "interactive container with unigym mounts"),
     "pytest": (_SELF, "_register_run", "host venv pytest at repo root"),
     "daemon": (_SELF, "_register_daemon", "removed daemon surface (teaching error)"),
@@ -62,6 +62,16 @@ def _removed_daemon(_args: argparse.Namespace, _extra: list[str]) -> int:
     return 2
 
 
+def _removed_probe(_args: argparse.Namespace, _extra: list[str]) -> int:
+    print(
+        "[unigym] the probe-mod surface was removed in N1; probe modules are "
+        "not part of this core build -- use `unigym doctor` for environment "
+        "discovery",
+        file=sys.stderr,
+    )
+    return 2
+
+
 def _register_run(sub: argparse._SubParsersAction) -> None:
     """Register run/wait/probe-mod/bash/pytest."""
     from unigym.scripts import spawn_spec as ss
@@ -87,16 +97,16 @@ def _register_run(sub: argparse._SubParsersAction) -> None:
     w.add_argument("--json", action="store_true", help="single JSON verdict")
     w.set_defaults(fn=_removed_run)
 
-    pm = sub.add_parser("probe-mod", help="run a unigym.scripts.probe_<name> module")
-    pm.add_argument("name")
+    pm = sub.add_parser("probe-mod", help="removed probe surface (teaching error)")
+    pm.add_argument("name", nargs="?")
     pm.add_argument(
         "-b",
         "--backend",
         choices=CANONICAL_BACKENDS,
-        required=True,
-        help="env backend (canonical only)",
+        default=None,
+        help="removed backend override",
     )
-    pm.set_defaults(fn=lambda a, pt: ss.cmd_probe(a, pt))
+    pm.set_defaults(fn=_removed_probe)
 
     b = sub.add_parser("bash", help="interactive container with unigym mounts")
     b.set_defaults(fn=lambda a, pt: ss.cmd_bash(a, pt))

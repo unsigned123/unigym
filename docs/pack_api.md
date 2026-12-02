@@ -1237,9 +1237,8 @@ shared resolver for the CLI and the daemon. Its rules:
 All failures are `RunConfigRefError` (a `ValueError`) or `PackError`, surfaced
 as CLI teaching errors rather than tracebacks.
 
-`client.cmd_run` builds `discover(entry_points=True)` once, only when at least
-one spec is non-absolute. `cmd_debug` and `probe_cli.cmd_probe` build it only
-for a non-absolute spec. Absolute paths work without constructing a loader.
+The run path builds `discover(entry_points=True)` once, only when at least one
+spec is non-absolute. Absolute paths work without constructing a loader.
 
 The daemon owns one explicit `pack_runtime` built at `DaemonService`
 construction. `GET /api/configs` enumerates `loader.pack_set.items(face=Face.RUNS)`:

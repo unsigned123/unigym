@@ -90,3 +90,13 @@ def test_daemon_help_is_available_without_daemon_extra() -> None:
     for token in ("start", "stop", "status"):
         assert token in result.stdout, f"expected daemon command {token!r}"
     assert_no_traceback(result)
+
+
+def test_probe_mod_fails_fast_with_a_teaching_error() -> None:
+    """Removed probe modules fail fast instead of importing a missing module."""
+    result = run_cli("probe-mod", "camera", "--backend", "mujoco", env=clean_env())
+
+    assert result.returncode == 2, result.stdout
+    assert "probe-mod surface was removed" in result.stderr
+    assert "unigym doctor" in result.stderr
+    assert_no_traceback(result)

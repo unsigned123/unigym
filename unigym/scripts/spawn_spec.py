@@ -410,34 +410,8 @@ def log_tail(log: Path, n: int = 1500) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# auxiliary spawns (probe / bash / pytest) -- same synthesis discipline
+# auxiliary spawns (bash / pytest) -- same synthesis discipline
 # --------------------------------------------------------------------------- #
-def cmd_probe(a, extra: list[str]) -> int:
-    cfg = load_cfg()
-    module = f"unigym.scripts.probe_{a.name}"
-    from unigym.capabilities.specs import backend_spec
-
-    if getattr(a, "backend", None) is None:
-        raise SystemExit(
-            "[unigym probe-mod] error: -b/--backend is required; choose one of: "
-            f"{', '.join(CANONICAL_BACKENDS)} "
-            f"(canonical names only; 'isaaclab'/'isaaclab3' aliases were removed)"
-        )
-    info = backend_spec(a.backend)
-    if info.probe_in_host:
-        cmd = [cfg["venv_python"], "-m", module] + extra
-        env = dict(os.environ)
-        for key, value in info.probe_env:
-            env.setdefault(key, value)
-        os.execvpe(cmd[0], cmd, env)
-    docker = (
-        docker_base_args(cfg, None)
-        + ["--entrypoint", "/isaac-sim/python.sh", cfg["image"], "-m", module]
-        + extra
-    )
-    os.execvp(docker[0], docker)
-
-
 def cmd_bash(a, extra: list[str]) -> int:
     cfg = load_cfg()
     docker = (

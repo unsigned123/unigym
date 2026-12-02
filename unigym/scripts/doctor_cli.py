@@ -11,7 +11,7 @@ Import probes run THROUGH the executor (wrap() -> `-c "import unigym;
 import <mod>"`, 60s cap) -- one probe code covers venv / conda / docker;
 doctor understands no specific environments.  Discovery renders a PURE
 function of probe findings (unit tests never touch the real box).  The
-GPU item shares probe_cli.nvidia_rows (single source).  Stdlib + yaml.
+GPU item queries nvidia-smi directly.  Stdlib + yaml.
 """
 
 from __future__ import annotations
@@ -231,6 +231,26 @@ def extras_diags(find_spec=importlib.util.find_spec) -> list[ex.Diag]:
     return out
 
 
+def _nvidia_rows() -> tuple[list[str], str | None]:
+    """Return one summary row per GPU, or ``([], error)`` when unavailable."""
+    try:
+        result = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total,memory.used",
+                "--format=csv,noheader",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except OSError as err:
+        return [], str(err)
+    if result.returncode != 0:
+        return [], result.stderr.strip() or f"nvidia-smi exited {result.returncode}"
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()], None
+
+
 def platform_diags(cfg: dict) -> list[ex.Diag]:
     out: list[ex.Diag] = []
     for label, p in (
@@ -257,9 +277,7 @@ def platform_diags(cfg: dict) -> list[ex.Diag]:
                 else "",
             )
         )
-    from unigym.scripts.probe_cli import nvidia_rows  # single source
-
-    rows, err = nvidia_rows()
+    rows, err = _nvidia_rows()
     if err:
         missing = "No such file" in err
         out.append(
