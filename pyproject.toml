@@ -379,7 +379,7 @@ markers = [
     "layer_contract: public API, protocol and config contract tests",
     "layer_conformance: cross-backend conformance tests",
     "layer_backend: one real backend's implementation tests",
-    "layer_integration: CLI, daemon, subprocess and heavy-path tests",
+    "layer_integration: CLI, subprocess and heavy-path tests",
     "layer_meta: test-system and repository-rule tests",
     "domain_core: core domain tests",
     "domain_commands: command sampler domain tests",
@@ -440,7 +440,6 @@ convention = "google"
 "unigym/adapters/params.py" = ["D205", "D209", "D415"]
 "unigym/analysis/behavior.py" = ["D101", "D403"]
 "unigym/analysis/charts.py" = ["D403"]
-"unigym/commands/__init__.py" = ["D103"]
 "unigym/commands/fixed.py" = ["D102", "D209"]
 "unigym/commands/lhs.py" = ["D102"]
 "unigym/commands/uniform.py" = ["D102"]
@@ -458,8 +457,6 @@ convention = "google"
 "unigym/io/writer.py" = ["D101", "D102", "D205", "D209", "D415"]
 "unigym/language/template.py" = ["D102"]
 "unigym/logger/__init__.py" = ["D102"]
-"unigym/props/__init__.py" = ["D205", "D415"]
-"unigym/props/articulation.py" = ["D102", "D403"]
 "unigym/props/base.py" = ["D102", "D205", "D209", "D403", "D415"]
 "unigym/props/container.py" = ["D102"]
 "unigym/robots/__init__.py" = ["D103"]
@@ -468,7 +465,6 @@ convention = "google"
 "unigym/runner/sinks/fanout.py" = ["D102"]
 "unigym/scripts/collect_cli.py" = ["D103", "D205", "D209", "D415"]
 "unigym/scripts/doctor_cli.py" = ["D103", "D205", "D209", "D403", "D415"]
-"unigym/scripts/launch.py" = ["D103"]
 "unigym/scripts/shard_sha256.py" = ["D103"]
 "unigym/scripts/spawn_spec.py" = ["D101", "D102", "D103"]
 "unigym/terminations/base.py" = ["D102"]

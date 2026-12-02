@@ -24,7 +24,7 @@ The live and static surfaces are deliberately separate:
 
 * ``run.env`` -- the live backend (profiles, controls, articulations);
 * ``run.runner`` -- the active runner object for the construction kind
-  (sync: adapter/outputs/rewind/stop; external: caller-driven clock only);
+  (sync: adapter/outputs/stop; external: caller-driven clock only);
 """
 
 from __future__ import annotations
@@ -468,7 +468,7 @@ class Run:
             inspect: Build quietly for inspection: ``[collect]`` /
                 ``[mujoco_env]`` / ``[bridge]`` stdout is captured into
                 :attr:`logs`, artifacts are disabled and the output dir is a
-                temp directory.  The model still compiles (``run.env.model``).
+                temp directory.
 
         Returns:
             This run, now owning the live env/runner/bridge.  A previously
@@ -507,8 +507,8 @@ class Run:
     def close(self) -> None:
         """Close runner -> bridge -> env once; repeated calls are no-ops.
 
-        ``_env`` is retained after close so static ``run.env.model`` reads remain
-        valid (the model set is pure data, not a live handle).
+        ``_env`` is retained after close so static ``run.env`` reads remain
+        valid.
         """
         if self._closed:
             return

@@ -422,7 +422,6 @@ Run the checks relevant to the change. For the current bootstrap state:
 .venv/bin/python -m ruff check unigym examples tests
 PYRIGHT_PYTHON_GLOBAL_NODE=false .venv/bin/pyright
 PYRIGHT_PYTHON_GLOBAL_NODE=false .venv/bin/pyright -p pyrightconfig.api.json
-PYRIGHT_PYTHON_GLOBAL_NODE=false .venv/bin/pyright -p pyrightconfig.model.json
 PYRIGHT_PYTHON_GLOBAL_NODE=false .venv/bin/pyright -p pyrightconfig.scene.json
 PYRIGHT_PYTHON_GLOBAL_NODE=false .venv/bin/pyright -p pyrightconfig.runtime.json
 PYRIGHT_PYTHON_GLOBAL_NODE=false .venv/bin/pyright -p pyrightconfig.run.json

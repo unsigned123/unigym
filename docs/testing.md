@@ -99,7 +99,7 @@ Rules:
 | L2 contract | `tests/contract` | public API, protocols, config contracts, fail-fast behavior | yes |
 | L3 conformance | `tests/conformance` | cross-backend behavior using the fake backend | yes |
 | L4 backend | `tests/backends/<backend>` | one real backend's implementation behavior | no |
-| L5 integration | `tests/integration` | CLI, daemon, real subprocesses, heavy paths | no |
+| L5 integration | `tests/integration` | CLI, real subprocesses, heavy paths | no |
 | L6 meta | `tests/meta` | markers, imports, stubs, env provider, repository standards | yes |
 | L7 regression | future `tests/regression` | golden/numerical regression | no, later |
 
@@ -126,7 +126,7 @@ This is the decision rule, not a suggestion:
 | contract | public API shape, protocols, typed config contracts, fail-fast boundary behavior | a second copy of unit behavior, backend-specific behavior |
 | conformance | behavior that must agree across backends, capability semantics, known deviations | one backend's private implementation details |
 | backend | one real backend's implementation, lifecycle and engine-specific behavior | cross-backend cases, pure data logic |
-| integration | composition, CLI, daemon, subprocesses, real run wiring | correctness that can be proven with a pure object |
+| integration | composition, CLI, subprocesses, real run wiring | correctness that can be proven with a pure object |
 | meta | markers, catalog, stubs, env provider, repository/test-system rules | product physics or backend behavior |
 
 Rules for placement:
@@ -149,7 +149,7 @@ Ask in order:
 2. Is this the public boundary or a cross-module contract? -> `contract`.
 3. Must multiple backends agree? -> `conformance`.
 4. Is this one backend's engine-specific behavior? -> `backends/<name>`.
-5. Does it require real composition, CLI, daemon or subprocess? -> `integration`.
+5. Does it require real composition, CLI or subprocess? -> `integration`.
 6. Is it a rule about the test system or repository? -> `meta`.
 
 If none of these fits, stop and ask; do not create a new ad-hoc layer.
@@ -234,25 +234,23 @@ Applied once by `tests/_support/markers.py`, called from the root
 | `layer_meta` | `tests/meta/**` |
 | `domain_core` | `tests/unit/core/**` |
 | `domain_commands` | `tests/unit/commands/**` |
-| `domain_model` | `tests/unit/model/**` |
 | `domain_scene` | `tests/unit/scenes/**` |
 | `domain_runtime` | `tests/unit/runtime/**` |
 | `domain_analysis` | `tests/unit/analysis/**` |
 | `domain_run` | `tests/unit/run/**` |
-| `domain_cameras` | `tests/unit/cameras/**` |
-| `domain_recorder` | `tests/unit/recorder/**` |
-| `domain_director` | `tests/unit/director/**` |
 | `domain_runner` | `tests/unit/runner/**` |
-| `domain_contacts` | `tests/unit/contacts/**` (refs, inventory, mixed owners, first-party config smoke) |
 | `domain_terminations` | `tests/unit/terminations/**` |
 | `domain_robots` | `tests/unit/robots/**` |
+| `domain_actuators` | `tests/unit/actuators/**` |
 | `domain_adapters` | `tests/unit/adapters/**` |
 | `domain_assets` | `tests/unit/assets/**` |
 | `domain_backends` | `tests/unit/backends/**` |
+| `domain_backend_contract` | `tests/unit/backend_contract/**` |
+| `domain_contact_contract` | `tests/unit/contact_contract/**` |
+| `domain_initializers` | `tests/unit/initializers/**` |
 | `domain_evaluation` | `tests/unit/evaluation/**` |
 | `domain_packs` | `tests/unit/packs/**` (stored pack model and pack-set index) |
-| `domain_sim` | `tests/unit/sim/**` |
-| `domain_initializers` | `tests/unit/initializers/**` |
+| `domain_env` | `tests/unit/env/**` |
 | `backend_agnostic` | no specific backend |
 | `backend_mujoco` | `tests/backends/mujoco/**` or conformance fixture |
 | `fast` | smoke/unit/contract/meta without resource markers |
@@ -428,7 +426,7 @@ the registry instead of copying pytest paths:
 ```bash
 .venv/bin/python tools/ci/run_lane.py --list
 .venv/bin/python tools/ci/run_lane.py --lane d0           # default base suite
-.venv/bin/python tools/ci/run_lane.py --lane integration  # CLI and daemon-extra paths
+.venv/bin/python tools/ci/run_lane.py --lane integration  # CLI and subprocess paths
 .venv/bin/python tools/ci/run_lane.py --lane mujoco --dry-run
 ```
 
@@ -491,7 +489,7 @@ Once the test Makefile exists:
 ```bash
 make test-fast          # smoke + unit + contract + meta, target < 60 s
 make test               # default testpaths, including fake conformance
-make test-integration   # real CLI/daemon paths
+make test-integration   # real CLI/subprocess paths
 make test-full          # all tests in the current environment
 ```
 
@@ -639,7 +637,7 @@ Old unigym tests are a **behavior checklist**, not a migration target:
 | Public API shape, protocol or config contract | `tests/contract/` |
 | Cross-backend behavior | `tests/conformance/` |
 | One backend's implementation detail | `tests/backends/<backend>/` |
-| CLI, daemon, subprocess, real run | `tests/integration/` |
+| CLI, subprocess, real run | `tests/integration/` |
 | Marker/import/stub/env policy | `tests/meta/` |
 | Bug fix | lowest layer that reproduces the bug |
 | Install/import/tiny end-to-end | `tests/smoke/` |
