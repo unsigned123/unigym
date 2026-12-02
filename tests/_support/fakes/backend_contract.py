@@ -31,7 +31,6 @@ from unigym.backend_contract import (
     BackendSettings,
     CameraFrame,
     CapabilityNotSupported,
-    ContactManifold,
     EnvIds,
     InvalidBackendRequest,
     PropDescription,
@@ -629,21 +628,6 @@ class FakeSceneBackend(Backend):
             kind="camera_frame",
         )
         raise BackendInvariantError("fake backend does not implement camera frames")
-
-    def read_contact_manifold(
-        self,
-        env_ids: EnvIds | Sequence[int] | None,
-        group: str,
-    ) -> ContactManifold:
-        self._ensure_open()
-        self._normalize(env_ids)
-        require_name(group, field="group")
-        self._require_capability(
-            self._capabilities.contact_read,
-            capability="contact_read",
-            kind="contact_manifold",
-        )
-        raise BackendInvariantError("fake backend does not implement contacts")
 
     def read_jacobian(
         self,

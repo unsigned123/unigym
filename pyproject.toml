@@ -185,6 +185,54 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "contact_contract stays a neutral engine-free leaf"
+type = "forbidden"
+# import-linter's flag is inverted: true checks only direct importer edges.
+allow_indirect_imports = true
+source_modules = ["unigym.contact_contract"]
+# External engine roots (torch/mujoco/warp/isaaclab/omni) are checked by the
+# subprocess meta test: import-linter 2.15 needs include_external_packages for
+# external forbidden modules, which this repository does not enable globally.
+forbidden_modules = [
+  "unigym.backend_contract",
+  "unigym.backend_contract.*",
+  "unigym.backends",
+  "unigym.backends.*",
+  "unigym.env",
+  "unigym.env.*",
+  "unigym.query",
+  "unigym.query.*",
+  "unigym.obs",
+  "unigym.obs.*",
+  "unigym.runtime",
+  "unigym.runtime.*",
+  "unigym.runner",
+  "unigym.runner.*",
+  "unigym.run",
+  "unigym.run.*",
+  "unigym.cameras",
+  "unigym.cameras.*",
+  "unigym.camera_contract",
+  "unigym.camera_contract.*",
+  "unigym.contacts",
+  "unigym.contacts.*",
+  "unigym.props",
+  "unigym.props.*",
+  "unigym.model",
+  "unigym.model.*",
+  "unigym.scenes",
+  "unigym.scenes.*",
+  "unigym.recorder",
+  "unigym.recorder.*",
+  "unigym.watchers",
+  "unigym.watchers.*",
+  "unigym.daemon",
+  "unigym.daemon.*",
+  "unigym.trace",
+  "unigym.trace.*",
+]
+
+[[tool.importlinter.contracts]]
 name = "Adapter subtrees stay independent"
 type = "independence"
 modules = ["unigym.adapters.manual"]
@@ -547,6 +595,7 @@ markers = [
     "domain_assets: asset reference and manifest domain tests",
     "domain_backends: framework-level backend registry tests",
     "domain_backend_contract: neutral backend contract tests",
+    "domain_contact_contract: neutral contact contract tests",
     "domain_sim: simulation facade declaration tests",
     "domain_initializers: reset initializer and primitive tests",
     "domain_query: runtime-query contract and facade tests",

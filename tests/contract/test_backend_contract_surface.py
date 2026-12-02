@@ -12,7 +12,6 @@ import unigym.backend_contract as contract
 from unigym.backend_contract import (
     BackendCapabilities,
     CameraFrame,
-    ContactManifold,
 )
 
 _LEGACY_NAMES = (
@@ -65,6 +64,9 @@ _EXPECTED_CAPABILITY_FIELDS = (
     "soft_torque_control",
     "camera_read",
     "contact_read",
+    "contact_detail_read",
+    "contact_constraint_read",
+    "contact_wrench_read",
     "jacobian_read",
     "geometry_read",
     "props",
@@ -92,18 +94,13 @@ def test_generic_request_result_wrappers_are_gone():
 
 
 def test_optional_read_payloads_are_small_frozen_records():
-    """Camera/contact payloads are frozen data, not validated wrapper objects."""
+    """Camera payloads are frozen data, not validated wrapper objects."""
     frame = CameraFrame(rgb=np.zeros((1, 2, 2, 3), dtype=np.uint8))
-    manifold = ContactManifold(
-        env_ids=np.empty(0, dtype=np.int64),
-        counts=np.empty(0, dtype=np.int64),
-        position=np.zeros((0, 3), dtype=np.float64),
-        normal=np.zeros((0, 3), dtype=np.float64),
-        force=np.zeros((0, 3), dtype=np.float64),
-        body_a=(),
-        body_b=(),
-    )
     with pytest.raises(dataclasses.FrozenInstanceError):
         frame.depth = np.zeros((1, 2, 2), dtype=np.float64)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        manifold.force = np.zeros((0, 3), dtype=np.float64)
+
+
+def test_backend_contract_no_longer_owns_the_raw_contact_point_record():
+    """The canonical raw contact point record lives in ``contact_contract``."""
+    assert not hasattr(contract, "ContactManifold")
+    assert not hasattr(contract.Backend, "read_contact_manifold")

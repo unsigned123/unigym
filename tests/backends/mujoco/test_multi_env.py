@@ -351,10 +351,7 @@ def test_constructor_validates_num_envs(scene: MujocoScene) -> None:
 def test_gated_and_b2c3_reads_validate_multi_env_selection(multi: MujocoBackend) -> None:
     """Valid N=2 selections reach implemented reads or the gate; bad ids fail first."""
     valid = np.array([1, 0], dtype=np.int64)
-    gated = (
-        lambda ids: multi.read_camera_frame(ids, "side"),
-        lambda ids: multi.read_contact_manifold(ids, "group"),
-    )
+    gated = (lambda ids: multi.read_camera_frame(ids, "side"),)
     for read in gated:
         with pytest.raises(CapabilityNotSupported):
             read(valid)

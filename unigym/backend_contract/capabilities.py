@@ -37,6 +37,9 @@ class BackendCapabilities:
     soft_torque_control: bool = False
     camera_read: bool = False
     contact_read: bool = False
+    contact_detail_read: bool = False
+    contact_constraint_read: bool = False
+    contact_wrench_read: bool = False
     jacobian_read: bool = False
     geometry_read: bool = False
     props: bool = False

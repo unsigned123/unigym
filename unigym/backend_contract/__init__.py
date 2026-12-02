@@ -16,7 +16,7 @@ from __future__ import annotations
 from unigym.backend_contract.articulation import BackendArticulation
 from unigym.backend_contract.backend import Backend
 from unigym.backend_contract.capabilities import BackendCapabilities
-from unigym.backend_contract.data import CameraFrame, ContactManifold
+from unigym.backend_contract.data import CameraFrame
 from unigym.backend_contract.errors import (
     BackendClosedError,
     BackendContractError,
@@ -56,7 +56,6 @@ __all__ = [
     "BackendSettings",
     "CameraFrame",
     "CapabilityNotSupported",
-    "ContactManifold",
     "EnvIds",
     "InvalidBackendRequest",
     "PropDescription",

@@ -23,7 +23,7 @@ explicit typed methods below; this page is normative for the frozen v1 surface.
 - reads: `read_articulation_joint_state`, `read_prop_joint_state`,
   `read_root_state`, `read_body_pose`,
   `read_site_pose`, `read_com_state`, `read_camera_frame`,
-  `read_contact_manifold`, `read_jacobian`, `read_geometry_aabb`,
+  `read_jacobian`, `read_geometry_aabb`,
   `read_geometry_distance`;
 - writes: `write_articulation_joint_state`, `write_prop_joint_state`,
   `write_root_state`,
@@ -63,7 +63,10 @@ defaulting to `False`:
 | `native_torque_control` | a native joint-torque target path exists |
 | `soft_torque_control` | `write_soft_joint_torque` is accepted |
 | `camera_read` | `read_camera_frame` accepted |
-| `contact_read` | `read_contact_manifold` accepted |
+| `contact_read` | L1 core contact point read accepted; the canonical raw record is `contact_contract.ContactPointInfo` |
+| `contact_detail_read` | L1 optional detail fields accepted |
+| `contact_constraint_read` | L2a constraint rows/Jacobian accepted |
+| `contact_wrench_read` | L2b per-contact/joint wrench accepted |
 | `jacobian_read` | `read_jacobian` accepted |
 | `geometry_read` | `read_geometry_aabb` / `read_geometry_distance` accepted |
 | `props` | non-empty prop descriptors and prop reads/writes |
@@ -82,8 +85,9 @@ a request for an absent joint/kind raises `InvalidBackendRequest`.
 ## Read methods
 
 Reads return direct neutral data. Fixed-shape reads return tuples of arrays;
-camera frames and contact manifolds return the small frozen `CameraFrame` and
-`ContactManifold` records. No read returns a generic validated wrapper.
+camera frames return the small frozen `CameraFrame` record. Raw contact point
+records live in `unigym.contact_contract` as `ContactPointInfo`, the single
+canonical raw type. No read returns a generic validated wrapper.
 
 - `read_articulation_joint_state(env_ids, articulation, joint_names=None)` ->
   an articulation's `(position, velocity)`, each `(N,J)` `float64`. It resolves
@@ -107,13 +111,6 @@ camera frames and contact manifolds return the small frozen `CameraFrame` and
   velocity.
 - `read_camera_frame(env_ids, camera)` -> `CameraFrame(rgb=(N,H,W,3) uint8,
   depth=(N,H,W) float64 | None)`; gated by `camera_read`.
-- `read_contact_manifold(env_ids, group)` ->
-  `ContactManifold(env_ids, counts, position, normal, force, body_a, body_b)`.
-  `env_ids` and `counts` are `(N,)` `int64`; `counts[i]` gives the env-major
-  rows for `env_ids[i]`. `position`/`normal`/`force` are `(K_total,3)` with
-  `K_total == counts.sum()`; `body_a`/`body_b` are row-aligned labels. A single
-  env has `N == 1`; an empty selection has zero counts, `(0,3)` arrays and no
-  labels. Gated by `contact_read`.
 - `read_jacobian(env_ids, articulation, name)` -> `(N,6,J)` `float64`; gated by
   `jacobian_read`. `name` is one body of that articulation. The target is the
   body frame origin in the world frame (not the body COM), rows `0:3` are

@@ -882,8 +882,6 @@ def test_capability_matrix_exposes_b2c3_reads_and_keeps_the_rest_gated(
     assert isinstance(camera.value, NotImplementedError)
     assert "camera_read" in str(camera.value)
 
-    with pytest.raises(CapabilityNotSupported):
-        backend.read_contact_manifold(None, "group")
     assert backend.read_jacobian(None, ARTICULATION, "arm").shape == (
         1,
         6,
@@ -911,7 +909,6 @@ def test_close_is_idempotent_and_verbs_raise_after_close(scene: MujocoScene) -> 
         lambda: backend.read_site_pose(None, ARTICULATION, "probe"),
         lambda: backend.read_com_state(None, ARTICULATION),
         lambda: backend.read_camera_frame(None, "side"),
-        lambda: backend.read_contact_manifold(None, "group"),
         lambda: backend.read_jacobian(None, ARTICULATION, "arm"),
         lambda: backend.read_geometry_aabb(None, "base_geom"),
         lambda: backend.read_geometry_distance(None, "base_geom", "arm_geom"),

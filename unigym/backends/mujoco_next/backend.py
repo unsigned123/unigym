@@ -66,7 +66,6 @@ from unigym.backend_contract import (
     BackendSettings,
     CameraFrame,
     CapabilityNotSupported,
-    ContactManifold,
     EnvIds,
     InvalidBackendRequest,
     UnknownEntityError,
@@ -655,17 +654,6 @@ class MujocoBackend(Backend):
         self._normalize_env_ids(env_ids)
         require_name(camera, field="camera")
         self._unsupported("camera_read", "camera_frame")
-
-    def read_contact_manifold(
-        self,
-        env_ids: EnvIds | Sequence[int] | None,
-        group: str,
-    ) -> ContactManifold:
-        """Reject contact reads: this slice declares ``contact_read=False``."""
-        self._require_datas()
-        self._normalize_env_ids(env_ids)
-        require_name(group, field="group")
-        self._unsupported("contact_read", "contact_manifold")
 
     def read_jacobian(
         self,

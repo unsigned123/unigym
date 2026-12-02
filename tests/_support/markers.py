@@ -44,6 +44,7 @@ UNIT_DOMAIN_MARKERS: dict[str, str] = {
     "assets": "domain_assets",
     "backends": "domain_backends",
     "backend_contract": "domain_backend_contract",
+    "contact_contract": "domain_contact_contract",
     "sim": "domain_sim",
     "initializers": "domain_initializers",
     "query": "domain_query",

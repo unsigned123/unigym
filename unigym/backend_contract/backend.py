@@ -22,7 +22,7 @@ from numpy.typing import NDArray
 
 from unigym.backend_contract.articulation import BackendArticulation
 from unigym.backend_contract.capabilities import BackendCapabilities
-from unigym.backend_contract.data import CameraFrame, ContactManifold
+from unigym.backend_contract.data import CameraFrame
 from unigym.backend_contract.props import BackendProp
 from unigym.backend_contract.scene import BackendScene
 from unigym.backend_contract.settings import BackendSettings, EnvIds
@@ -132,14 +132,6 @@ class Backend(ABC):
     ) -> CameraFrame:
         """Return a neutral camera frame; gated by ``capabilities.camera_read``."""
         raise NotImplementedError(f"{type(self).__name__}.read_camera_frame is not implemented")
-
-    def read_contact_manifold(
-        self,
-        env_ids: EnvIds | Sequence[int] | None,
-        group: str,
-    ) -> ContactManifold:
-        """Return contact points; gated by ``capabilities.contact_read``."""
-        raise NotImplementedError(f"{type(self).__name__}.read_contact_manifold is not implemented")
 
     def read_jacobian(
         self,
