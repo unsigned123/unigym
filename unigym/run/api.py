@@ -12,8 +12,8 @@ Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
 
 * ``Run.from_config(path, runner=...)`` / ``Run(cfg_dict, runner=...)`` -- an
   existing run yaml;
-* ``Run(world=..., world_base=..., cameras=[...], adapter=..., robot=...,
-  runner=..., ...)`` -- a programmatic assembly whose pieces are builder
+* ``Run(world=..., cameras=[...], adapter=..., robot=..., runner=..., ...)``
+  -- a programmatic assembly whose pieces are builder
   objects that emit the existing config schema (see :mod:`unigym.world` /
   :mod:`unigym.camera`); ``robot`` is required here;
 * ``Run()`` / ``Run.minimal()`` with neither a cfg nor a world/base raise
@@ -52,7 +52,6 @@ from unigym.camera import CameraSet
 from unigym.run._config import _existing_section, _section
 from unigym.run._spec.assembly import (
     _robot_profile,
-    _world_base_section,
     assemble_from_cfg,
     assemble_minimal,
 )
@@ -105,8 +104,8 @@ class Run:
 
     * ``Run(cfg_dict, runner=...)`` / ``Run.from_config(path, runner=...)`` --
       existing configs; the runner kind is required;
-    * ``Run(world=..., world_base=..., cameras=..., adapter=..., robot=...,
-      runner=...)`` -- assemble the config from programmatic builders
+    * ``Run(world=..., cameras=..., adapter=..., robot=..., runner=...)`` --
+      assemble the config from programmatic builders
       (``robot`` required);
     * ``Run()`` / ``Run.minimal()`` with no cfg/world/base raise
       :class:`~unigym.errors.ConfigError` -- the removal of
@@ -132,9 +131,6 @@ class Run:
             rollout with the output stack) or ``"external"`` (caller-driven
             env steps with no output stack).
         world: A :class:`unigym.world.World` declaration.
-        world_base: An explicit world asset (``{mjcf|urdf|usd: <path>}`` or a
-            path string normalized to ``mjcf``) merged into the run config top
-            level.
         cameras: Camera-spec dicts (``unigym.Camera.*``) or a ``CameraSet``.
         observations: The run's ``observations:`` declaration mapping (or an
             :class:`~unigym.env.obs.ObservationConfig`).
@@ -187,7 +183,6 @@ class Run:
         *,
         runner: RunnerKind,
         world: World | None = None,
-        world_base: JsonValue = None,
         cameras: CameraSet | JsonValue = None,
         observations: JsonValue = None,
         adapter: JsonValue = None,
@@ -225,16 +220,15 @@ class Run:
                 "terminal, or a backend-owned due mask | hint: delete the "
                 "episode_length_s argument"
             )
-        if cfg is None and world is None and world_base is None:
+        if cfg is None and world is None:
             from unigym.errors import ConfigError
 
             raise ConfigError(
                 "Run() needs an explicit construction source: pass a config "
-                "(Run(cfg, runner=...) / Run.from_config(path, runner=...)), "
-                "a World declaration "
-                "(Run(world=World.base(mjcf=...))), or world_base=...; "
-                "v101 A1 removed the zero-argument default and "
-                "env.params.mj_model"
+                "(Run(cfg, runner=...) / Run.from_config(path, runner=...)) "
+                "or a World declaration (Run(world=World.flat())); "
+                "the zero-argument default, world_base and "
+                "env.params.mj_model were removed"
             )
         if cfg is None and robot is None:
             from unigym.errors import ConfigError
@@ -263,15 +257,12 @@ class Run:
                 seed=seed,
                 steps=steps,
             )
-            if world_base is not None:
-                raw["world_base"] = _world_base_section(world_base)
             if resolved_backend_options is not None:
                 _section(raw, "env")["backend_options"] = copy.deepcopy(resolved_backend_options)
         else:
             raw = assemble_from_cfg(
                 cfg,
                 world=world,
-                world_base=world_base,
                 backend_options=backend_options,
                 cameras=cameras,
                 observations=observations,
@@ -331,7 +322,6 @@ class Run:
         *,
         runner: RunnerKind,
         world: World | None = None,
-        world_base: JsonValue = None,
         cameras: CameraSet | JsonValue = None,
         observations: JsonValue = None,
         adapter: JsonValue = None,
@@ -357,7 +347,6 @@ class Run:
             None,
             runner=runner,
             world=world,
-            world_base=world_base,
             cameras=cameras,
             observations=observations,
             adapter=adapter,

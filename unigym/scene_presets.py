@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, TypeGuard, cast
 import yaml
 
 from unigym._typing import JsonValue
-from unigym.assets.asset_ref import AssetRef, AssetRefError, select_asset_format
+from unigym.assets.asset_ref import AssetRef, AssetRefError
 from unigym.packs import PackError
 from unigym.packs.schema import Face, provider_param_declarations
 from unigym.scenes.provider_params import (
@@ -611,20 +611,16 @@ def resolve_scene_plan(
     params_merged = _merge(preset.params, overrides.get("params"))
     provider_params = params_merged if isinstance(params_merged, Mapping) else {}
 
-    # world: preset -> scene_preset mapping -> run top-level world_base.
-    world_merged: JsonValue = _thaw(preset.world.to_dict()) if preset.world is not None else {}
-    if overrides.get("world") is not None:
-        override_world = _parse_world(overrides["world"], f"{label}: scene_preset.world")
-        assert override_world is not None
-        world_merged = _merge(world_merged, override_world.to_dict())
+    if preset.world is not None or overrides.get("world") is not None:
+        raise ConfigError(
+            f"{label}: scene preset `world:` assets were removed in N1; "
+            "declare the world as scene primitives or a provider scene instead"
+        )
     if work.get("world_base") is not None:
-        world_merged = _merge(world_merged, work["world_base"])
-    world_ref: AssetRef | None = None
-    if isinstance(world_merged, Mapping) and world_merged:
-        try:
-            world_ref = AssetRef.from_mapping(world_merged, "world")
-        except AssetRefError as err:
-            raise ConfigError(f"{label}: {err}") from err
+        raise ConfigError(
+            f"{label}: top-level `world_base:` was removed in N1; declare the "
+            "world as scene primitives or a scene preset provider instead"
+        )
 
     # objects: preset -> scene_preset mapping -> run top-level props/content.
     preset_props, preset_content = _normalize_objects_block(
@@ -698,24 +694,13 @@ def resolve_scene_plan(
                 f"{label}: content fill requires 'objects.filler' -- declare the content filler"
             )
 
-    world_format: str | None = None
-    world_path: str | None = None
-    if world_ref is not None:
-        try:
-            world_format = select_asset_format(world_ref, binding.asset_formats)
-        except AssetRefError as err:
-            raise ConfigError(
-                f"{label}: no compatible world format for backend {binding.name!r}: {err}"
-            ) from err
-        world_path = getattr(world_ref, world_format)
-
     return ScenePresetResolution(
         preset_id=preset_id,
         provider=provider,
         provider_params=_freeze_mapping(dict(provider_params)),
-        world=world_ref,
-        world_format=world_format,
-        world_path=world_path,
+        world=None,
+        world_format=None,
+        world_path=None,
         props=_freeze_optional(dict(props) if props is not None else None),
         content=_freeze_optional(dict(content) if content is not None else None),
         backend_params=_freeze_mapping(selected_block),
@@ -746,8 +731,6 @@ def apply_scene_preset(
     assert plan is not None  # scene_preset is present
     out = copy.deepcopy(work)
     out.pop("scene_preset", None)
-    if plan.world_format is not None and plan.world_path is not None:
-        out["world_base"] = {plan.world_format: plan.world_path}
     if plan.props is not None:
         out["props"] = _thaw(plan.props)
     if plan.content is not None:
@@ -772,6 +755,12 @@ def reject_legacy_scene_keys(cfg: Mapping[str, JsonValue], *, source: str = "") 
     from unigym.errors import ConfigError
 
     label = source or "<run config>"
+    if "world_base" in cfg:
+        raise ConfigError(
+            f"{label}: top-level 'world_base:' was removed in N1; declare a "
+            "scene preset provider or build the world from scene primitives "
+            "instead; there is no alias"
+        )
     if "scene" in cfg:
         raise ConfigError(
             f"{label}: top-level 'scene:' was removed; declare "
@@ -796,8 +785,8 @@ def reject_legacy_scene_keys(cfg: Mapping[str, JsonValue], *, source: str = "") 
             )
     if "mj_model" in params:
         raise ConfigError(
-            f"{label}: env.params.mj_model was removed; declare the run-level "
-            "'world_base: {mjcf: <path>}' or a scene preset 'world:' instead -- "
+            f"{label}: env.params.mj_model was removed; declare a scene preset "
+            "provider or build the world from scene primitives instead -- "
             "there is no alias and no fallback"
         )
     for key in _INTERNAL_ENV_KEYS:

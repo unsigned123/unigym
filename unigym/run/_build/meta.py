@@ -21,7 +21,7 @@ from unigym.cameras.config import mount_body_cameras, parse_camera_config, polic
 from unigym.capabilities.selection import select_backend
 from unigym.capabilities.specs import backend_spec
 from unigym.contacts.config import parse_contact_config
-from unigym.core.identity import build_run_identity, initializer_reset_seed, world_id
+from unigym.core.identity import build_run_identity, initializer_reset_seed
 from unigym.director.config import parse_director_config
 from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
@@ -253,6 +253,18 @@ def _parse_build_sections(
     )
 
 
+def _scene_identity(env_cfg: dict[str, JsonValue]) -> str | None:
+    """The declared scene-provider/preset identity, if any."""
+    params = env_cfg.get("params")
+    if not isinstance(params, dict):
+        return None
+    preset = params.get("scene_provider_preset")
+    if isinstance(preset, str) and preset:
+        return preset
+    provider = params.get("scene_provider")
+    return provider if isinstance(provider, str) and provider else None
+
+
 def _build_identity(
     spec: RunConfig,
     *,
@@ -276,7 +288,7 @@ def _build_identity(
         policy_dt=policy_dt,
         sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
         reset_seed=initializer_reset_seed(env_cfg),
-        world_id=world_id(spec.world_base),
+        world_id=_scene_identity(env_cfg),
         articulations=articulations,
         observation_schema_version=int(getattr(schema, "version", 1) or 1),
         model_revision=int(getattr(env, "model_revision", 0) or 0),

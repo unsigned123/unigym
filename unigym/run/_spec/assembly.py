@@ -261,9 +261,9 @@ def _minimal_cfg(
 ) -> dict[str, JsonValue]:
     """The programmatic base config (existing schema only; no YAML).
 
-    The world asset is NOT injected here: callers pass it explicitly via
-    ``world_base`` / a :class:`~unigym.world.World` declaration.  Core owns no
-    episode clock, so the env section carries no duration.
+    The world is NOT injected here: callers pass a
+    :class:`~unigym.world.World` declaration.  Core owns no episode clock, so
+    the env section carries no duration.
     """
     env_section: dict[str, JsonValue] = {
         "backend": backend,
@@ -287,23 +287,6 @@ def _minimal_cfg(
         "collect": collect_section,
     }
     return config
-
-
-def _world_base_section(world_base: JsonValue) -> dict[str, JsonValue]:
-    """Normalize a ``world_base=`` constructor value into the config shape.
-
-    The string convenience is normalized to ``{"mjcf": <path>}``; a mapping
-    carries the format-neutral ``mjcf`` / ``urdf`` / ``usd`` keys the spec
-    validates.  A bare path in a yaml document is rejected by the spec.
-    """
-    if isinstance(world_base, str):
-        return {"mjcf": world_base}
-    if isinstance(world_base, dict):
-        return copy.deepcopy(world_base)
-    raise TypeError(
-        "world_base= expects a path string or a mapping {mjcf|urdf|usd: <path>}, "
-        f"got {type(world_base).__name__}"
-    )
 
 
 def _camera_entries(
@@ -394,7 +377,6 @@ def assemble_from_cfg(
     cfg: dict[str, JsonValue],
     *,
     world: World | None,
-    world_base: JsonValue,
     backend_options: dict[str, JsonValue] | None,
     cameras: CameraSet | JsonValue,
     observations: JsonValue,
@@ -408,8 +390,6 @@ def assemble_from_cfg(
     raw = copy.deepcopy(cfg)
     if world is not None:
         world.apply(raw)
-    if world_base is not None:
-        raw["world_base"] = _world_base_section(world_base)
     if backend_options is not None:
         _section(raw, "env")["backend_options"] = copy.deepcopy(backend_options)
     if cameras is not None:

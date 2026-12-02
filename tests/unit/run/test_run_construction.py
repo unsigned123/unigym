@@ -20,7 +20,6 @@ def _cfg() -> dict[str, JsonValue]:
         "run_name": "r",
         "seed": 0,
         "env": {"backend": "mujoco", "num_envs": 1},
-        "world_base": {"mjcf": "model.xml"},
         "collect": {"steps": 1},
         "articulations": [{"name": "arm", "joints": [{"name": "shoulder"}]}],
         "action_spec": [
@@ -44,7 +43,6 @@ def test_constructor_accepts_the_keyword_without_changing_the_config() -> None:
     run = Run(cfg, pack_runtime=discover([]), runner="sync")
 
     assert run.spec.cfg["run_name"] == "r"
-    assert run.spec.cfg["world_base"] == {"mjcf": "model.xml"}
 
 
 def test_constructor_requires_an_explicit_runner_kind() -> None:
@@ -72,7 +70,6 @@ def test_from_config_and_load_accept_the_keyword(tmp_path: Path) -> None:
                 "run_name: r",
                 "seed: 0",
                 "env: {backend: mujoco, num_envs: 1}",
-                "world_base: {mjcf: model.xml}",
                 "collect: {steps: 1}",
                 "articulations: [{name: arm, joints: [{name: shoulder}]}]",
                 "action_spec:",

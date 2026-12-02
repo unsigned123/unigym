@@ -178,29 +178,6 @@ def _pack_robot_profiles(
     return resolved
 
 
-def _flat_ground_world_base() -> dict[str, JsonValue]:
-    """The packaged MuJoCo flat-ground MJCF a ``World.flat()`` resolves to.
-
-    The declaration lives in ``unigym.assets`` (neutral package data), so the
-    run layer needs no backend import.  ``World.flat()`` owns no asset itself;
-    only a backend that *consumes* ``world_base`` receives this resolution.
-    The packaged asset declares no ``<option>``: the composition engine
-    inherits a single articulation's explicitly authored solver/contact
-    options, so the robot asset stays the source of those values.
-    """
-    from importlib.resources import files
-
-    resource = files("unigym.assets").joinpath("worlds", "flat_ground.xml")
-    if not resource.is_file():  # pragma: no cover - packaging defect
-        from unigym.errors import ConfigError
-
-        raise ConfigError(
-            "World.flat(): the packaged flat-ground asset is missing from "
-            "unigym.assets/worlds/flat_ground.xml"
-        )
-    return {"mjcf": str(resource)}
-
-
 def freeze_inputs(inputs: _RunInputs) -> _FrozenInputs:
     """Run the one existing normalization path and freeze the construction cut."""
     from unigym.registration import RegistrationPhase, at_least_phase
@@ -213,33 +190,19 @@ def freeze_inputs(inputs: _RunInputs) -> _FrozenInputs:
     backend = require_backend(_existing_section(cfg, "env"), inputs.config_path)
     info = backend_spec(backend)
     world = inputs.world
-    if (
-        world is not None
-        and world.is_flat
-        and "world_base" not in cfg
-        and "scene_preset" not in cfg
-    ):
-        # World.flat() is backend-neutral: the run layer resolves it to
-        # the backend's own ground.  The MuJoCo family consumes an MJCF
-        # world_base; a backend with a native flat terrain preset (e.g.
-        # IsaacLab2) receives that declaration instead.
-        if info.world_base_consumer:
-            cfg = copy.deepcopy(cfg)
-            cfg["world_base"] = _flat_ground_world_base()
-        elif "terrain" not in cfg and Trait.TERRAIN in info.traits:
+    if world is not None and world.is_flat and "scene_preset" not in cfg:
+        # A native-terrain backend (IsaacLab) resolves flat to its own
+        # preset.  The MuJoCo path carries flat as an inline scene
+        # primitive and therefore already has a scene_preset here.
+        if "terrain" not in cfg and Trait.TERRAIN in info.traits:
             cfg = copy.deepcopy(cfg)
             cfg["terrain"] = {"name": "flat", "params": {}}
         else:
-            # A backend with neither a world_base consumer nor a flat
-            # terrain would silently simulate nothing; fail at the spec
-            # boundary instead (e.g. the isaaclab3_* stubs).
             from unigym.errors import ConfigError
 
             raise ConfigError(
                 f"World.flat(): backend {backend!r} has no flat-ground "
-                "resolution (it consumes neither `world_base` nor a flat "
-                "`terrain` preset); declare an explicit world asset "
-                "(`World.base(...)` or `World.from_preset(...)`) instead"
+                "resolution; declare an explicit scene preset instead"
             )
     static_shapes: tuple[JsonValue, ...] = ()
     if world is not None and not backend_spec(backend).scene_provider_consumer:

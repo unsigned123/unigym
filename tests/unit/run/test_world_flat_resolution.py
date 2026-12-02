@@ -1,4 +1,4 @@
-"""``World.flat()`` resolution: the run layer picks the backend's own ground."""
+"""``World.flat()`` is one neutral scene primitive, not a world_base asset."""
 
 from __future__ import annotations
 
@@ -45,47 +45,34 @@ def _profile() -> RobotProfile:
     )
 
 
-def _spec(backend: str) -> Run:
-    return Run(
+def test_world_flat_is_an_inline_scene_with_one_ground_primitive() -> None:
+    world = World.flat()
+    scene = world.to_scene()
+    assert [instance.id for instance in scene.instances] == ["ground"]
+    ground = scene.instances[0]
+    assert ground.generator == "box"
+    assert ground.params["name"] == "ground"
+    assert any(material.name == "ground_material" for material in scene.materials)
+
+
+def test_world_flat_run_emits_a_scene_preset_and_no_world_base() -> None:
+    run = Run(
         world=World.flat(),
         robot=_profile(),
         spawn={"pos": (0.0, 0.0, 0.4)},
         action_spec=ACTION_SPEC,
         policies=POLICIES,
         observations={"robot": ["tiny"]},
-        backend=backend,
+        backend="mujoco",
         inspect=True,
         runner="sync",
     )
-
-
-def test_world_flat_resolves_to_the_packaged_mujoco_ground() -> None:
-    run = _spec("mujoco")
     try:
         cfg = run.spec.cfg
-        assert cfg["world_base"]["mjcf"].endswith("flat_ground.xml")
+        assert "world_base" not in cfg
+        assert "scene_preset" not in cfg
+        params = cfg["env"]["params"]
+        assert params["scene_provider"].startswith("_inline_")
         assert cfg["articulations"][0]["spawn"] == {"pos": [0.0, 0.0, 0.4]}
-    finally:
-        run.close()
-
-
-def test_world_flat_resolves_to_a_native_flat_terrain_preset() -> None:
-    """IsaacLab2 has no world_base consumer; it gets its own flat preset."""
-    run = _spec("isaaclab2")
-    try:
-        cfg = run.spec.cfg
-        assert "world_base" not in cfg
-        assert cfg["terrain"] == {"name": "flat", "params": {}}
-    finally:
-        run.close()
-
-
-def test_world_flat_resolves_to_the_isaaclab3_terrain_preset() -> None:
-    """The C2 trait pass gives the IsaacLab 3 identities a flat terrain preset."""
-    run = _spec("isaaclab3_physx")
-    try:
-        cfg = run.spec.cfg
-        assert "world_base" not in cfg
-        assert cfg["terrain"] == {"name": "flat", "params": {}}
     finally:
         run.close()

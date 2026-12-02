@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from unigym.capabilities.selection import BackendSelectionError
-from unigym.capabilities.versions import isaaclab_version
 from unigym.errors import ConfigError
 from unigym.robots import register_robot, restore_robot_registry, snapshot_robot_registry
 from unigym.run.api import Run
+from unigym.scenes.scene_ir import Scene
 from unigym.world import World
 from tests._support.profiles import fixture_profile
 
@@ -24,7 +23,7 @@ def _fixture_robot():
 
 def _world() -> World:
     """A world declaration that never touches the engine or the filesystem."""
-    return World.base(mjcf="model.xml")
+    return World.inline(Scene(name="empty"))
 
 
 def test_minimal_construction_without_robot_fails():
@@ -41,14 +40,7 @@ def test_minimal_construction_requires_an_explicit_backend():
         Run(world=_world(), robot="fixture_arm", runner="sync")
 
     message = str(excinfo.value)
-    for canonical in (
-        "mujoco",
-        "mjwarp",
-        "isaaclab2",
-        "isaaclab3_physx",
-        "isaaclab3_newton",
-    ):
-        assert canonical in message
+    assert "mujoco" in message
 
 
 def test_minimal_construction_accepts_explicit_robot():
@@ -69,7 +61,7 @@ def test_cfg_with_articulations_needs_no_robot_injection():
     cfg = {
         "run_name": "r",
         "seed": 7,
-        "env": {"backend": "isaaclab2", "num_envs": 1},
+        "env": {"backend": "mujoco", "num_envs": 1},
         "collect": {"steps": 1},
         "articulations": [{"name": "arm", "joints": [{"name": "shoulder"}]}],
         "action_spec": [
@@ -131,7 +123,7 @@ def _live_cfg(**env_params):
     return {
         "run_name": "r",
         "seed": 7,
-        "env": {"backend": "isaaclab2", "num_envs": 1, "params": env_params},
+        "env": {"backend": "mujoco", "num_envs": 1, "params": env_params},
         "collect": {"steps": 1},
         "articulations": [{"name": "arm", "joints": [{"name": "shoulder"}]}],
         "action_spec": [
@@ -162,18 +154,6 @@ def test_live_build_rejects_removed_gain_env_params(key):
     """The removed env actuator/gain channels fail before construction."""
     with pytest.raises(ValueError, match="removed actuator/gain keys"):
         Run(_live_cfg(**{key: {}}), runner="sync").build()
-
-
-def test_live_build_isaaclab3_without_stack_raises_selection_error():
-    """A missing IsaacLab stack is a selection error, not an internal TypeError."""
-    if isaaclab_version() is not None:
-        pytest.skip("requires the d0 base environment without an IsaacLab stack")
-
-    cfg = _live_cfg()
-    cfg["env"]["backend"] = "isaaclab3_physx"
-
-    with pytest.raises(BackendSelectionError, match="isaaclab stack"):
-        Run(cfg, runner="sync").build()
 
 
 def test_spec_rejects_the_removed_camera_depth_key():

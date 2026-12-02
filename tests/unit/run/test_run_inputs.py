@@ -12,7 +12,6 @@ def _cfg() -> dict[str, JsonValue]:
         "run_name": "r",
         "seed": 0,
         "env": {"backend": "mujoco", "num_envs": 1},
-        "world_base": {"mjcf": "model.xml"},
         "collect": {"steps": 1},
         "articulations": [{"name": "arm", "joints": [{"name": "shoulder"}]}],
         "action_spec": [

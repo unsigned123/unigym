@@ -28,7 +28,6 @@ from unigym._typing import (
     is_json_object,
     is_pair,
 )
-from unigym.assets.asset_ref import AssetRef, AssetRefError, select_asset_format
 from unigym.capabilities.specs import backend_spec, validate_backend_options
 from unigym.capabilities.traits import CANONICAL_BACKENDS, known_backends
 from unigym.core.paths import expand_placeholders
@@ -89,9 +88,6 @@ class RunConfig:
     #: backend-private options selected from ``env.backend_options.<backend>``
     #: and validated against the registry's ``options_schema``.
     backend_options: dict[str, JsonValue]
-    #: the run-level world declaration (``{mjcf: <path>}``), kept OUT of
-    #: ``backend_params``.  Required for mujoco-family backends.
-    world_base: JsonValue
     #: the normalized articulation list (the old ``robot:`` block
     #: was removed).  Articulations are pure authoring data (no control mode).
     articulations: tuple[ArticulationConfig, ...]
@@ -205,61 +201,6 @@ def _guard_scene_provider_support(
         f"{backend_label!r} backend (no scene-provider consumer) | hint: "
         f"{_STATIC_SHAPE_HINT}"
     )
-
-
-def _validate_world_base(
-    cfg: dict[str, JsonValue],
-    env_cfg: dict[str, JsonValue],
-    backend_label: str,
-) -> JsonValue:
-    """Resolve/validate the run-level format-neutral ``world_base``.
-
-    ``world_base`` is one ``AssetRef`` mapping (``mjcf`` / ``urdf`` / ``usd``).
-    The run layer selects the first format the backend supports; there is no
-    format fallback and no bare-path form in a yaml document.  Backends that
-    do not declare ``world_base_consumer`` reject a declared world base.
-    """
-    from unigym.errors import ConfigError
-
-    params = env_cfg.get("params") or {}
-    if isinstance(params, dict) and "mj_model" in params:
-        raise ConfigError(
-            "env.params.mj_model was removed; declare the run-level "
-            "`world_base: {mjcf: <path>}` or a scene preset `world:` instead "
-            "-- there is no alias and no fallback"
-        )
-    info = backend_spec(backend_label)
-    world_base = cfg.get("world_base")
-    if world_base is None:
-        if info.world_base_consumer:
-            raise ConfigError(
-                f"world_base is required for the {backend_label!r} backend: "
-                "declare `world_base: {mjcf: <path>}` at the run config top "
-                "level or a scene preset `world:`; env.params.mj_model was "
-                "removed and there is no default model"
-            )
-        return None
-    if not info.world_base_consumer:
-        raise ConfigError(
-            f"the {backend_label!r} backend does not consume a world base; "
-            f"got world_base={world_base!r} | hint: declare a native terrain "
-            "or drop the world_base/scene preset world"
-        )
-    if not isinstance(world_base, dict) or not any(
-        isinstance(world_base.get(key), str) and world_base.get(key)
-        for key in ("mjcf", "urdf", "usd")
-    ):
-        raise ConfigError(
-            "world_base must be a mapping declaring at least one non-empty "
-            f"`mjcf` / `urdf` / `usd` path for the {backend_label!r} backend; "
-            f"got {world_base!r}"
-        )
-    try:
-        ref = AssetRef.from_mapping(world_base, "world_base")
-        world_format = select_asset_format(ref, info.asset_formats)
-    except AssetRefError as err:
-        raise ConfigError(f"world_base: {err}") from err
-    return {world_format: str(getattr(ref, world_format))}
 
 
 def _normalize_articulations(
@@ -847,7 +788,6 @@ def build_spec(
         raise ConfigError(f"{args.config}: {exc}") from exc
     _guard_scene_provider_support(env_cfg, backend_label)
     _route_content(cfg, env_cfg, backend_label, content_router)
-    world_base = _validate_world_base(cfg, env_cfg, backend_label)
     articulations = _normalize_articulations(cfg, args.config)
     try:
         observations = ObservationConfig.from_mapping(cfg.get("observations"))
@@ -883,7 +823,6 @@ def build_spec(
         backend=backend_label,
         backend_params=_require_config(env_cfg.get("params") or {}, "env.params"),
         backend_options=backend_options,
-        world_base=world_base,
         articulations=articulations,
         action_spec=action_spec,
         policies=policies,

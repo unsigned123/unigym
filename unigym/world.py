@@ -47,6 +47,7 @@ from unigym.scenes.providers import SceneProviderContext, register_inline_scene_
 from unigym.scenes.scene_ir import (
     Instance,
     Material,
+    Pose,
     Scene,
     validate_scene,
 )
@@ -77,7 +78,6 @@ class WorldFragment(TypedDict, total=False):
     """
 
     scene_preset: str | dict[str, JsonValue]
-    world_base: dict[str, JsonValue]
     objects: dict[str, JsonValue]
 
 
@@ -215,7 +215,6 @@ class World:
         self._scene_preset_ref: str | dict[str, JsonValue] | None = None
         self._scene_provider: str | None = None
         self._scene_provider_params: dict[str, JsonValue] = {}
-        self._world_base: dict[str, JsonValue] | None = None
         self._base_scene: Scene | None = None
         self._inline_name: str | None = None
         self._inline_scene_name: str | None = None
@@ -235,16 +234,32 @@ class World:
     # ------------------------------------------------------------------ #
     @classmethod
     def flat(cls) -> World:
-        """A backend-neutral flat ground with no robot and no world asset.
+        """A neutral flat-ground declaration as one scene primitive.
 
-        The declaration is deliberately empty: the world contributes no
-        scene preset and no explicit asset.  The run layer resolves it to the
-        backend's neutral ground (the MuJoCo family injects the packaged flat
-        ground MJCF; a backend with a native flat ground keeps its own).  No
-        robot, action layout or policy binding is ever owned here.
+        The ground is a single static box instance in a neutral inline
+        :class:`~unigym.scenes.scene_ir.Scene`; no engine asset is injected
+        and no robot, action layout or policy binding is owned here.
         """
+        ground = Instance(
+            id="ground",
+            generator="box",
+            params={
+                "name": "ground",
+                "size": [20.0, 20.0, 0.1],
+                "material": "ground_material",
+                "layer": "visual",
+            },
+            pose=Pose(frame="world", xyz=(0.0, 0.0, -0.05), quat_wxyz=(1.0, 0.0, 0.0, 0.0)),
+            source="world:flat",
+        )
         world = cls()
+        world._base_scene = Scene(
+            name="flat",
+            instances=(ground,),
+            materials=(Material("ground_material", {"rgba": [0.5, 0.5, 0.5, 1.0]}),),
+        )
         world._flat = True
+        world._ensure_inline()
         return world
 
     @classmethod
@@ -279,23 +294,19 @@ class World:
         urdf: str | Path | None = None,
         usd: str | Path | None = None,
     ) -> World:
-        """Declare an explicit format-neutral world asset (``world_base``).
+        """Unsupported in N1: an explicit world asset is not a scene primitive.
 
-        At least one format path is required.  The run layer selects the first
-        format the backend supports; there is no format fallback.
+        Arbitrary MJCF/URDF/USD worldbody composition is deferred to a later
+        builder capability.  Declare the world through a ``Scene`` primitive
+        or a scene preset instead; there is no silent fallback.
         """
-        mapping: dict[str, JsonValue] = {}
-        for key, value in (("mjcf", mjcf), ("urdf", urdf), ("usd", usd)):
-            if value is not None:
-                text = str(value)
-                if not text:
-                    raise ValueError(f"World.base {key}= must be a non-empty path")
-                mapping[key] = text
-        if not mapping:
-            raise ValueError("World.base requires at least one of mjcf=, urdf= or usd=")
-        world = cls()
-        world._world_base = mapping
-        return world
+        del mjcf, urdf, usd
+        raise NotImplementedError(
+            "World.base is unsupported in N1: arbitrary MJCF/URDF/USD world "
+            "assets are not part of the neutral scene vocabulary | hint: "
+            "build the ground/static geometry with World.add(...) or use "
+            "World.from_preset(...)/World.inline(Scene(...))"
+        )
 
     @classmethod
     def from_config(
@@ -383,20 +394,15 @@ class World:
             world = cls()
             world._scene_preset_ref = copy.deepcopy(ref)
             return world
-        world_base = cfg.get("world_base")
-        if world_base is None:
-            raise ValueError(
-                "World.from_config: the config declares no world (expected "
-                "a top-level 'scene_preset:' reference or 'world_base:')"
+        if "world_base" in cfg:
+            raise NotImplementedError(
+                "World.from_config: world_base was removed in N1 | hint: "
+                "declare a scene_preset or build the world from scene primitives"
             )
-        world = cls()
-        if not isinstance(world_base, dict):
-            raise ValueError(
-                "World.from_config: world_base must be a mapping "
-                "{mjcf|urdf|usd: <path>}; a bare path is constructor-only"
-            )
-        world._world_base = copy.deepcopy(world_base)
-        return world
+        raise ValueError(
+            "World.from_config: the config declares no world (expected "
+            "a top-level 'scene_preset:' reference)"
+        )
 
     @classmethod
     def from_provider(
@@ -735,13 +741,11 @@ class World:
     def fragment(self) -> WorldFragment:
         """The run-config fragment this world contributes.
 
-        Returns either ``{"scene_preset": "<catalog id>"}``, the inline
-        ``{"scene_preset": {"provider": ..., "params": ...}}`` form, or
-        ``{"world_base": {mjcf|urdf|usd: ...}}``, plus an ``objects:`` block
-        when the world declared dynamic free bodies.  A world never emits
-        robots, action layouts or policy bindings: those are owned by the
-        run/EnvSpec layer.  ``world_base`` is a TOP-LEVEL run config key; it
-        never rides ``env.params``.
+        Returns either ``{"scene_preset": "<catalog id>"}`` or the inline
+        ``{"scene_preset": {"provider": ..., "params": ...}}`` form, plus an
+        ``objects:`` block when the world declared dynamic free bodies.  A
+        world never emits robots, action layouts or policy bindings: those
+        are owned by the run/EnvSpec layer.
         """
         fragment = WorldFragment()
         if self._scene_preset_ref is not None:
@@ -754,8 +758,6 @@ class World:
                     "provider": self._scene_provider,
                     "params": copy.deepcopy(self._scene_provider_params),
                 }
-            if self._world_base is not None:
-                fragment["world_base"] = copy.deepcopy(self._world_base)
         dynamic = self.dynamic_declarations()
         if dynamic:
             fragment["objects"] = dynamic
@@ -766,8 +768,6 @@ class World:
         fragment = self.fragment()
         if "scene_preset" in fragment:
             cfg["scene_preset"] = copy.deepcopy(fragment["scene_preset"])
-        if "world_base" in fragment:
-            cfg["world_base"] = copy.deepcopy(fragment["world_base"])
         dynamic = fragment.get("objects")
         if dynamic:
             # Preserve the config's own spelling (objects: surface wins,

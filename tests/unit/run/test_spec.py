@@ -217,32 +217,24 @@ def test_build_spec_rejects_a_group_for_an_undeclared_articulation():
         build_spec(cfg, _args())
 
 
-@pytest.mark.parametrize(
-    ("world_base", "match"),
-    [
-        (None, "world_base is required"),
-        ({}, "must be a mapping declaring"),
-        ({"mjcf": ""}, "must be a mapping declaring"),
-    ],
-    ids=["absent", "empty-mapping", "empty-path"],
-)
-def test_build_spec_requires_valid_world_base_for_mujoco(world_base, match):
-    """The mujoco backend rejects a missing or malformed world_base."""
+def test_build_spec_rejects_removed_world_base_for_mujoco():
+    """The mujoco backend no longer accepts a world_base declaration."""
     cfg = _cfg()
     cfg["env"]["backend"] = "mujoco"
-    if world_base is not None:
-        cfg["world_base"] = world_base
+    cfg["world_base"] = {"mjcf": "model.xml"}
 
-    with pytest.raises(ConfigError, match=match):
+    with pytest.raises(ConfigError, match="world_base.*removed"):
         build_spec(cfg, _args())
 
 
-def test_build_spec_rejects_world_base_for_a_backend_that_does_not_consume_it():
-    """isaaclab2 has no world_base consumer, so a declared world base is refused."""
-    spec_cfg = _cfg(world_base={"usd": "w.usd"})
+def test_build_spec_accepts_a_worldless_mujoco_spec():
+    """A world is declared by a scene preset/provider, not world_base."""
+    cfg = _cfg()
+    cfg["env"]["backend"] = "mujoco"
 
-    with pytest.raises(ConfigError, match="does not consume a world base"):
-        build_spec(spec_cfg, _args())
+    spec = build_spec(cfg, _args())
+
+    assert spec.backend == "mujoco"
 
 
 @pytest.mark.parametrize("section", ["env", "collect", "run_name"])
@@ -476,7 +468,6 @@ def test_build_spec_selects_the_backend_before_preset_resolution():
         env={"backend": "mjwarp", "num_envs": 1},
         scene_preset={
             "provider": "acme.tabletop",
-            "world": {"mjcf": "scene.xml"},
             "backend_params": {
                 "mujoco": {"initializer": {"type": "a", "params": {"seed": 1}}},
                 "mjwarp": {"initializer": {"type": "b", "params": {"seed": 2}}},
@@ -496,7 +487,6 @@ def test_build_spec_rejects_an_unknown_backend_param_key():
         env={"backend": "mujoco", "num_envs": 1},
         scene_preset={
             "provider": "acme.tabletop",
-            "world": {"mjcf": "scene.xml"},
             "backend_params": {"mujoco": {"nope": 1}},
         },
     )

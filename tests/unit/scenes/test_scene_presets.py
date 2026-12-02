@@ -24,7 +24,6 @@ def test_absent_scene_preset_returns_none() -> None:
 def test_run_overrides_merge_keywise_over_the_inline_preset() -> None:
     cfg = {
         "scene_preset": {"provider": "acme.tabletop", "params": {"style": 1, "seed": 4}},
-        "world_base": {"mjcf": "run.xml"},
         "objects": {"types": [{"name": "run_box"}]},
         "env": {
             "params": {
@@ -38,7 +37,6 @@ def test_run_overrides_merge_keywise_over_the_inline_preset() -> None:
     assert plan is not None
     assert plan.provider == "acme.tabletop"
     assert dict(plan.provider_params) == {"style": 1, "seed": 4}
-    assert plan.world_path == "run.xml"
     assert plan.props == {"types": [{"name": "run_box"}]}
     assert dict(plan.backend_params) == {
         "initializer": {"type": "run_initializer", "params": {"seed": 9}}
@@ -112,35 +110,14 @@ def test_raw_run_objects_normalize_once_in_resolution() -> None:
     assert plan.content == {"filler": "f", "sets": {"cup": 1}}
 
 
-def test_world_format_selects_the_backend_preferred_declared_format() -> None:
-    """A urdf/usd backend selects its preferred format from a format-neutral world."""
-    binding = BackendBinding(
-        name="isaaclab2",
-        asset_formats=("usd", "urdf"),
-        backend_param_keys=frozenset({"base", "initializer"}),
-        known_backends=("mujoco", "mjwarp", "isaaclab2"),
-    )
-
-    urdf_only = resolve_scene_plan(
-        {"scene_preset": {"provider": "acme.tabletop", "world": {"urdf": "w.urdf"}}},
-        runtime=None,
-        binding=binding,
-    )
-    both = resolve_scene_plan(
-        {
-            "scene_preset": {
-                "provider": "acme.tabletop",
-                "world": {"urdf": "w.urdf", "usd": "w.usd"},
-            }
-        },
-        runtime=None,
-        binding=binding,
-    )
-
-    assert urdf_only is not None
-    assert (urdf_only.world_format, urdf_only.world_path) == ("urdf", "w.urdf")
-    assert both is not None
-    assert (both.world_format, both.world_path) == ("usd", "w.usd")
+def test_preset_world_assets_are_rejected_after_n1() -> None:
+    """A scene preset world asset is a removed N1 surface."""
+    with pytest.raises(ConfigError, match="world.*removed"):
+        resolve_scene_plan(
+            {"scene_preset": {"provider": "acme.tabletop", "world": {"mjcf": "w.xml"}}},
+            runtime=None,
+            binding=_binding(),
+        )
 
 
 def test_unknown_declared_backend_names_the_known_set() -> None:
