@@ -12,7 +12,7 @@ from tests._support.fakes.backend_contract import (
     FakeSceneBackend,
     make_backend,
 )
-from unigym.backend_contract import BackendCapabilities
+from unigym.backend_contract import BackendCapabilities, InvalidBackendRequest
 from unigym.env.neutral import NeutralEnv
 from unigym.env.obs import ObservationConfig, ObsConfigError
 from unigym.runtime.actions import NamedAction
@@ -502,3 +502,127 @@ def test_neutral_env_rejects_explicit_applied_torque_selection() -> None:
                 values=(f"articulation/{ARTICULATION}/applied_torque",),
             )
         )
+
+
+def test_neutral_env_reset_subset_preserves_order_and_leaves_others() -> None:
+    """A subset reset resets only the selected rows and preserves input order."""
+    env, backend = _build(num_envs=3, decimation=2)
+    try:
+        env.step((_action([[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]),))
+        env.set_root_state(
+            [1],
+            name=ARTICULATION,
+            pos_w=torch.tensor([[9.0, 9.0, 9.0]]),
+            quat_wxyz=torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+            lin_vel_w=torch.zeros(1, 3),
+            ang_vel_w=torch.zeros(1, 3),
+        )
+        ids = env.reset_envs([2, 0])
+        assert ids.tolist() == [2, 0]
+        record = env.record()
+        assert record["episode_id"].tolist() == [2, 1, 2]
+        assert record["time_in_episode"].tolist() == pytest.approx([0.0, env.step_dt, 0.0])
+        position, _, _, _ = backend.read_root_state([1], ARTICULATION)
+        assert position.tolist() == [[9.0, 9.0, 9.0]]
+        position, _, _, _ = backend.read_root_state([0], ARTICULATION)
+        assert position.tolist() == [[1.0, 2.0, 3.0]]
+    finally:
+        env.close()
+
+
+def test_neutral_env_reset_subset_rewrites_root_and_joint_state() -> None:
+    """A selected row returns to the declared root spawn and q0."""
+    env, backend = _build(num_envs=2)
+    try:
+        env.set_joint_state(
+            [1],
+            articulation=ARTICULATION,
+            joint_names=JOINT_NAMES,
+            position=torch.tensor([[0.7, -0.7]]),
+        )
+        env.set_root_state(
+            [1],
+            name=ARTICULATION,
+            pos_w=torch.tensor([[8.0, 8.0, 8.0]]),
+            quat_wxyz=torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+            lin_vel_w=torch.zeros(1, 3),
+            ang_vel_w=torch.zeros(1, 3),
+        )
+        env.reset_envs([1])
+        position, quaternion, _, _ = backend.read_root_state([1], ARTICULATION)
+        assert position.tolist() == [[1.0, 2.0, 3.0]]
+        assert quaternion[0, 3] == pytest.approx(math.sin(0.25))
+        joints, velocity = backend.read_articulation_joint_state([1], ARTICULATION)
+        assert joints.tolist() == [[0.0, 0.0]]
+        assert velocity.tolist() == [[0.0, 0.0]]
+        assert backend.has_stale_state([1]) is False
+        robot = env.obs.robot(ARTICULATION)
+        assert robot.joint_pos.tolist() == [[0.0, 0.0], [0.0, 0.0]]
+    finally:
+        env.close()
+
+
+def test_neutral_env_reset_all_increments_every_episode() -> None:
+    """reset_all resets every row and increments each episode id once."""
+    env, _ = _build(num_envs=2)
+    try:
+        assert env.record()["episode_id"].tolist() == [1, 1]
+        ids = env.reset_all()
+        assert ids.tolist() == [0, 1]
+        assert env.record()["episode_id"].tolist() == [2, 2]
+    finally:
+        env.close()
+
+
+def test_neutral_env_empty_reset_is_a_noop() -> None:
+    """An empty selection returns an empty int64 tensor without state changes."""
+    env, _ = _build()
+    try:
+        ids = env.reset_envs([])
+        assert ids.dtype == torch.int64
+        assert ids.numel() == 0
+        assert env.record()["episode_id"].tolist() == [1]
+    finally:
+        env.close()
+
+
+def test_neutral_env_reset_rejects_duplicate_ids() -> None:
+    """Duplicate ids are a contract error, unlike the legacy repeated write."""
+    env, _ = _build(num_envs=2)
+    try:
+        with pytest.raises(InvalidBackendRequest):
+            env.reset_envs([0, 0])
+    finally:
+        env.close()
+
+
+def test_neutral_env_reset_consumes_no_torch_rng() -> None:
+    """Reset is deterministic and never touches global torch RNG."""
+    env, _ = _build()
+    try:
+        torch.manual_seed(1234)
+        before = torch.random.get_rng_state().clone()
+        env.reset_all()
+        assert torch.equal(torch.random.get_rng_state(), before)
+    finally:
+        env.close()
+
+
+def test_neutral_env_settle_subset_only_forwards_selected_ids() -> None:
+    """settle calls on_reset for the selected rows only."""
+    env, backend = _build(num_envs=2)
+    try:
+        for row in (0, 1):
+            env.set_joint_state(
+                [row],
+                articulation=ARTICULATION,
+                joint_names=JOINT_NAMES,
+                position=torch.zeros(1, 2),
+            )
+        assert backend.has_stale_state([0, 1]) is True
+        ids = env.settle([1])
+        assert ids.tolist() == [1]
+        assert backend.has_stale_state([0]) is True
+        assert backend.has_stale_state([1]) is False
+    finally:
+        env.close()
