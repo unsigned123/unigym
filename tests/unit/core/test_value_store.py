@@ -21,7 +21,7 @@ def test_constructor_rejects_an_invalid_num_envs(num_envs):
 
 
 def test_constructor_normalizes_device_and_names_the_provider():
-    """The device is a torch.device and the rewind name is the values key."""
+    """The device is a torch.device and the provider name is the values key."""
     store = _store()
 
     assert store.device == torch.device("cpu")
@@ -301,7 +301,6 @@ def test_publisher_is_bound_write_only_and_enforces_ownership():
 
     assert not hasattr(publisher, "get")
     assert not hasattr(publisher, "snapshot")
-    assert not hasattr(publisher, "rewind_state")
 
     publisher.publish("x", torch.ones(2))
     assert torch.equal(store.get("x"), torch.ones(2))

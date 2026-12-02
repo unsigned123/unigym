@@ -1577,10 +1577,8 @@ class Bridge:
                     )
                 if cmd in _REWIND_CMDS:
                     raise BridgeError(
-                        "rewind face not mounted on this run (the run "
-                        "process wires unigym.runtime.rewind at start; "
-                        "needs a snapshot-capable backend + rewindable "
-                        "adapter)"
+                        "rewind face is not part of the N1 neutral core; "
+                        "this build serves no snapshot/rewind commands"
                     )
                 status = ACK_ERR
                 result = {"error": f"unknown command id {cmd}"}

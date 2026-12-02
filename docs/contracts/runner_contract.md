@@ -385,9 +385,8 @@ and before `_build_bridge_and_wiring`.  `_build_sinks` hands
 owns the store as `run.runner.values`; `sampler.bind_env(env)` and
 `sampler.bind_values(values)` run at the live-instance construction seam,
 before the runner exists.  `SyncRunner` never binds, and a `Run` constructs
-exactly one runner kind, so nothing can rebind the store later.  The store joins
-`rewind_providers` as the `"values"` provider exactly once; a custom sink must
-not expose the store as a second provider.
+exactly one runner kind, so nothing can rebind the store later.  The store does
+not join `rewind_providers`; a custom sink must not expose it as a provider.
 Watchers are debug-only: they receive no value publisher and the watcher engine
 joins as `"watchers"` for specs, trigger state and template windows only.  The
 command-sampler lifecycle is documented in `command_sampler_contract.md`; the

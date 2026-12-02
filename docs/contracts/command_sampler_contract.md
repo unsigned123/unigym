@@ -138,8 +138,8 @@ The rewind gate accepts a sampler only when it declares `rewind_inert = True`
   objects or live tensors;
 - `bind_env` is not replayed on restore: a restored sampler must not depend on
   having been rebound.
-- `bind_values` is not replayed on restore either; the values themselves ride
-  the `ValueStore` `"values"` rewind provider.
+- `bind_values` is not replayed on restore either; the values are run-scoped
+  transport state, not part of the sampler snapshot.
 
 Episode feedback the sampler relies on must be folded into its own state in
 `on_episode_end`; the runner does not snapshot `episode_results` separately.

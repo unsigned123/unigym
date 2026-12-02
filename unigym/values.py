@@ -13,8 +13,8 @@ Values are copied on the way in and on every read.  Tensor values are
 detached clones; JSON values are deep copies.  A missing name is absent
 (``None`` / ``False``), never a silent zero.
 
-The store is instance-owned and single-threaded: publish, read, clear and
-rewind all run on the owning thread (the engine thread in a live run).
+The store is instance-owned and single-threaded: publish, read and clear all
+run on the owning thread (the engine thread in a live run).
 
 A store may also carry run-scoped synchronous subscriptions.  A callback runs
 in registration order immediately after a successful publish (or after a clear
@@ -41,13 +41,7 @@ __all__ = [
     "StepValues",
     "ValueStore",
     "ValueOwnershipError",
-    "VALUE_REWIND_SCHEMA",
 ]
-
-#: Rewind payload schema owned by this module.  Schema 2 is the
-#: ``{schema, values, writers}`` mapping; the old flat signal-style payload
-#: (``{name: value}``) is deliberately rejected.
-VALUE_REWIND_SCHEMA = 2
 
 #: A managed value is either a per-env tensor or a JSON-safe tree.
 Value: TypeAlias = torch.Tensor | JsonValue
@@ -207,7 +201,7 @@ class ValueStore:
         The callback runs in registration order immediately after a successful
         :meth:`publish` (``(name, value)``) and after a :meth:`clear` that
         actually removed a value (``(name, None)``).  It never runs for reads,
-        snapshots, refused publishes or a rewind restore.  Each callback gets
+        snapshots or refused publishes.  Each callback gets
         its own isolated copy of the value and must be small and non-throwing:
         a raising callback propagates out of the publish/clear that fired it.
         ``clear(owner)`` removes every owned value before notifying, so a
@@ -312,108 +306,6 @@ class ValueStore:
             del self._values[name]
             self._notify(name, None)
 
-    # ------------------------------------------------------------------ #
-    # RewindStateProvider shape (name = "values")
-    # ------------------------------------------------------------------ #
-    def rewind_state(self) -> Mapping[str, object]:
-        """Return the schema-2 checkpoint payload with private copies."""
-        return {
-            "schema": VALUE_REWIND_SCHEMA,
-            "values": {name: _copy_value(value) for name, value in self._values.items()},
-            "writers": dict(self._writers),
-        }
-
-    def validate_rewind_state(self, state: Mapping[str, object]) -> None:
-        """Validate a schema-2 payload read-only before any mutation.
-
-        Raises:
-            RewindGateError: *state* is not a schema-2 values payload or a
-                name/value/writer pair violates the transport contract.
-        """
-        self._checked_payload(state)
-
-    def apply_rewind_state(self, state: Mapping[str, object]) -> None:
-        """Replace values and writers atomically from a checkpoint payload.
-
-        The payload is validated fully first; a refused restore leaves every
-        value and ownership claim unchanged.  A restore never notifies
-        subscribers.
-
-        Raises:
-            RuntimeError: called re-entrantly from a subscription callback.
-            RewindGateError: *state* is not a valid schema-2 payload.
-        """
-        self._require_not_notifying()
-        values, writers = self._checked_payload(state)
-        self._values = values
-        self._writers = writers
-
-    def _checked_payload(
-        self, state: Mapping[str, object]
-    ) -> tuple[dict[str, Value], dict[str, str]]:
-        """Validate *state* and return copied values plus writers."""
-        from unigym.runtime.rewind import RewindGateError
-
-        if not isinstance(state, Mapping):
-            raise RewindGateError(
-                f"values rewind state must be a mapping, got {type(state).__name__}"
-            )
-        required = {"schema", "values", "writers"}
-        keys = set(state.keys())
-        if keys != required:
-            if "schema" not in keys:
-                raise RewindGateError(
-                    "values rewind state must be the schema-2 payload with keys "
-                    f"{sorted(required)}; got {sorted(keys, key=repr)} (old flat "
-                    "signal-style payloads are not supported)"
-                )
-            raise RewindGateError(
-                f"values rewind state keys must be exactly {sorted(required)}, "
-                f"got {sorted(keys, key=repr)}"
-            )
-        schema = state["schema"]
-        if isinstance(schema, bool) or not isinstance(schema, int) or schema != VALUE_REWIND_SCHEMA:
-            raise RewindGateError(
-                f"values rewind state schema must be {VALUE_REWIND_SCHEMA}, got {schema!r}"
-            )
-        raw_values = state["values"]
-        raw_writers = state["writers"]
-        if not isinstance(raw_values, Mapping):
-            raise RewindGateError(
-                f"values rewind state 'values' must be a mapping, got "
-                f"{type(raw_values).__name__}"
-            )
-        if not isinstance(raw_writers, Mapping):
-            raise RewindGateError(
-                f"values rewind state 'writers' must be a mapping, got "
-                f"{type(raw_writers).__name__}"
-            )
-        writers: dict[str, str] = {}
-        for name, owner in raw_writers.items():
-            if not isinstance(name, str) or not name:
-                raise RewindGateError(
-                    f"values rewind state writer name must be a non-empty str, got {name!r}"
-                )
-            if not isinstance(owner, str) or not owner:
-                raise RewindGateError(
-                    f"values rewind state writer for {name!r} must be a non-empty "
-                    f"str, got {owner!r}"
-                )
-            writers[name] = owner
-        values: dict[str, Value] = {}
-        for name, value in raw_values.items():
-            if not isinstance(name, str) or not name:
-                raise RewindGateError(
-                    f"values rewind state value name must be a non-empty str, got {name!r}"
-                )
-            if name not in writers:
-                raise RewindGateError(f"values rewind state value {name!r} has no writer")
-            try:
-                values[name] = self._checked_value(name, value)
-            except (TypeError, ValueError) as err:
-                raise RewindGateError(f"values rewind state: {err}") from err
-        return values, writers
-
     def _checked_value(self, name: str, value: object) -> Value:
         """Validate and return a private copy of one transported value."""
         if isinstance(value, torch.Tensor):
@@ -469,7 +361,7 @@ class ValueStore:
         """Refuse a store mutation that a callback issued re-entrantly."""
         if self._notifying:
             raise RuntimeError(
-                "cannot publish, clear or restore a value store during a "
+                "cannot publish or clear a value store during a "
                 "subscription notification; callbacks must not mutate the store "
                 "(defer the mutation until publish/clear returns)"
             )
