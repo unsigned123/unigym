@@ -37,7 +37,6 @@ class BackendBindings:
     query_backend: Callable[[], object] | None = None
     model_handle: Callable[[], Callable[[object], object | None]] | None = None
     prop_backend: Callable[[], object] | None = None
-    camera_backend: Callable[[], Callable[..., object]] | None = None
     director_ops: Callable[[], object] | None = None
     contact_backend: Callable[[], object] | None = None
     env_kwargs: Callable[[], Callable[..., dict[str, object]]] | None = None
