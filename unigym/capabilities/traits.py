@@ -25,13 +25,6 @@ from enum import Enum
 
 __all__ = [
     "CANONICAL_BACKENDS",
-    "ISAACLAB2_MODEL_EDIT_FIELDS",
-    "ISAACLAB2_TRAITS",
-    "ISAACLAB3_NEWTON_TRAITS",
-    "ISAACLAB3_PHYSX_TRAITS",
-    "MJWARP_BACKEND",
-    "MJWARP_SCOPES",
-    "MJWARP_TRAITS",
     "MUJOCO_MODEL_EDIT_FIELDS",
     "MUJOCO_SCOPES",
     "MUJOCO_TRAITS",
@@ -146,7 +139,6 @@ GEOM_MODEL_EDIT_FIELDS = frozenset(
     }
 )
 MUJOCO_MODEL_EDIT_FIELDS = BODY_MODEL_EDIT_FIELDS | GEOM_MODEL_EDIT_FIELDS
-ISAACLAB2_MODEL_EDIT_FIELDS = BODY_MODEL_EDIT_FIELDS
 
 
 # --------------------------------------------------------------------------- #
@@ -202,35 +194,11 @@ _CORE = frozenset(
 
 MUJOCO_TRAITS = _CORE | frozenset(
     {
-        Trait.MULTI_ENV,  # native num_envs=N independent MjData
-        Trait.ENV_LAYOUT_COINCIDENT,  # one MjModel / one world per run
+        Trait.MULTI_ENV,
+        Trait.ENV_LAYOUT_COINCIDENT,
         Trait.SCENE_COMPOSE,
-        Trait.CAMERAS_RGB,
-        Trait.CAMERAS_DEPTH_RIG,
-        Trait.RECORDER_VIDEO,
-        Trait.CAMERAS_PER_ENV,  # N=1 degenerate instance
-        Trait.CAMERAS_PER_ENV_STATE,
-        Trait.CONTACTS_GROUPS,
-        Trait.CONTACTS_OVERRIDE,
-        Trait.PROPS_RIGID,
-        Trait.PROPS_ARTICULATION_URDF,
-        Trait.PROPS_ACTUATED_ACTIONS,
-        Trait.DIRECTOR_TELEPORT,
-        Trait.DIRECTOR_SETVEL,
-        Trait.DIRECTOR_ATTACH_WELD,
-        Trait.DIRECTOR_GRIPPER,
         Trait.SPAWN_XY_YAW,
-        Trait.MOCAP,
-        Trait.SNAPSHOT,
-        Trait.STATE_WRITE,  # per-env set_root_state/set_joint_state/settle
-        # Model introspection: the compiled MjModel carries them all
-        Trait.MODEL_ADDRESSES,
-        Trait.MODEL_MASS_INERTIA,
-        Trait.MODEL_MOCAP,
-        Trait.MODEL_EQ_SLOTS,
-        Trait.MODEL_EDIT,  # global body/geom parameter transaction
-        Trait.RUNTIME_QUERY,  # on-demand query face (not an obs channel)
-        Trait.NATIVE_HANDLE,  # external-pack-only identity handle
+        Trait.STATE_WRITE,
     }
 )
 
@@ -238,158 +206,13 @@ MUJOCO_TRAITS = _CORE | frozenset(
 # Data (nworld=N) with N CPU mirrors, plus scene compose through the
 # shared MujocoSceneEngine, box-family props, contact groups, RGB rigs,
 # planar spawn, and the mirror-faithful snapshot/restore face.
-MJWARP_TRAITS = _CORE | frozenset(
-    {
-        Trait.MULTI_ENV,
-        Trait.ENV_LAYOUT_COINCIDENT,  # N same-coordinate worlds
-        Trait.SCENE_COMPOSE,
-        Trait.PROPS_RIGID,
-        Trait.PROPS_ARTICULATION_URDF,  # free-joint articulation N>1
-        Trait.PROPS_ACTUATED_ACTIONS,  # prop-name NamedAction -> servo
-        Trait.CONTACTS_GROUPS,
-        Trait.CONTACTS_OVERRIDE,  # manager-level record override
-        Trait.CAMERAS_RGB,
-        Trait.CAMERAS_DEPTH_RIG,  # metric z from rc.depth_data
-        Trait.CAMERAS_PER_ENV,  # CPU mirror per world
-        Trait.CAMERAS_PER_ENV_STATE,
-        Trait.CAMERAS_BATCH_RENDER,  # native warp renderer
-        Trait.RECORDER_VIDEO,  # manager cache -> mp4
-        Trait.DIRECTOR_TELEPORT,
-        Trait.DIRECTOR_SETVEL,  # N=1 mirror + push
-        Trait.DIRECTOR_ATTACH_WELD,
-        Trait.DIRECTOR_GRIPPER,
-        Trait.MOCAP,
-        Trait.SPAWN_XY_YAW,
-        Trait.SNAPSHOT,
-        Trait.STATE_WRITE,  # CPU mirror write + per-world device push
-        # Same compiled MjModel as mujoco
-        Trait.MODEL_ADDRESSES,
-        Trait.MODEL_MASS_INERTIA,
-        Trait.MODEL_MOCAP,
-        Trait.MODEL_EQ_SLOTS,
-        Trait.MODEL_EDIT,  # global body/geom parameter transaction
-        Trait.RUNTIME_QUERY,  # on-demand query face over the CPU mirror
-        Trait.NATIVE_HANDLE,  # external-pack-only identity handle
-    }
-)
-
-ISAACLAB2_TRAITS = _CORE | frozenset(
-    {
-        Trait.MULTI_ENV,  # native num_envs=N scene cloning
-        Trait.ENV_LAYOUT_TILED,  # env_spacing clone grid
-        Trait.CAMERAS_RGB,
-        Trait.CAMERAS_DEPTH_RIG,
-        Trait.DEPTH_OBS_ALIASES,
-        # CAMERAS_GLOBAL is the 1-prim mechanism (num_instances = parent prim
-        # matches = 1); upstream docs do not name it -- container-verify.
-        Trait.CAMERAS_GLOBAL,
-        Trait.CAMERAS_PER_ENV,
-        Trait.CAMERAS_PER_ENV_STATE,
-        Trait.CAMERAS_BATCH_RENDER,
-        Trait.RECORDER_VIDEO,
-        Trait.CONTACTS_GROUPS,
-        Trait.CONTACTS_OVERRIDE,
-        Trait.PROPS_RIGID,
-        Trait.PROPS_ARTICULATION_URDF,
-        Trait.PROPS_ARTICULATION_USD,
-        Trait.PROPS_LATCH,
-        Trait.PROPS_ACTUATED_ACTIONS,
-        Trait.DIRECTOR_TELEPORT,
-        Trait.DIRECTOR_SETVEL,
-        Trait.DIRECTOR_ATTACH_SLAVE,
-        Trait.DIRECTOR_GRIPPER,
-        Trait.SCENE_COMPOSE,
-        Trait.TERRAIN,
-        Trait.EVENTS_DR,
-        Trait.INIT_POSE,
-        Trait.SPAWN_XY_YAW,
-        Trait.STATE_WRITE,  # per-env set_root_state/set_joint_state/settle
-        # The USD prim hierarchy is the isaaclab model face
-        Trait.MODEL_USD_PRIMS,
-        Trait.MODEL_EDIT,  # body mass/COM/inertia across every env row
-        Trait.RUNTIME_QUERY,  # on-demand model + live-pose query face
-        Trait.NATIVE_HANDLE,  # external-pack-only identity handle
-    }
-)
-
-# IsaacLab 3 identities: PhysX and Newton share one implementation package
-# but own separate runtime stacks and capability sets.  C2-1 lights up the
-# verified shared core conservatively; prop traits stay undeclared until
-# their backend tests land (P2).  The rigid-prop path is lane-tested, but the
-# shared props bit projects all three PROPS_* traits, so its declaration is
-# deferred until the capability model can express it.  The PhysX director,
-# camera and recorder paths are lane-proven, so those traits are declared;
-# weld stays absent until an engine-hosted weld test exists.
-_IL3_CORE = _CORE | frozenset(
-    {
-        Trait.MULTI_ENV,  # native num_envs=N scene cloning
-        Trait.ENV_LAYOUT_TILED,  # env_spacing clone grid
-        Trait.SCENE_COMPOSE,  # neutral Scene -> composed asset scene
-        Trait.TERRAIN,
-        Trait.INIT_POSE,
-        Trait.STATE_WRITE,  # per-env set_root_state/set_joint_state/settle
-        Trait.MODEL_USD_PRIMS,  # USD prim hierarchy is the isaaclab model face
-        Trait.RUNTIME_QUERY,  # on-demand model + live-pose query face
-        Trait.NATIVE_HANDLE,  # external-pack-only identity handle
-    }
-)
-
-ISAACLAB3_PHYSX_TRAITS = _IL3_CORE | frozenset(
-    {
-        Trait.EVENTS_DR,  # PhysX profile owns the CoM DR write
-        Trait.CONTACTS_GROUPS,  # contacts: all world-frame groups
-        Trait.DIRECTOR_TELEPORT,  # root-pose writes on a rigid prop
-        Trait.DIRECTOR_SETVEL,  # root-velocity writes on a rigid prop
-        Trait.DIRECTOR_ATTACH_SLAVE,  # per-tick kinematic follow
-        Trait.DIRECTOR_GRIPPER,  # kinematic gripper pose face
-        Trait.CAMERAS_RGB,  # RTX CameraCfg rigs
-        Trait.CAMERAS_DEPTH_RIG,  # distance_to_camera annotator
-        Trait.CAMERAS_GLOBAL,  # global request-axis world rig
-        Trait.CAMERAS_PER_ENV,  # cloned sensor per env
-        Trait.CAMERAS_PER_ENV_STATE,  # per-(camera, env) pose state
-        Trait.RECORDER_VIDEO,  # camera_ref capture -> MP4
-    }
-)
-
-ISAACLAB3_NEWTON_TRAITS = _IL3_CORE
-
-# mujoco's model-global writes are one-MjModel only (no per-env
-# face); they stay declared traits but are unavailable at N>1.  mjwarp
-# declares the same N=1 scope (director writes the CPU mirror + pushes the
-# device; one MjModel / one mocap namespace).  isaaclab2 supports these at
-# N>1 (no scope); the isaaclab3 neutral Director writes env 0 only.
-_MODEL_GLOBAL = "model-global writes (one MjModel): no per-env face"
-_MJWARP_MODEL_GLOBAL = "model-global writes (one MjModel); mirror-only at N>1"
-MUJOCO_SCOPES: dict[Trait, TraitScope] = {
-    Trait.DIRECTOR_TELEPORT: TraitScope(max_envs=1, note=_MODEL_GLOBAL),
-    Trait.DIRECTOR_SETVEL: TraitScope(max_envs=1, note=_MODEL_GLOBAL),
-    Trait.DIRECTOR_ATTACH_WELD: TraitScope(max_envs=1, note=_MODEL_GLOBAL),
-    Trait.DIRECTOR_GRIPPER: TraitScope(max_envs=1, note=_MODEL_GLOBAL),
-    Trait.MOCAP: TraitScope(max_envs=1, note=_MODEL_GLOBAL),
-}
-MJWARP_SCOPES: dict[Trait, TraitScope] = {
-    Trait.DIRECTOR_TELEPORT: TraitScope(max_envs=1, note=_MJWARP_MODEL_GLOBAL),
-    Trait.DIRECTOR_SETVEL: TraitScope(max_envs=1, note=_MJWARP_MODEL_GLOBAL),
-    Trait.DIRECTOR_ATTACH_WELD: TraitScope(max_envs=1, note=_MJWARP_MODEL_GLOBAL),
-    Trait.DIRECTOR_GRIPPER: TraitScope(max_envs=1, note=_MJWARP_MODEL_GLOBAL),
-    Trait.MOCAP: TraitScope(max_envs=1, note=_MJWARP_MODEL_GLOBAL),
-}
+MUJOCO_SCOPES: dict[Trait, TraitScope] = {}
 
 
 # --------------------------------------------------------------------------- #
 # canonical names
 # --------------------------------------------------------------------------- #
-CANONICAL_BACKENDS: tuple[str, ...] = (
-    "mujoco",
-    "mjwarp",
-    "isaaclab2",
-    "isaaclab3_physx",
-    "isaaclab3_newton",
-)
-
-#: canonical name of the MuJoCo-Warp backend (the single truth callers key
-#: config/CLI binding tables on; never hand-write the literal elsewhere).
-MJWARP_BACKEND: str = "mjwarp"
+CANONICAL_BACKENDS: tuple[str, ...] = ("mujoco",)
 
 
 def known_backends() -> list[str]:
@@ -402,7 +225,7 @@ def build_name(name: str) -> str:
 
     Only :data:`CANONICAL_BACKENDS` is accepted.  ``None``, ``""``,
     ``"isaaclab"``, ``"isaaclab3"`` and unknown spellings raise a teaching
-    :class:`ValueError` listing the five canonical names.
+    :class:`ValueError` listing the canonical names.
     """
     raw = "" if name is None else str(name).strip().lower()
     if raw in CANONICAL_BACKENDS:

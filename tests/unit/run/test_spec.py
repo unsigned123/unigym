@@ -16,7 +16,7 @@ def _cfg(**overrides):
     cfg = {
         "run_name": "r",
         "seed": 7,
-        "env": {"backend": "isaaclab2", "num_envs": 2},
+        "env": {"backend": "mujoco", "num_envs": 2},
         "collect": {"steps": 100},
         "articulations": [
             {"name": "arm", "joints": [{"name": "shoulder"}, {"name": "elbow"}]},
@@ -45,7 +45,7 @@ def test_build_spec_normalizes_minimal_run_config():
     """A minimal config freezes into typed articulations and action spec."""
     spec = build_spec(_cfg(), _args())
 
-    assert spec.backend == "isaaclab2"
+    assert spec.backend == "mujoco"
     assert (spec.num_envs, spec.total_steps, spec.seed) == (2, 100, 7)
     assert [articulation.name for articulation in spec.articulations] == ["arm"]
     assert [group.name for group in spec.action_spec.groups] == ["arm"]
@@ -460,25 +460,6 @@ def test_run_spec_has_no_unused_section_fields():
     for removed in ("props", "contacts", "director", "terminations"):
         assert not hasattr(spec, removed), removed
     assert spec.cfg["props"] == cfg["props"]
-
-
-def test_build_spec_selects_the_backend_before_preset_resolution():
-    """Backend-specific preset blocks resolve against the selected backend."""
-    cfg = _cfg(
-        env={"backend": "mjwarp", "num_envs": 1},
-        scene_preset={
-            "provider": "acme.tabletop",
-            "backend_params": {
-                "mujoco": {"initializer": {"type": "a", "params": {"seed": 1}}},
-                "mjwarp": {"initializer": {"type": "b", "params": {"seed": 2}}},
-            },
-        },
-    )
-
-    spec = build_spec(cfg, _args())
-
-    assert spec.backend_params["initializer"]["type"] == "b"
-    assert spec.backend_params["initializer"]["params"] == {"seed": 2}
 
 
 def test_build_spec_rejects_an_unknown_backend_param_key():

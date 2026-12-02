@@ -64,10 +64,6 @@ def test_neutral_profile_carries_no_backend_object_or_switch():
 def test_backend_robot_realizer_is_the_only_backend_seam():
     """Only backends with an engine robot object declare a realizer."""
     assert backend_runtime("mujoco").bindings.robot_realizer is None
-    assert backend_runtime("mjwarp").bindings.robot_realizer is None
-    assert backend_runtime("isaaclab2").bindings.robot_realizer is not None
-    assert backend_runtime("isaaclab3_physx").bindings.robot_realizer is not None
-    assert backend_runtime("isaaclab3_newton").bindings.robot_realizer is not None
 
 
 def test_legacy_recipe_names_are_removed():
@@ -82,16 +78,6 @@ def test_legacy_recipe_names_are_removed():
     assert not hasattr(base, "RobotAsset")
 
 
-@pytest.mark.parametrize(
-    ("backend", "asset_formats"),
-    [
-        ("mujoco", ("mjcf",)),
-        ("mjwarp", ("mjcf",)),
-        ("isaaclab2", ("usd", "urdf")),
-        ("isaaclab3_physx", ("usd", "urdf")),
-        ("isaaclab3_newton", ("usd", "urdf")),
-    ],
-)
-def test_every_backend_declares_its_asset_formats(backend: str, asset_formats: tuple[str, ...]):
-    """Each backend owns an ordered, non-empty asset-format preference list."""
-    assert backend_spec(backend).asset_formats == asset_formats
+def test_mujoco_declares_its_asset_formats():
+    """The one supported backend owns an ordered asset-format list."""
+    assert backend_spec("mujoco").asset_formats == ("mjcf",)

@@ -20,13 +20,6 @@ from unigym.assets.asset_ref import ASSET_FORMATS
 from unigym.capabilities.selection import canonical_or_error
 from unigym.capabilities.traits import (
     CANONICAL_BACKENDS,
-    ISAACLAB2_MODEL_EDIT_FIELDS,
-    ISAACLAB2_TRAITS,
-    ISAACLAB3_NEWTON_TRAITS,
-    ISAACLAB3_PHYSX_TRAITS,
-    MJWARP_SCOPES,
-    MJWARP_TRAITS,
-    MUJOCO_MODEL_EDIT_FIELDS,
     MUJOCO_SCOPES,
     MUJOCO_TRAITS,
     ModelEditField,
@@ -220,57 +213,14 @@ BACKEND_SPECS: Mapping[str, BackendSpec] = MappingProxyType(
             traits=MUJOCO_TRAITS,
             scopes=MUJOCO_SCOPES,
             options_schema=_MJ_COMPOSE_OPTIONS,
-            model_edit_fields=MUJOCO_MODEL_EDIT_FIELDS,
             asset_formats=("mjcf",),
-            bind_all_declared_cameras=True,
-            world_base_consumer=True,
             scene_provider_consumer=True,
-            content_fill=True,
-            backend_param_keys=frozenset({"base", "initializer"}),
             probe_in_host=True,
             probe_env=(("MUJOCO_GL", "egl"),),
-        ),
-        "mjwarp": BackendSpec(
-            name="mjwarp",
-            traits=MJWARP_TRAITS,
-            scopes=MJWARP_SCOPES,
-            options_schema=_MJ_COMPOSE_OPTIONS,
-            model_edit_fields=MUJOCO_MODEL_EDIT_FIELDS,
-            asset_formats=("mjcf",),
-            bind_all_declared_cameras=True,
-            world_base_consumer=True,
-            scene_provider_consumer=True,
-            content_fill=True,
-            backend_param_keys=frozenset({"base", "initializer"}),
-            probe_in_host=True,
-            probe_env=(("MUJOCO_GL", "egl"),),
-        ),
-        "isaaclab2": BackendSpec(
-            name="isaaclab2",
-            traits=ISAACLAB2_TRAITS,
-            model_edit_fields=ISAACLAB2_MODEL_EDIT_FIELDS,
-            asset_formats=("usd", "urdf"),
-            default_lighting={"dome_intensity": 600.0},
-            camera_enable_required=True,
-            scene_provider_consumer=True,
-        ),
-        "isaaclab3_physx": BackendSpec(
-            name="isaaclab3_physx",
-            traits=ISAACLAB3_PHYSX_TRAITS,
-            asset_formats=("usd", "urdf"),
-            default_lighting={"dome_intensity": 600.0},
-            camera_enable_required=True,
-            scene_provider_consumer=True,
-        ),
-        "isaaclab3_newton": BackendSpec(
-            name="isaaclab3_newton",
-            traits=ISAACLAB3_NEWTON_TRAITS,
-            asset_formats=("usd", "urdf"),
-            default_lighting={"dome_intensity": 600.0},
-            scene_provider_consumer=True,
         ),
     }
 )
+
 
 if tuple(BACKEND_SPECS) != CANONICAL_BACKENDS:
     raise RuntimeError(
@@ -292,9 +242,7 @@ def backend_spec(name: str) -> BackendSpec:
 def validate_trait_specs(backends: Mapping[str, BackendSpec] | None = None) -> None:
     """Validate every backend spec's trait/scope declaration.
 
-    Pure: no construction faces are consulted.  Empty trait sets (the
-    IsaacLab 3 identity skeletons) are skipped because they declare no layout
-    yet.
+    Pure: no construction faces are consulted.
     """
     specs = BACKEND_SPECS if backends is None else backends
     for name, spec in specs.items():
@@ -349,13 +297,7 @@ def _validate_options_block(
     return out
 
 
-_OPTION_NAMESPACES = {
-    "mujoco": ("mujoco",),
-    "mjwarp": ("mjwarp",),
-    "isaaclab2": ("isaaclab2",),
-    "isaaclab3_physx": ("isaaclab3_physx",),
-    "isaaclab3_newton": ("isaaclab3_newton",),
-}
+_OPTION_NAMESPACES = {"mujoco": ("mujoco",)}
 
 
 def validate_backend_options(

@@ -374,133 +374,34 @@ ignore_imports = [
 name = "run composition uses only the composition boundary"
 type = "forbidden"
 allow_indirect_imports = true
-source_modules = ["unigym.run._build", "unigym.run.api", "unigym.env.backends"]
+source_modules = ["unigym.run._build", "unigym.run.api"]
 forbidden_modules = [
-    "unigym.backends.mujoco",
-    "unigym.backends.mujoco.**",
-    "unigym.backends.mjwarp",
-    "unigym.backends.mjwarp.**",
-    "unigym.backends.isaaclab2",
-    "unigym.backends.isaaclab2.**",
-    "unigym.backends.isaaclab3_physx",
-    "unigym.backends.isaaclab3_physx.**",
-    "unigym.backends.isaaclab3_newton",
-    "unigym.backends.isaaclab3_newton.**",
-    "unigym.backends.shared",
-    "unigym.backends.shared.**",
+    "unigym.backends.mujoco_next",
+    "unigym.backends.mujoco_next.**",
 ]
 
 [[tool.importlinter.contracts]]
-name = "isaaclab backends stay out of the MuJoCo family"
+name = "NeutralEnv never imports a concrete backend"
 type = "forbidden"
 allow_indirect_imports = true
-source_modules = [
-    "unigym.backends.isaaclab2",
-    "unigym.backends.isaaclab3_physx",
-    "unigym.backends.isaaclab3_newton",
-    "unigym.backends.shared.isaaclab3_common",
-]
+source_modules = ["unigym.env.neutral"]
 forbidden_modules = [
-    "unigym.backends.mujoco",
-    "unigym.backends.mujoco.**",
-    "unigym.backends.mjwarp",
-    "unigym.backends.mjwarp.**",
-    "unigym.backends.shared.mjfamily",
-    "unigym.backends.shared.mjfamily.**",
-]
-
-[[tool.importlinter.contracts]]
-name = "mujoco family never imports an isaaclab backend"
-type = "forbidden"
-allow_indirect_imports = true
-source_modules = ["unigym.backends.mujoco", "unigym.backends.mjwarp"]
-forbidden_modules = [
-    "unigym.backends.isaaclab2",
-    "unigym.backends.isaaclab2.**",
-    "unigym.backends.isaaclab3_physx",
-    "unigym.backends.isaaclab3_physx.**",
-    "unigym.backends.isaaclab3_newton",
-    "unigym.backends.isaaclab3_newton.**",
-    "unigym.backends.shared.isaaclab3_common",
-    "unigym.backends.shared.isaaclab3_common.**",
-]
-
-[[tool.importlinter.contracts]]
-name = "shared.mjfamily is private to mujoco/mjwarp"
-type = "forbidden"
-allow_indirect_imports = true
-source_modules = [
-    "unigym.core",
+    "unigym.backends",
+    "unigym.backends.**",
     "unigym.model",
-    "unigym.run",
-    "unigym.props",
-    "unigym.cameras",
-    "unigym.contacts",
+    "unigym.model.**",
+    "unigym.query",
+    "unigym.query.**",
     "unigym.director",
-    "unigym.scenes",
-    "unigym.adapters",
-    "unigym.backends.isaaclab2",
-    "unigym.backends.isaaclab3_physx",
-    "unigym.backends.isaaclab3_newton",
-]
-forbidden_modules = [
-    "unigym.backends.shared.mjfamily",
-    "unigym.backends.shared.mjfamily.**",
-]
-
-[[tool.importlinter.contracts]]
-name = "shared.isaaclab3_common is private to the IsaacLab 3 backends"
-type = "forbidden"
-allow_indirect_imports = true
-source_modules = [
-    "unigym.core",
-    "unigym.model",
-    "unigym.run",
-    "unigym.props",
+    "unigym.director.**",
     "unigym.cameras",
+    "unigym.cameras.**",
     "unigym.contacts",
-    "unigym.director",
-    "unigym.scenes",
-    "unigym.adapters",
-    "unigym.backends.mujoco",
-    "unigym.backends.mjwarp",
-    "unigym.backends.isaaclab2",
-    "unigym.backends.shared.mjfamily",
-]
-forbidden_modules = [
-    "unigym.backends.shared.isaaclab3_common",
-    "unigym.backends.shared.isaaclab3_common.**",
-]
-
-[[tool.importlinter.contracts]]
-name = "shared.isaaclab3_common stays a library, not a backend"
-type = "forbidden"
-allow_indirect_imports = true
-source_modules = ["unigym.backends.shared.isaaclab3_common"]
-forbidden_modules = [
-    "unigym.backends.isaaclab2",
-    "unigym.backends.isaaclab2.**",
-    "unigym.backends.isaaclab3_physx",
-    "unigym.backends.isaaclab3_physx.**",
-    "unigym.backends.isaaclab3_newton",
-    "unigym.backends.isaaclab3_newton.**",
-]
-
-[[tool.importlinter.contracts]]
-name = "IsaacLab 2 and the IsaacLab 3 identities stay independent"
-type = "independence"
-modules = [
-    "unigym.backends.isaaclab2",
-    "unigym.backends.isaaclab3_physx",
-    "unigym.backends.isaaclab3_newton",
-]
-
-[[tool.importlinter.contracts]]
-name = "engine-family shared libraries stay independent"
-type = "independence"
-modules = [
-    "unigym.backends.shared.mjfamily",
-    "unigym.backends.shared.isaaclab3_common",
+    "unigym.contacts.**",
+    "unigym.props",
+    "unigym.props.**",
+    "unigym.runtime.rewind",
+    "unigym.runtime.rewind.**",
 ]
 
 [[tool.importlinter.contracts]]

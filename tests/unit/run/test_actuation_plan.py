@@ -144,28 +144,6 @@ def test_plan_accepts_direct_drive_laws_on_mujoco_family(target, law):
     assert [row.group.law for row in plans["arm"]] == [law]
 
 
-@pytest.mark.parametrize("backend", ["isaaclab2", "isaaclab3_physx", "isaaclab3_newton"])
-@pytest.mark.parametrize(
-    "law",
-    ["computed_torque_pd", "direct_torque", "direct_velocity"],
-)
-def test_plan_backend_gate_rejects_non_standard_laws(backend, law):
-    """IsaacLab support is standard_pd only; direct drive is not faked."""
-    spec = ArticulationConfig(
-        name="g1",
-        joints=(JointConfig("shoulder"),),
-        actuation=(_group(law=law, joints=("shoulder",)),),
-    )
-
-    with pytest.raises(ActuationError, match="not supported by backend"):
-        build_actuation_plans(
-            (spec,),
-            {"g1": _profile("g1")},
-            _spec(_action("g1", "g1", ("shoulder",))),
-            backend,
-        )
-
-
 def test_plan_backend_gate_accepts_mujoco_family_non_standard_laws():
     """mujoco/mjwarp accept computed_torque_pd and native_servo plans."""
     ct = ArticulationConfig(
@@ -189,7 +167,7 @@ def test_plan_backend_gate_accepts_mujoco_family_non_standard_laws():
             _action("arm", "arm", ("shoulder",)),
             _action("hand", "hand", ("finger",)),
         ),
-        "mjwarp",
+        "mujoco",
     )
 
     assert {name: row.group.law for name, rows in plans.items() for row in rows} == {

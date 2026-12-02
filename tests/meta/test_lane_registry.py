@@ -241,20 +241,6 @@ def test_lane_pytest_args_are_non_empty_string_lists(registry):
     assert not offenders, f"lanes with invalid pytest_args: {offenders}"
 
 
-def test_isaaclab2_lane_requires_strict_test_packs(registry):
-    """The IsaacLab 2 lane fails when its declared test pack is absent."""
-    lane = _tables(registry, "lanes").get("isaaclab2")
-    assert lane is not None, "registry must declare the isaaclab2 lane"
-    assert "--strict-test-packs" in lane.get("pytest_args", [])
-
-
-def test_isaaclab3_physx_lane_requires_strict_test_packs(registry):
-    """The PhysX lane fails when its declared Cartpole pack is absent."""
-    lane = _tables(registry, "lanes").get("isaaclab3_physx")
-    assert lane is not None, "registry must declare the isaaclab3_physx lane"
-    assert "--strict-test-packs" in lane.get("pytest_args", [])
-
-
 def test_variant_lanes_reference_a_primary_lane_with_identical_selectors(registry):
     """A variant lane reuses one primary lane's ownership, not a second copy."""
     lanes = _tables(registry, "lanes")
@@ -285,18 +271,6 @@ def test_nightly_lanes_reference_declared_lanes(registry):
     assert isinstance(value, list) and value, "nightly.lanes must be a non-empty list"
     offenders = [item for item in value if not isinstance(item, str) or item not in lanes]
     assert not offenders, f"nightly lanes missing or undeclared: {offenders}"
-
-
-def test_nightly_includes_isaaclab3_physx(registry):
-    """The PhysX IsaacLab 3 lane has a nightly self-hosted job."""
-    nightly = _nested_table(registry, "nightly")
-    value = nightly.get("lanes")
-    assert isinstance(value, list), "nightly.lanes must be a list"
-    assert "isaaclab3_physx" in value
-    assert "isaaclab3_newton" not in value
-    newton = _tables(registry, "lanes").get("isaaclab3_newton")
-    assert newton is not None
-    assert "--strict-test-packs" not in newton.get("pytest_args", [])
 
 
 def test_nightly_includes_c1_variant_lanes(registry):

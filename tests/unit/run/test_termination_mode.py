@@ -27,7 +27,7 @@ def _cfg(**overrides):
     cfg = {
         "run_name": "r",
         "seed": 7,
-        "env": {"backend": "isaaclab2", "num_envs": 1},
+        "env": {"backend": "mujoco", "num_envs": 1},
         "collect": {"steps": 1},
         "articulations": [
             {"name": "arm", "joints": [{"name": "shoulder"}, {"name": "elbow"}]},

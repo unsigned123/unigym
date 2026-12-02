@@ -668,10 +668,6 @@ def test_action_routing_source_has_no_action_specific_face_terminology():
         "unigym/runner/sync.py",
         "unigym/robots/base.py",
         "unigym/world.py",
-        "unigym/backends/shared/mjfamily/articulation_actions.py",
-        "unigym/backends/shared/mjfamily/articulation_runtime.py",
-        "unigym/backends/isaaclab2/env.py",
-        "unigym/backends/isaaclab2/articulation_runtime.py",
     )
     forbidden = (
         "action_face",
