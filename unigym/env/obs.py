@@ -591,12 +591,14 @@ def _robot_entries(
     name: str,
     full_joint_names: Sequence[str],
     policy_joint_names: Sequence[str],
+    *,
+    include_applied_torque: bool,
 ) -> dict[str, ObservationSpec]:
     full = tuple(str(n) for n in full_joint_names)
     policy = tuple(str(n) for n in policy_joint_names) or full
     prefix = f"articulation/{name}"
     p = len(policy)
-    return {
+    entries = {
         f"{prefix}/joint_pos": ObservationSpec(
             f"{prefix}/joint_pos",
             (p,),
@@ -625,14 +627,6 @@ def _robot_entries(
             unit="rad/s",
             source="robot",
             record=False,
-        ),
-        f"{prefix}/applied_torque": ObservationSpec(
-            f"{prefix}/applied_torque",
-            (p,),
-            "f32",
-            joint_names=policy,
-            unit="N·m",
-            source="robot",
         ),
         f"{prefix}/gravity_b": ObservationSpec(
             f"{prefix}/gravity_b", (3,), "f32", unit="g", frame="base", source="computed"
@@ -665,6 +659,16 @@ def _robot_entries(
             record=False,
         ),
     }
+    if include_applied_torque:
+        entries[f"{prefix}/applied_torque"] = ObservationSpec(
+            f"{prefix}/applied_torque",
+            (p,),
+            "f32",
+            joint_names=policy,
+            unit="N·m",
+            source="robot",
+        )
+    return entries
 
 
 def build_observation_schema(
@@ -676,6 +680,7 @@ def build_observation_schema(
     objects: Mapping[str, Sequence[str]] | None = None,
     cameras: Mapping[str, Mapping[str, tuple[tuple[int, ...], str]]] | None = None,
     sites: Iterable[str] = (),
+    include_applied_torque: bool = True,
 ) -> ObservationSchema:
     """Assemble the run's observation schema from the declared sources.
 
@@ -693,6 +698,7 @@ def build_observation_schema(
                 name,
                 full_joint_names[name],
                 policy_names.get(name, full_joint_names[name]),
+                include_applied_torque=include_applied_torque,
             )
         )
     contact_table = contacts or {}

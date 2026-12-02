@@ -601,6 +601,7 @@ markers = [
     "domain_query: runtime-query contract and facade tests",
     "domain_evaluation: read-only live evaluation-context tests",
     "domain_packs: stored pack model and pack-set index tests",
+    "domain_env: engine-neutral environment adapter tests",
     "backend_agnostic: tests that do not target one specific backend",
     "backend_mujoco: MuJoCo backend tests",
     "backend_mjwarp: MuJoCo Warp backend tests",

@@ -50,6 +50,7 @@ UNIT_DOMAIN_MARKERS: dict[str, str] = {
     "query": "domain_query",
     "evaluation": "domain_evaluation",
     "packs": "domain_packs",
+    "env": "domain_env",
 }
 
 BACKEND_MARKERS: dict[str, str] = {
