@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from unigym.sink import Sink
     from unigym.run.spec import RunConfig
     from unigym.runner.sync_config import SyncConfig
-    from unigym.runtime.bridge import Bridge, MetricsSource
+    from unigym.runtime.bridge import Bridge, MetricsSource, _CameraManagerFace
 
     from ._shared import RunEnv
 
@@ -33,7 +33,7 @@ def _build_bridge_and_wiring(
     backend_label: str,
     env: RunEnv,
     adapter: Adapter,
-    camera_manager: object | None,
+    camera_manager: _CameraManagerFace | None,
     out_dir: str,
     metrics_source: MetricsSource | None,
     sink: Sink,

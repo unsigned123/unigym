@@ -16,7 +16,7 @@ from unigym._typing import JsonValue
 from unigym.errors import ConfigError
 
 if TYPE_CHECKING:
-    from unigym.runtime.bridge import Bridge, MetricsSource
+    from unigym.runtime.bridge import Bridge, MetricsSource, _CameraManagerFace
     from unigym.runtime.metrics import StepClock
 
 __all__ = ["BridgeConfig", "build_bridge", "parse_bridge_config"]
@@ -88,7 +88,7 @@ def build_bridge(
     run_name: str,
     config_path: str,
     out_dir: str,
-    camera_manager: object | None,
+    camera_manager: _CameraManagerFace | None,
     observation_keys: Sequence[str],
     metrics_source: MetricsSource | None,
     env: StepClock | None,

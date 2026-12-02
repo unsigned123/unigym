@@ -17,7 +17,6 @@ GPU item shares probe_cli.nvidia_rows (single source).  Stdlib + yaml.
 from __future__ import annotations
 
 import datetime
-import fnmatch
 import glob
 import importlib.util
 import json
@@ -31,29 +30,17 @@ from pathlib import Path
 import yaml
 
 from unigym import executors as ex
-from unigym.capabilities.traits import MJWARP_BACKEND
 from unigym.scripts import spawn_spec as ss
 
 _PROBE_TIMEOUT = 60.0  # isaaclab lazy import must not wake Kit
-_WHITELIST = frozenset({"unigym", "mujoco", "isaaclab", "torch", "warp", "mujoco_warp"})
+_WHITELIST = frozenset({"unigym", "mujoco", "torch"})
 #: canonical env backend -> the Python module its executor must import.
-#: The three IsaacLab backends share the ``isaaclab`` module root.
-_BACKEND_MODULES = {
-    "mujoco": "mujoco",
-    "mjwarp": "mujoco_warp",
-    "isaaclab2": "isaaclab",
-    "isaaclab3_physx": "isaaclab",
-    "isaaclab3_newton": "isaaclab",
-}
-#: Legacy ``backends:`` binding keys from a pre-canonical unigym.local.yaml
-#: still name the family ("isaaclab").  Keep diagnosing them via the shared
-#: module root -- an explicit fallback, never an env backend choice.
-_FAMILY_BINDING_MODULES = {"isaaclab": "isaaclab"}
+_BACKEND_MODULES = {"mujoco": "mujoco"}
 
 
 def _backend_module(backend: str) -> str | None:
-    """Canonical backend (or legacy family binding key) -> import module."""
-    return _BACKEND_MODULES.get(backend) or _FAMILY_BINDING_MODULES.get(backend)
+    """Canonical backend -> import module (unknown names are not probed)."""
+    return _BACKEND_MODULES.get(backend)
 
 
 #: extra -> its runtime import names (find_spec only -- doctor imports
@@ -67,7 +54,6 @@ _EXTRA_MODULES = {
     "media": ("av", "aiortc"),
     "agentmcp": ("mcp",),
     "usd": ("pxr",),
-    "warp": ("mujoco_warp", "warp"),
     "dev": ("pytest", "ruff", "pre_commit", "importlinter", "radon"),
 }
 
@@ -143,29 +129,6 @@ def run_probe(
     return False, " | ".join(tail) or f"exit {r.returncode}"
 
 
-def _warp_lane_diag() -> ex.Diag:
-    """The ``backends.mjwarp`` row for a lane no executor is bound to.
-
-    A bound lane is already covered by :func:`executor_diags` (the real
-    import probe there).  The unbound row reports the registry probe's
-    version, or the fail-fast reason + install hint when the stack is
-    absent (never a silent fallback).
-    """
-    from unigym.capabilities.selection import BackendSelectionError, select_backend
-    from unigym.capabilities.versions import mujoco_version, mujoco_warp_version
-
-    try:
-        select_backend("mjwarp")
-    except BackendSelectionError as err:
-        return ex.Diag("backends.mjwarp", "warn", err.error, err.hint)
-    mw = mujoco_warp_version()
-    mj = mujoco_version()
-    detail = f"mujoco-warp {mw[0]}.{mw[1]}" if mw else "mujoco-warp"
-    if mj:
-        detail += f", mujoco {mj[0]}.{mj[1]}"
-    return ex.Diag("backends.mjwarp", "ok", detail)
-
-
 def executor_diags(cfg: dict, run_probe=run_probe) -> list[ex.Diag]:
     """Static checks + import probes for every executor, per bound backend."""
     table, binding = ex.resolve_executors(cfg)
@@ -202,8 +165,6 @@ def executor_diags(cfg: dict, run_probe=run_probe) -> list[ex.Diag]:
                 f"backends.{backend} (unigym doctor --suggest)",
             )
         )
-    if MJWARP_BACKEND not in binding:
-        out.append(_warp_lane_diag())
     return out
 
 
@@ -366,40 +327,18 @@ def discover(cfg: dict) -> dict:
         for p in glob.glob(os.path.expanduser(g)):
             add(p, "venv")
     for info in pythons.values():
-        for m in ("unigym", "mujoco", "isaaclab"):  # carrier-decisive first
+        for m in ("unigym", "mujoco"):
             info["has"][m] = _import_ok(info["python"], m)
         # torch is informational (scoring only) -- skip the ~5s import on
         # envs that cannot be carriers anyway (no unigym).
         info["has"]["torch"] = (
             _import_ok(info["python"], "torch") if info["has"]["unigym"] else False
         )
-        # the MuJoCo Warp backend carrier: probe only where the
-        # base mujoco stack exists (mujoco_warp imports mujoco + warp).
-        info["has"]["mujoco_warp"] = (
-            _import_ok(info["python"], "mujoco_warp")
-            if info["has"].get("unigym") and info["has"].get("mujoco")
-            else False
-        )
-    images = sorted(
-        {
-            ln.strip()
-            for ln in (
-                _run(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"]) or ""
-            ).splitlines()
-            if ln.strip()
-            and "<none>" not in ln
-            and any(fnmatch.fnmatch(ln.strip(), p) for p in ("isaac-lab*", "*uni*"))
-        }
-    )
-    return {"pythons": sorted(pythons.values(), key=lambda x: x["python"]), "images": images}
+    return {"pythons": sorted(pythons.values(), key=lambda x: x["python"])}
 
 
 def render_suggestion(cfg: dict, findings: dict) -> str:
-    """findings -> yaml fragment (PURE; the isaaclab carrier is a host env
-    ONLY if it actually imports isaaclab -- otherwise the docker image)."""
-    images = list(findings["images"])
-    if cfg.get("image") in images:  # continuity: keep the pinned image
-        images = [cfg["image"]] + [i for i in images if i != cfg["image"]]
+    """findings -> yaml fragment for the one canonical MuJoCo backend."""
 
     def qualified(needs: tuple[str, ...]) -> list[dict]:
         cands = [p for p in findings["pythons"] if all(p["has"].get(m) for m in needs)]
@@ -416,42 +355,19 @@ def render_suggestion(cfg: dict, findings: dict) -> str:
         "# (review, then: unigym doctor --suggest --write)",
         "executors:",
     ]
-    backends: list[tuple[str, str, str]] = []
-
-    def host(needs: tuple[str, ...], backend: str, why: str) -> None:
-        cands = qualified(needs)
-        if not cands:
-            lines.append(
-                f"  # hint: no python with {'+'.join(needs)} found" " -- install them, then rerun"
-            )
-            return
-        p = cands[0]
-        n = ename(p["python"])
-        if f"  {n}:" not in "\n".join(lines):
-            lines.append(f"  {n}: {{kind: host, python: {p['python']}}}")
-        backends.append((backend, n, f"{why} ({p['source']})"))
-
-    host(("unigym", "mujoco"), "mujoco", "imports unigym+mujoco")
-    host(("unigym", "mujoco", "mujoco_warp"), "mjwarp", "imports unigym+mujoco_warp")
-    if qualified(("unigym", "isaaclab")):
-        host(("unigym", "isaaclab"), "isaaclab2", "imports unigym+isaaclab")
-    elif images:
-        lines.append(f"  docker_il: {{kind: docker, image: {images[0]}}}")
-        n_probed = sum(1 for p in findings["pythons"] if p["has"].get("unigym"))
-        backends.append(
-            (
-                "isaaclab2",
-                "docker_il",
-                f"docker image (probed {n_probed} unigym env(s), " "none imports isaaclab)",
-            )
-        )
-    else:
-        lines.append(
-            "  # hint: no isaaclab carrier -- no env imports it and" " no isaac-lab* image"
-        )
-    if backends:
-        lines.append("backends:")
-        lines += [f"  {b}: {n}   # {why}" for b, n, why in backends]
+    cands = qualified(("unigym", "mujoco"))
+    if not cands:
+        lines.append("  # hint: no python with unigym+mujoco found -- install them, then rerun")
+        return "\n".join(lines) + "\n"
+    p = cands[0]
+    n = ename(p["python"])
+    lines.append(f"  {n}: {{kind: host, python: {p['python']}}}")
+    lines.extend(
+        [
+            "backends:",
+            f"  mujoco: {n}   # imports unigym+mujoco ({p['source']})",
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 

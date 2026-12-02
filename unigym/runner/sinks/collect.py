@@ -53,7 +53,6 @@ if TYPE_CHECKING:
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
     from unigym.logger import DataCollectLogger
-    from unigym.runtime.rewind_providers import CollectSinkProvider
     from unigym.sink import Sink
 
 # extra key -> standardized shard-column key (for the writer).  The
@@ -258,13 +257,6 @@ class CollectSink:
         self.n_episodes = self.num_envs  # initial batch
         self.last_language = [""] * self.num_envs  # cached between lang_interval steps
         self._t0 = time.time()
-
-    @property
-    def rewind_provider(self) -> CollectSinkProvider:
-        """The canonical collect provider wrapper (name ``episode_runner``)."""
-        from unigym.runtime.rewind_providers import CollectSinkProvider
-
-        return CollectSinkProvider(self)
 
     def _adopt_view(self, view: EnvView | None) -> None:
         """Cache control rows and body-control facts from the first live view.

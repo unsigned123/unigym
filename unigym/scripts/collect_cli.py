@@ -35,12 +35,10 @@ Reset policy (yaml ``runner:`` section, optional):
                                          # accepts a callable injection seam
 
 Backend dispatch: the yaml ``env.backend`` key selects the collection backend
-(required, canonical only); the backend is built through
-``unigym.env.backends.build_env_backend(...)`` (now called from
-``unigym.run._build.build_live`` -- the one construction point) and only
-talks to the engine
-through the EnvBackend contract (docs/contracts/backend_contract.md).  All isaaclab
-imports stay inside the isaaclab branch so other backends never touch the kit.
+(required, canonical only; ``mujoco`` is the sole N1 backend); the env is
+composed by ``unigym.run._build.build_live`` through
+``unigym.env.backends.build_neutral_env`` and talks to the engine only through
+the neutral backend contract (docs/contracts/backend_contract.md).
 """
 
 from __future__ import annotations
@@ -193,78 +191,6 @@ parser.add_argument(
     "does not advance until `unigym resume` or "
     "`unigym step` (release: `unigym debug --pause` "
     "sets this)",
-)
-# trace replay (debug toolkit B; docs/contracts/trace_contract.md §7)
-parser.add_argument(
-    "--replay",
-    type=str,
-    default=None,
-    help="replay a trace bundle into this run: the recorded "
-    "action sequence drives the rollout (toolkit B; "
-    "contract §7).  Combine with the trace record CLI "
-    "for the determinism closed loop",
-)
-parser.add_argument(
-    "--replay_mode",
-    "--replay-mode",
-    dest="replay_mode",
-    choices=["action", "obs"],
-    default="action",
-    help="action (default): recorded raw replaces the "
-    "adapter output before postprocess, physics runs "
-    "live | obs: recorded policy frame feeds act, the "
-    "LIVE raw is compared against the trace "
-    "(downstream regression; physics bypassed in the "
-    "information loop)",
-)
-parser.add_argument(
-    "--replay_key",
-    "--replay-key",
-    dest="replay_key",
-    type=str,
-    default=None,
-    help="trace segment feeding the raw face (default "
-    "action/raw; e.g. action/wbc_raw for imported HA "
-    "traces)",
-)
-parser.add_argument(
-    "--replay_strict",
-    "--replay-strict",
-    dest="replay_strict",
-    action="store_true",
-    help="fail fast on in-stride holds (record stride > 1) " "instead of WARN",
-)
-parser.add_argument(
-    "--replay_freeze_rng",
-    "--replay-freeze-rng",
-    dest="replay_freeze_rng",
-    action="store_true",
-    help="re-seed the global rng faces from the trace "
-    "manifest seed (opt-in: adapter rng is outside "
-    "the determinism guarantee face by default, "
-    "contract §7.4)",
-)
-# director mode (docs/contracts/director_contract.md) -- the ONLY
-# opt-in face: without it no Director exists, direct.* commands are
-# rejected fail-fast, and the model is byte-identical (contract §0.3)
-parser.add_argument(
-    "--direct",
-    action="store_true",
-    help="mount the director (direct.* command family): "
-    "teleport/setvel/contact-override/attach/virtual "
-    "gripper.  Integrity guard: runs started WITHOUT "
-    "--direct reject director commands and "
-    "directed episodes are labelled in the run facts",
-)
-# watchers (docs/contracts/watchers_contract.md): born-armed
-# predicate pack -- every run also streams events.jsonl regardless.
-parser.add_argument(
-    "--watch",
-    type=str,
-    default=None,
-    help="arm watchers from a yaml pack at start "
-    "(born-armed; docs/designs/watchers.md §8.6).  "
-    "Live management: unigym watch <run> add|list|...",
 )
 parser.add_argument(
     "--serve_frame_mb",
@@ -523,26 +449,8 @@ def main():
     engine = run.runner
     if not isinstance(engine, SyncRunner):
         raise RuntimeError(f"collect_cli built {type(engine).__name__}, expected the sync runner")
-    # rewind face (Round B B1): snapshot/rewind/snapshots handlers on the
-    # bridge dispatch table; the two-level gate (backend SNAPSHOT trait +
-    # adapter rewindable) fails fast at command time with {error, hint}.
-    # v057 providers: the sink facilities' open-episode state joins every
-    # checkpoint payload and is restored fail-fast with the engine+adapter
-    from unigym.runtime.rewind import attach as attach_rewind
-
-    attach_rewind(
-        run.bridge,
-        env=run.env,
-        adapter=engine.adapter,
-        engine=engine,
-        backend_label=spec.backend,
-        providers=engine.rewind_providers,
-    )
     try:
         engine.run(stop_when=engine.stop_when)
-        if engine.replay is not None:
-            for line in engine.replay.report_lines():
-                print(line, flush=True)
     finally:
         # normal path: on_run_end already closed the worker (idempotent);
         # exception path: still DONE + unlink so no zombie segment is left

@@ -1345,7 +1345,7 @@ class Bridge:
         without specs publish every tick.
         """
         for s in self._specs():
-            if s.name == self.camera:
+            if getattr(s, "name", None) == self.camera:
                 try:
                     return max(1, int(getattr(s, "interval", 1)))
                 except (TypeError, ValueError):
@@ -1371,7 +1371,7 @@ class Bridge:
             except Exception:  # noqa: BLE001 (status face)
                 return None
         for s in self._specs():
-            if s.name == self.camera:
+            if getattr(s, "name", None) == self.camera:
                 tf = getattr(s, "target_fps", None)
                 if tf:
                     return float(tf)
@@ -1742,7 +1742,7 @@ class Bridge:
         Specs without geometry (test doubles) honestly report none.
         """
         for s in self._specs():
-            if s.name == name:
+            if getattr(s, "name", None) == name:
                 w, h, f = (
                     getattr(s, "width", None),
                     getattr(s, "height", None),
@@ -1789,9 +1789,10 @@ class Bridge:
             raise MissingExtraError("PIL.Image", "record", "image capture") from exc
         arr = np.asarray(payload)
         if arr.ndim == 2:  # (H, W) int id buffer safety
-            from unigym.cameras.geomflags import colorize_seg
-
-            arr = colorize_seg(arr)
+            raise NotImplementedError(
+                "segmentation colorization was removed with the camera stack; "
+                "capture an RGB frame instead"
+            )
         Image.fromarray(np.ascontiguousarray(arr)).save(path)
         return path
 

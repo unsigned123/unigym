@@ -60,9 +60,7 @@ if TYPE_CHECKING:
     from unigym.env.backends.base import EnvBackend
     from unigym.io.writer import ShardWriter
     from unigym.logger import DataCollectLogger
-    from unigym.recorder import Recorder
     from unigym.runtime.controllers import ControlRuntime
-    from unigym.runtime.rewind_providers import RewindStateProvider
     from unigym.sink import Sink
     from unigym.terminations.composite import TerminationGroup
 
@@ -165,8 +163,12 @@ def _adapter_joint_targets_for(
     if not controls:
         return None
     if partitions is not None:
+        if name is None:
+            raise ValueError(
+                "cannot resolve the adapter's joint targets: the adapter has no " "registry name"
+            )
         if name in partitions:
-            return _normalize_joint_targets(partitions[name], str(name))
+            return _normalize_joint_targets(partitions[name], name)
         raise ValueError(
             f"adapter {name!r} has no entry in the adapter joint-target "
             f"partitions (declared adapters: {sorted(partitions)})"
@@ -292,9 +294,9 @@ class SyncRunner:
         sink: Sink,
         writer: ShardWriter,
         logger: DataCollectLogger,
-        recorder: Recorder,
+        recorder: object | None,
         values: ValueStore,
-        rewind_providers: list[RewindStateProvider],
+        rewind_providers: list[object],
         stop_when: Callable[[], bool] | None,
         run_identity: RunIdentity,
         adapter_groups: Mapping[str, Sequence[tuple[str, str]]],
@@ -358,8 +360,8 @@ class SyncRunner:
         values: ValueStore | None = None,
         writer: ShardWriter | None = None,
         logger: DataCollectLogger | None = None,
-        recorder: Recorder | None = None,
-        rewind_providers: list[RewindStateProvider] | None = None,
+        recorder: object | None = None,
+        rewind_providers: list[object] | None = None,
         stop_when: Callable[[], bool] | None = None,
         run_identity: RunIdentity | None = None,
     ):
@@ -405,7 +407,7 @@ class SyncRunner:
         # per-tick iteration state that must survive across tick() calls
         # (the former run()-local ``cmd`` / ``obs_frame`` pair)
         self._started = False
-        self._cmd = None
+        self._cmd: torch.Tensor | None = None
         self._obs_frame = None
         # episode facts: per-env reset sample/legality and the run identity
         # (stamped on the env by the run build).  The env is the single owner
@@ -771,6 +773,12 @@ class SyncRunner:
             return declared
         return callable(getattr(self.sink, "on_reset", None))
 
+    def _require_sink(self) -> Sink:
+        """The consumer sink; every live rollout path needs one."""
+        if self.sink is None:
+            raise RuntimeError("SyncRunner has no sink")
+        return self.sink
+
     def _notify_reset(self, due: torch.Tensor) -> None:
         """Call ``ResetAwareSink.on_reset`` after a real reset chain."""
         fn = getattr(self.sink, "on_reset", None)
@@ -781,13 +789,11 @@ class SyncRunner:
         """Build the tick's one read-only boundary view for these facts."""
         env = self.env
 
-        def _query_factory():
-            try:
-                return env.query
-            except AttributeError as exc:
-                raise NotImplementedError(
-                    f"backend {type(env).__name__!r} has no runtime query"
-                ) from exc
+        def _query_factory() -> object:
+            query = getattr(env, "query", None)
+            if query is None:
+                raise NotImplementedError(f"backend {type(env).__name__!r} has no runtime query")
+            return query
 
         return EnvView(
             record=record,
@@ -823,7 +829,13 @@ class SyncRunner:
     def _effective_command(self, cmd):
         """The archived command: sampler output or the adapter's self-command."""
         if cmd is None and bool(getattr(self.adapter, "generates_command", False)):
-            return self.adapter.last_command
+            last = getattr(self.adapter, "last_command", None)
+            if last is None:
+                raise RuntimeError(
+                    f"adapter {type(self.adapter).__name__!r} generates commands "
+                    "but published no last_command"
+                )
+            return last
         return cmd
 
     def _close_boundary(self, view: EnvView, bundle: dict) -> None:
@@ -865,7 +877,7 @@ class SyncRunner:
             cmd=bundle["cmd"],
             reset_state=bundle["reset_state"],
         )
-        self.sink.on_episode_end(due, bundle)
+        self._require_sink().on_episode_end(due, bundle)
         if self.sampler is not None:
             on_episode_end = getattr(self.sampler, "on_episode_end", None)
             if callable(on_episode_end):
@@ -942,6 +954,8 @@ class SyncRunner:
                     f"policy binding sets one; the command clock needs an "
                     f"explicit policy period"
                 )
+            if cmd is None:
+                raise RuntimeError("command sampler produced no initial command buffer")
             cmd = sampler.update(policy_dt, cmd)
         # 5b) command/prev_action injection AFTER the sampler update: the
         # observation always carries the post-sampler command, never the
@@ -1041,7 +1055,7 @@ class SyncRunner:
                 "step": step_ctx,
             }
             try:
-                self.sink.on_step(t, bundle)
+                self._require_sink().on_step(t, bundle)
             except RewindBoundary as rb:
                 # rewind boundary (Round B B1): close the boundary view FIRST,
                 # then drop the rest of this iteration (episode-end + reset
@@ -1109,7 +1123,7 @@ class SyncRunner:
             # on_episode_end, closed before the reset chain and on_step_end.
             self._close_boundary(view, bundle)
 
-        self.sink.on_step_end(t, bundle)
+        self._require_sink().on_step_end(t, bundle)
         self._obs_frame = obs_frame
         self._cmd = cmd
         return StepResult(
@@ -1138,7 +1152,7 @@ class SyncRunner:
                 break
             self.tick()
 
-        return self.sink.on_run_end()
+        return self._require_sink().on_run_end()
 
     def terminate(
         self,
