@@ -1,4 +1,4 @@
-"""Scene-builder coverage for ``mujoco_next``.
+"""Scene-builder coverage for ``mujoco``.
 
 These are backend-lane tests: they exercise the private builder only through the
 public ``MujocoScene.from_descriptions`` surface and prove multi-articulation,
@@ -16,7 +16,7 @@ import pytest
 
 from unigym.assets.asset_ref import AssetRef
 from unigym.backend_contract import UnknownEntityError
-from unigym.backends.mujoco_next import (
+from unigym.backends.mujoco import (
     MujocoBackend,
     MujocoScene,
     UnsupportedSceneFeature,
@@ -727,12 +727,12 @@ def test_unsupported_scene_features_fail_with_field_and_feature(tmp_path: Path) 
 
 
 def test_builder_stays_private() -> None:
-    import unigym.backends.mujoco_next as package
-    from unigym.backends.mujoco_next import _builder
+    import unigym.backends.mujoco as package
+    from unigym.backends.mujoco import _builder
 
     assert "_MjSpecBuilder" not in package.__all__
     assert not hasattr(package, "_MjSpecBuilder")
     assert _builder.__all__ == []
     assert hasattr(_builder, "_MjSpecBuilder")
     with pytest.raises(ImportError):
-        from unigym.backends.mujoco_next import _MjSpecBuilder  # noqa: F401
+        from unigym.backends.mujoco import _MjSpecBuilder  # noqa: F401

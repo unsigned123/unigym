@@ -154,7 +154,7 @@ def _native_target_kind(model: mujoco.MjModel, actuator: int) -> NativeTargetKin
     gain_scale = float(model.actuator_gainprm[actuator, 0])
     if gain != int(mujoco.mjtGain.mjGAIN_FIXED):
         raise BackendInvariantError(
-            "the mujoco_next backend supports only fixed-gain actuators; "
+            "the mujoco backend supports only fixed-gain actuators; "
             f"actuator id {actuator} has gain type {gain}"
         )
     if bias == int(mujoco.mjtBias.mjBIAS_NONE):
@@ -176,7 +176,7 @@ def _native_target_kind(model: mujoco.MjModel, actuator: int) -> NativeTargetKin
             if velocity_coeff != 0.0 and position_coeff == 0.0 and gain_scale == -velocity_coeff:
                 return "velocity"
     raise BackendInvariantError(
-        "the mujoco_next backend supports only native position, velocity or "
+        "the mujoco backend supports only native position, velocity or "
         f"torque actuators; actuator id {actuator} has gain type {gain}, "
         f"bias type {bias}, gainprm[0] {gain_scale!r} and "
         f"biasprm {[float(value) for value in model.actuator_biasprm[actuator, :3]]!r}"
@@ -202,19 +202,19 @@ def _native_map(
         transmission = int(model.actuator_trntype[actuator])
         if transmission != int(mujoco.mjtTrn.mjTRN_JOINT):
             raise BackendInvariantError(
-                "the mujoco_next backend supports only joint-transmission "
+                "the mujoco backend supports only joint-transmission "
                 f"actuators; actuator {name!r} uses transmission {transmission}"
             )
         joint_id = int(model.actuator_trnid[actuator, 0])
         joint_name = joint_name_by_id.get(joint_id)
         if joint_name is None:
             raise BackendInvariantError(
-                "the mujoco_next backend requires actuators to target a declared "
+                "the mujoco backend requires actuators to target a declared "
                 f"scalar joint; actuator {name!r} targets joint id {joint_id}"
             )
         if int(model.actuator_ctrlnum[actuator]) != 1:
             raise BackendInvariantError(
-                "the mujoco_next backend supports only single-input actuators; "
+                "the mujoco backend supports only single-input actuators; "
                 f"actuator {name!r} has {int(model.actuator_ctrlnum[actuator])} ctrl inputs"
             )
         target_kind = _native_target_kind(model, actuator)

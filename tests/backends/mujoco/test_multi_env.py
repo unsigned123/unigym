@@ -1,4 +1,4 @@
-"""Multi-environment behaviour of the real ``mujoco_next`` backend.
+"""Multi-environment behaviour of the real ``mujoco`` backend.
 
 The neutral contract's multi-env semantics are proved cross-backend in
 ``tests/conformance/test_backend_contract_fake.py``.  This module proves that
@@ -22,7 +22,7 @@ from unigym.backend_contract import (
     CapabilityNotSupported,
     InvalidBackendRequest,
 )
-from unigym.backends.mujoco_next import MujocoBackend, MujocoScene
+from unigym.backends.mujoco import MujocoBackend, MujocoScene
 from unigym.scenes.articulation import ArticulationConfig
 from unigym.scenes.scene_ir import Scene
 
@@ -40,7 +40,7 @@ def _scene(tmp_path: Path) -> MujocoScene:
         model=AssetRef(mjcf=str(path)),
         root="free",
     )
-    return MujocoScene.from_descriptions(Scene(name="mujoco_next"), [articulation])
+    return MujocoScene.from_descriptions(Scene(name="mujoco"), [articulation])
 
 
 @pytest.fixture

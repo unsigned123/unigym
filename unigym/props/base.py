@@ -48,8 +48,10 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+
+from unigym._typing import JsonValue
 from typing import TYPE_CHECKING, Any, Callable, Protocol, cast, runtime_checkable
 
 if TYPE_CHECKING:
@@ -192,6 +194,7 @@ class PropConfig:
 
     def __post_init__(self) -> None:
         """Validate only the declared camera tuple."""
+        self._contact_sensor = False
         self.cameras = validate_cameras(self.cameras, owner=f"prop {self.name!r}", world=False)
 
 
@@ -708,7 +711,7 @@ class PropManager:
 
     def __init__(
         self,
-        config: dict,
+        config: Mapping[str, JsonValue],
         num_envs: int,
         env_spacing: float,
         device: str = "cpu",

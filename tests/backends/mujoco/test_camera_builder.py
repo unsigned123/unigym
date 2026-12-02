@@ -1,4 +1,4 @@
-"""Declared-camera builder coverage for the ``mujoco_next`` backend."""
+"""Declared-camera builder coverage for the ``mujoco`` backend."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import pytest
 
 from unigym.assets.asset_ref import AssetRef
 from unigym.backend_contract import BackendInvariantError, UnknownEntityError
-from unigym.backends.mujoco_next import MujocoScene, UnsupportedSceneFeature
-from unigym.backends.mujoco_next.camera import MujocoCameraDescriptor
+from unigym.backends.mujoco import MujocoScene, UnsupportedSceneFeature
+from unigym.backends.mujoco.camera import MujocoCameraDescriptor
 from unigym.camera_contract import CameraConfig, CameraStream
 from unigym.core.quat import camera_isaac_to_mujoco
 from unigym.props.base import PropConfig

@@ -26,7 +26,7 @@ The module is torch-only so it is importable without a simulator.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -37,6 +37,8 @@ from unigym._typing import JsonValue
 
 if TYPE_CHECKING:
     from unigym.values import ValuePublisher
+
+DetailProvider = Callable[[], Sequence[Mapping[str, object]] | None]
 
 __all__ = [
     "CameraObs",
@@ -454,6 +456,8 @@ class ContactObs(_View):
         per-contact face answers ``None`` here, and an explicit capability
         failure from a declared detail provider propagates only to this call.
         """
+        if self.name is None:
+            return None
         return self._snapshot.contact_detail(self.name)
 
 
@@ -558,8 +562,11 @@ class _SlotObs(_View):
     def value(self) -> torch.Tensor | None:
         return self._optional(self.SLOT)
 
-    def __getitem__(self, index: object) -> torch.Tensor:
-        return self.value[index]
+    def __getitem__(self, index: int | slice) -> torch.Tensor:
+        value = self.value
+        if value is None:
+            raise ObsContractError(f"observation slot {self.SLOT!r} is absent")
+        return value[index]
 
     def __bool__(self) -> bool:
         return self.value is not None
@@ -768,7 +775,7 @@ class ObsSnapshot:
         device: str | torch.device,
         t: int = 0,
         details: Mapping[str, list[dict]] | None = None,
-        detail_providers: Mapping[str, object] | None = None,
+        detail_providers: Mapping[str, DetailProvider] | None = None,
     ):
         self._values = MappingProxyType(dict(values))
         self.schema = schema
@@ -936,7 +943,7 @@ class ObservationRegistry:
         self.t = 0
         self._values: dict[str, torch.Tensor] = {}
         self._details: dict[str, list[dict]] = {}
-        self._detail_providers: dict[str, object] = {}
+        self._detail_providers: dict[str, DetailProvider] = {}
         self._validate_selected_values()
 
     def _validate_selected_values(self) -> None:
@@ -984,7 +991,7 @@ class ObservationRegistry:
     def set_contact_detail(self, name: str, records: Sequence[Mapping]) -> None:
         self._details[name] = [dict(item) for item in records]
 
-    def set_contact_detail_provider(self, name: str, provider) -> None:
+    def set_contact_detail_provider(self, name: str, provider: DetailProvider) -> None:
         """Register a lazy per-contact detail provider (explicit access only)."""
         self._detail_providers[name] = provider
 
@@ -1083,10 +1090,24 @@ class ObservationRegistry:
 
     def restore_rewind_state(self, state: Mapping[str, object]) -> None:
         """Restore a :meth:`rewind_state` payload verbatim."""
-        self.t = int(state.get("t", 0))
+        raw_t = state.get("t", 0)
+        if isinstance(raw_t, bool) or not isinstance(raw_t, int):
+            raise TypeError(f"rewind state 't' must be an int, got {type(raw_t).__name__}")
+        self.t = raw_t
+        values = state.get("values")
+        if values is not None and not isinstance(values, Mapping):
+            raise TypeError("rewind state 'values' must be a mapping")
         self._values.clear()
-        self._values.update(dict(state.get("values") or {}))
+        for key, value in (values or {}).items():
+            if not isinstance(key, str) or not isinstance(value, torch.Tensor):
+                raise TypeError("rewind values must map str names to torch tensors")
+            self._values[key] = value
         self._details.clear()
-        for name, records in dict(state.get("details") or {}).items():
-            self._details[str(name)] = [dict(item) for item in records]
+        details = state.get("details")
+        if details is not None and not isinstance(details, Mapping):
+            raise TypeError("rewind state 'details' must be a mapping")
+        for name, records in (details or {}).items():
+            if not isinstance(name, str) or not isinstance(records, Sequence):
+                raise TypeError("rewind details must map str names to record sequences")
+            self._details[name] = [dict(item) for item in records if isinstance(item, Mapping)]
         # providers are construction-time wiring and survive rewind

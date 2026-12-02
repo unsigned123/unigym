@@ -67,8 +67,8 @@ class BaseContactTermination(ArticulationTermination):
         record = ctx.env.record()
         forces = record.get("body_contact_forces")
         names = record.get("body_names")
-        if isinstance(forces, torch.Tensor) and names:
-            idx = [i for i, n in enumerate(list(names)) if n in self.body_names]
+        if isinstance(forces, torch.Tensor) and isinstance(names, (list, tuple)):
+            idx = [i for i, n in enumerate(names) if n in self.body_names]
             if idx:
                 selected = forces[..., idx, :]  # (N, k, 3)
                 mag = (selected * selected).sum(-1) ** 0.5  # (N, k)

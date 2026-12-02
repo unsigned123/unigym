@@ -16,7 +16,19 @@ submodule (for example :mod:`.asset_ref`) does not import ``yaml``.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .manifest import (
+        FORBIDDEN_KEYS,
+        KINDS,
+        SCHEMA,
+        ManifestError,
+        is_asset_id,
+        load_manifest,
+        split_asset_id,
+        validate_manifest,
+    )
 
 __all__ = [
     "FORBIDDEN_KEYS",

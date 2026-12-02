@@ -1,4 +1,4 @@
-"""Declared-camera rendering through the real ``mujoco_next`` backend."""
+"""Declared-camera rendering through the real ``mujoco`` backend."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from unigym.backend_contract import (
     InvalidBackendRequest,
     UnknownEntityError,
 )
-from unigym.backends.mujoco_next import MujocoBackend, MujocoScene
-from unigym.backends.mujoco_next.camera import (
+from unigym.backends.mujoco import MujocoBackend, MujocoScene
+from unigym.backends.mujoco.camera import (
     MujocoRenderTarget,
     _MujocoRenderer,
 )

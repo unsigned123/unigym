@@ -1,4 +1,4 @@
-"""Private raw-contact snapshot source for the ``mujoco_next`` backend.
+"""Private raw-contact snapshot source for the ``mujoco`` backend.
 
 The source owns one build-time :class:`BackendContactConfig`, one compiled
 ``MjModel`` reference and a per-env cache of L0 body summaries and L1 point
@@ -39,7 +39,7 @@ from unigym.backend_contract import (
     EnvIds,
     UnknownEntityError,
 )
-from unigym.backends.mujoco_next.scene import MujocoScene
+from unigym.backends.mujoco.scene import MujocoScene
 from unigym.contact_contract import (
     BackendContactConfig,
     ContactBodyInfo,

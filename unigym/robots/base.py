@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Iterable, Mapping, NewType
+from typing import TYPE_CHECKING, Iterable, Mapping, NewType, cast
 
 if TYPE_CHECKING:
     from unigym.actuators.ir import ActuationGroup
@@ -206,7 +206,7 @@ def _canonical_ids(value: object, what: str) -> tuple[CanonicalBodyId, ...]:
     )
 
 
-def _freeze_asset_option(value: object, where: str) -> object:
+def _freeze_asset_option(value: object, where: str) -> JsonValue:
     """Validate one JSON option value and return a defensive copy.
 
     Nested mappings become read-only ``MappingProxyType`` copies at every
@@ -216,12 +216,14 @@ def _freeze_asset_option(value: object, where: str) -> object:
     rejected instead of stored as opaque metadata.
     """
     if isinstance(value, Mapping):
-        frozen: dict[str, object] = {}
+        frozen: dict[str, JsonValue] = {}
         for key, item in value.items():
             if not isinstance(key, str):
                 raise ValueError(f"{where} keys must be strings, got {key!r}")
             frozen[key] = _freeze_asset_option(item, f"{where}[{key!r}]")
-        return MappingProxyType(frozen)
+        # The mapping is validated JSON data; MappingProxyType is the read-only
+        # runtime form of the same dict-shaped JsonValue.
+        return cast(JsonValue, MappingProxyType(frozen))
     if isinstance(value, (list, tuple)):
         return [_freeze_asset_option(item, f"{where}[{index}]") for index, item in enumerate(value)]
     if value is None or isinstance(value, (str, bool, int, float)):
@@ -448,7 +450,7 @@ class RobotProfile:
                 raise ValueError(
                     f"RobotProfile asset_options[{key!r}] must be a mapping, " f"got {options!r}"
                 )
-            copied: dict[str, object] = {}
+            copied: dict[str, JsonValue] = {}
             for name, value in options.items():
                 if not isinstance(name, str):
                     raise ValueError(

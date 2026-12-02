@@ -27,7 +27,7 @@ class AdapterEnv(Protocol):
     """The env attributes an adapter may read at the observation boundary."""
 
     num_envs: int
-    device: str | torch.device
+    device: str
     obs: ObservationRegistry
 
 

@@ -1,78 +1,15 @@
-"""EnvBackend contract: the backend-agnostic surface consumed by collect.py.
+"""EnvBackend contract: the neutral surface consumed by the runner and sinks.
 
-This module is **torch-only** (no isaaclab) so the contract, the structural
-validator and the capability gate are unit-testable offline.  A backend is the
-per-step engine behind the data-collection rollout loop; collect.py talks to it
-exactly through the surface described below — never through a concrete class.
+This module is **torch-only** and engine-free so the protocol, structural
+validator and state-write helpers are unit-testable offline.  A backend is the
+per-step environment behind the rollout loop; upper layers talk to it exactly
+through this surface, never through a concrete engine class.
 
-Contract surface (consumed by collect.py / adapters)
-====================================================
-
-Methods:
-``step(actions, raw_action=None, cmd=None) -> EnvStep``
-    Advance one policy step.  ``actions`` is a ``Sequence[NamedAction]``
-    (joint-addressed action batches routed by ``(articulation, joint)``;
-    each entry's values are ``(N, dim)`` absolute joint position targets
-    (rad) and ``joint_names`` names every column — backends resolve the
-    names to simulator addresses, cached per name-tuple).  ``raw_action`` is
-    the adapter's raw action (policy order) which must land in
-    ``obs.prev_action``; ``cmd`` is the current command tensor which
-    must land in ``obs.command``.
-    Returns an :class:`EnvStep` carrying the typed observation snapshot,
-    the record mapping (canonical artifact keys + bookkeeping) and the reset
-    masks.
-``reset_envs(env_ids) -> env_ids``
-    Reset the given env subset through the FULL backend reset chain (scene
-    teleport, DR events, manager resets, per-backend bookkeeping, obs-cache
-    refresh).  Called AFTER the final step of an episode was recorded
-    (record-before-reset data invariant).
-``reset_all() -> env_ids``
-    Batch-synchronous reset shorthand (``reset_envs(arange(num_envs))``).
-``close() -> None``
-    Release backend/simulation resources.
-
-Attributes:
-``obs: ObservationRegistry``
-    The config-declared typed observation registry; refreshed once per step.
-``controls: Mapping[tuple[str, str], ControlRuntime]``
-    The ONLY per-control surface (v104.2): one runtime per explicit drive
-    group, keyed by the physical ``(articulation, name)`` row label -- a
-    bare group name is NOT a key (two articulations may both declare
-    ``legs``).  The row label is never an action identity: runtime action
-    columns are addressed by ``(articulation, joint_name)``.  Each runtime
-    carries ``name`` / ``adapter`` / ``articulation`` / ``joint_names`` /
-    ``q0`` / ``drive`` / ``target``.
-``articulations: Mapping[str, ArticulationRuntime]``
-    One runtime per declared articulation (``joint_names`` / ``q0`` /
-    ``foot_bodies`` / ``body_sets`` / ``contacts`` / ``spawn`` / addresses).
-    No articulation is primary.
-``perm_il2pol / perm_pol2il: torch.Tensor``
-    ``(J,)`` int64 gather indices (IL -> policy order and its inverse).
-``to_policy_order(x_il) / to_il_order(x_pol)``
-    Permutation helpers for ``(N, ...)`` joint-stacked tensors.
-``policy_joint_pos_limits: (lower, upper) | None``
-    Soft joint limits in policy order, each ``(N, J)``; ``None`` when the
-    backend cannot provide them (termination checks degrade gracefully).
-``num_envs: int``  /  ``device: str | torch.device``
-
-State-write face
-================
-The three methods (``set_root_state`` / ``set_joint_state`` / ``settle``) are
-declared on :class:`EnvBackend` and every registered backend implements them.
-``BackendCapabilities.state_write`` / ``Trait.STATE_WRITE`` remains the
-capability metadata.  :func:`assert_backend_contract` intentionally does not
-require them, so offline fakes that only collect remain valid.  Use
-``env.set_root_state`` / ``env.set_joint_state`` / ``env.settle``; the contract
-lives in ``docs/state_write_contract.md``.
-
-Failure semantics
-=================
-* A backend missing any contract member raises :class:`BackendContractError`
-  from :func:`assert_backend_contract` (called by ``build_env_backend``).
-* A yaml/adapter request for a capability the backend does not implement
-  raises ``NotImplementedError`` from the capability gate in
-  ``unigym.env.backends.build_env_backend`` — BEFORE the backend is
-  constructed, with the requested feature named explicitly.
+The required surface is the N1 neutral one: typed observations, named-action
+stepping, one-articulation controls, state writes and lifecycle/reset methods.
+Engine-specific reads, managers, queries, cameras, contacts, props, rewind and
+model edit are deliberately absent; requesting one of those features fails at
+the composition boundary before engine state exists.
 """
 
 from __future__ import annotations
@@ -89,119 +26,12 @@ from ..obs import ObservationConfig, ObservationRegistry, ObsSnapshot
 from ...runtime.actions import NamedAction
 
 if TYPE_CHECKING:
-    from ...capabilities.specs import BackendSpec
-    from ...capabilities.traits import Trait
     from ...runtime.actions import OrderedActionGroup
     from ...runtime.controllers import (
         ArticulationRuntime,
         ControlRuntime,
         ControlSet,
     )
-
-
-# --------------------------------------------------------------------------- #
-# capability bits
-# --------------------------------------------------------------------------- #
-@dataclass(frozen=True)
-class BackendCapabilities:
-    """Optional features a backend may or may not implement.
-
-    ``build_env_backend`` turns a yaml/adapter request for a capability that
-    is ``False`` here into a clear ``NotImplementedError`` before the backend
-    is constructed (no half-built sim state).
-    """
-
-    events: bool = False  # yaml randomization.events (per-step/reset DR)
-    props: bool = False  # yaml props (interactive door/ball/generic)
-    recorder: bool = False  # yaml recorder.enabled RGB recording
-    depth_camera: bool = False  # selected observation cameras serve depth
-    init_pose: bool = False  # yaml init_pose (randomized fallen spawn)
-    cameras: bool = False  # camera obs (yaml cameras / adapter image obs;
-    # docs/contracts/camera_contract.md)
-    contacts: bool = False  # yaml contacts groups (ContactManager;
-    # docs/contracts/contacts_contract.md)
-    multi_env: bool = False  # native N>1 parallel-env runs (num_envs kwarg;
-    # a single-env backend + num_envs>1 fails fast
-    # at the gate, BEFORE construction)
-    snapshot: bool = False  # mjSTATE-exact snapshot()/restore() (rewind,
-    # Round B B1: mujoco only; isaaclab v1 stays
-    # False -> the rewind gate fail-fasts)
-    state_write: bool = False  # explicit world-frame state writes
-    # (set_root_state/set_joint_state/settle;
-    # docs/state_write_contract.md)
-    native_handle: bool = False  # env.native(backend) -> NativeHandle
-    # (external packs only; docs/native_handle.md)
-    model_edit: bool = False  # env.model_edit() global parameter transaction
-    # (docs/contracts/model_edit_contract.md)
-
-    @classmethod
-    def full(cls) -> BackendCapabilities:
-        """All capabilities enabled (the isaaclab backend).
-
-        ``snapshot`` is deliberately excluded: the rewind superpower is
-        mujoco-only in Round B and ``full()``
-        must keep describing exactly the isaaclab capability set.
-        """
-        return cls(
-            events=True,
-            props=True,
-            recorder=True,
-            depth_camera=True,
-            init_pose=True,
-            cameras=True,
-            contacts=True,
-            multi_env=True,
-            state_write=True,
-            native_handle=True,
-            model_edit=True,
-        )
-
-    def traits(self) -> frozenset[Trait]:
-        """Trait view of the capability bits (unigym.capabilities.traits).
-
-        The booleans are the low-bit projection of the central Trait
-        enum; ``gate_capabilities`` consumes this view so the gate and the
-        registry can never drift.  Each bit maps to a group of traits
-        (``props`` is satisfied by any PROPS_* trait).
-        """
-        from ...capabilities.traits import Trait
-
-        groups: dict[str, tuple[Trait, ...]] = {
-            "events": (Trait.EVENTS_DR,),
-            "props": (
-                Trait.PROPS_RIGID,
-                Trait.PROPS_ARTICULATION_URDF,
-                Trait.PROPS_ARTICULATION_USD,
-            ),
-            "recorder": (Trait.RECORDER_VIDEO,),
-            "depth_camera": (Trait.DEPTH_OBS_ALIASES,),
-            "init_pose": (Trait.INIT_POSE,),
-            "cameras": (Trait.CAMERAS_RGB,),
-            "contacts": (Trait.CONTACTS_GROUPS,),
-            "multi_env": (Trait.MULTI_ENV,),
-            "snapshot": (Trait.SNAPSHOT,),
-            "state_write": (Trait.STATE_WRITE,),
-            "native_handle": (Trait.NATIVE_HANDLE,),
-            "model_edit": (Trait.MODEL_EDIT,),
-        }
-        out: set[Trait] = set()
-        for feat, enabled in {
-            "events": self.events,
-            "props": self.props,
-            "recorder": self.recorder,
-            "depth_camera": self.depth_camera,
-            "init_pose": self.init_pose,
-            "cameras": self.cameras,
-            "contacts": self.contacts,
-            "multi_env": self.multi_env,
-            "snapshot": self.snapshot,
-            "state_write": self.state_write,
-            "native_handle": self.native_handle,
-            "model_edit": self.model_edit,
-        }.items():
-            if enabled:
-                out.update(groups[feat])
-        return frozenset(out)
 
 
 # --------------------------------------------------------------------------- #
@@ -235,7 +65,7 @@ class EnvBackend(Protocol):
 
     # attributes (populated by the backend implementation)
     num_envs: int
-    device: str | torch.device
+    device: str
     obs: ObservationRegistry
     controls: dict[tuple[str, str], ControlRuntime]
     articulations: dict[str, ArticulationRuntime]
@@ -297,7 +127,8 @@ class EnvBackend(Protocol):
 # state-write helpers (world frame, wxyz, name-addressed)
 # --------------------------------------------------------------------------- #
 # The three methods (set_root_state / set_joint_state / settle) are ordinary
-# backend methods gated by Trait.STATE_WRITE; see docs/state_write_contract.md.
+# backend methods gated by BackendCapabilities.state_write;
+# see docs/state_write_contract.md.
 def _ids_tolist(ids: torch.Tensor) -> list[int]:
     """The normalized env ids as Python ints (error-message rendering only)."""
     return [int(value) for value in ids]
@@ -560,160 +391,6 @@ def assert_backend_contract(
         for key in ("time_in_episode", "episode_id"):
             if key not in record:
                 raise BackendContractError(f"record missing bookkeeping key {key!r}")
-
-
-# --------------------------------------------------------------------------- #
-# capability gate (used by build_env_backend; needs no backend instance)
-# --------------------------------------------------------------------------- #
-@runtime_checkable
-class _CameraKeySource(Protocol):
-    """The camera-manager face the capability gate reads."""
-
-    def obs_keys(self) -> set[str]: ...
-
-
-def requested_features(kwargs: Mapping[str, object]) -> dict[str, bool]:
-    """Map capability name -> requested? from ``build_env_backend`` kwargs.
-
-    Capability inference is config/trait driven: the observation declaration
-    names the selected cameras and sensors, never an adapter request list.
-    """
-    observations = kwargs.get("observations")
-    camera_names = tuple(getattr(observations, "camera", ()) or ())
-    recorder = kwargs.get("recorder")
-    raw_n = kwargs.get("num_envs")
-    try:
-        if not isinstance(raw_n, (int, float, str)):
-            raise TypeError("num_envs is not numeric")
-        n_envs = int(raw_n)
-    except (TypeError, ValueError):
-        n_envs = 1
-    camera_manager = kwargs.get("camera_manager")
-    if camera_manager is None:
-        camera_keys: set[str] = set()
-    else:
-        if not isinstance(camera_manager, _CameraKeySource):
-            raise TypeError(
-                "camera_manager must expose obs_keys(), got " f"{type(camera_manager).__name__}"
-            )
-        camera_keys = set(camera_manager.obs_keys())
-    depth_requested = any(
-        key.startswith(f"cam/{name}/") and key.endswith("/depth")
-        for name in camera_names
-        for key in camera_keys
-    )
-    return {
-        "events": kwargs.get("events_cfg") is not None,
-        "props": kwargs.get("prop_manager") is not None,
-        "recorder": (recorder is not None and bool(getattr(recorder, "enabled", False))),
-        "depth_camera": depth_requested,
-        "init_pose": kwargs.get("init_pose") is not None,
-        "cameras": camera_manager is not None,
-        "contacts": kwargs.get("contact_manager") is not None,
-        "multi_env": n_envs > 1,
-        # director is not a capability bit: the registry trait table is its
-        # truth (see the gate's director branch below).
-        "director": kwargs.get("director_cfg") is not None,
-    }
-
-
-def gate_capabilities(
-    backend_label: str,
-    caps: BackendCapabilities | frozenset[Trait],
-    kwargs: Mapping[str, object],
-    num_envs: int | None = None,
-) -> None:
-    """Raise ``NotImplementedError`` when a request exceeds the backend.
-
-    ``caps`` is a :class:`BackendCapabilities` (or anything exposing a
-    ``traits()`` frozenset view / being a plain trait frozenset).  The
-    check runs against the central trait registry; the missing-trait
-    message format is unchanged (contract tests lock it).  *num_envs*
-    enables the v096 ``TraitScope`` check (``None`` = no scope check, so
-    fake/unit callers keep working).
-    """
-    from ...capabilities.selection import BackendSelectionError
-    from ...capabilities.specs import backend_spec
-    from ...capabilities.traits import Trait, known_backends
-
-    trait_view: frozenset[Trait]
-    if isinstance(caps, BackendCapabilities):
-        trait_view = caps.traits()
-    elif hasattr(caps, "traits"):
-        trait_view = frozenset(getattr(caps, "traits")())
-    else:
-        trait_view = frozenset(caps)
-
-    info_view: BackendSpec | None = None
-    if num_envs is not None:
-        try:
-            info_view = backend_spec(backend_label)
-        except BackendSelectionError:  # unregistered fake names: no scopes
-            info_view = None
-
-    for feat, wanted in requested_features(kwargs).items():
-        if not wanted:
-            continue
-        groups: dict[str, tuple[Trait, ...]] = {
-            "events": (Trait.EVENTS_DR,),
-            "props": (
-                Trait.PROPS_RIGID,
-                Trait.PROPS_ARTICULATION_URDF,
-                Trait.PROPS_ARTICULATION_USD,
-            ),
-            "recorder": (Trait.RECORDER_VIDEO,),
-            "depth_camera": (Trait.DEPTH_OBS_ALIASES,),
-            "init_pose": (Trait.INIT_POSE,),
-            "cameras": (Trait.CAMERAS_RGB,),
-            "contacts": (Trait.CONTACTS_GROUPS,),
-            "multi_env": (Trait.MULTI_ENV,),
-            # snapshot is never yaml-requested (the rewind gate checks the
-            # trait at command time); mapped here so the bit->trait view
-            # cannot drift from the gate
-            "snapshot": (Trait.SNAPSHOT,),
-            "director": (
-                Trait.DIRECTOR_TELEPORT,
-                Trait.DIRECTOR_SETVEL,
-                Trait.DIRECTOR_ATTACH_WELD,
-                Trait.DIRECTOR_GRIPPER,
-            ),
-        }
-        view: set[Trait] | frozenset[Trait] = trait_view
-        if feat == "director" and info_view is not None:
-            # no director capability bit exists: the registry declares it
-            view = set(trait_view) | set(info_view.traits)
-        present = set(groups[feat]) & set(view)
-        if not present:
-            # multi_env gets the actionable spawn hint (the num_envs knob is
-            # a top-level run request, not a yaml capability section)
-            hint = (
-                " | hint: use -b isaaclab (multi-env native) or " "num_envs=1"
-                if feat == "multi_env"
-                else ""
-            )
-            raise NotImplementedError(
-                f"backend '{backend_label}' does not implement capability "
-                f"'{feat}' but the yaml/adapter requests it "
-                f"(capabilities: {caps}); available backends: "
-                f"{known_backends()}{hint}"
-            )
-        if info_view is None:
-            continue
-        blocked = list(info_view.blocked(present, num_envs))
-        # only fail when EVERY present trait of the group is scoped out;
-        # an unscoped sibling still serves the request.
-        if blocked and {t for t, _ in blocked} == present:
-            trait, scope = blocked[0]
-            raise NotImplementedError(
-                f"backend '{backend_label}' does not support capability "
-                f"'{feat}' at num_envs={num_envs}: trait {trait.name} is "
-                f"scoped to max_envs={scope.max_envs} (requested "
-                f"num_envs={num_envs}) | hint: "
-                f"{scope.note or 'this capability is N=1 only'}; run with "
-                f"num_envs <= {scope.max_envs} or use a backend that "
-                f"declares this trait for N>1 (available backends: "
-                f"{known_backends()})"
-            )
 
 
 def assert_run_env_ownership(env: EnvBackend) -> None:

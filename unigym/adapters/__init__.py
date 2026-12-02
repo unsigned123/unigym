@@ -37,7 +37,7 @@ _ADAPTER_ORIGINS = OriginTable(
 )
 """Private provenance side table beside :data:`ADAPTER_REGISTRY`."""
 
-AdapterRegistrySnapshot = RegistrySnapshot[type[Adapter]]
+AdapterRegistrySnapshot = RegistrySnapshot[str, type[Adapter]]
 """The origin-aware adapter registry snapshot type."""
 
 _ADAPTER_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")

@@ -579,7 +579,7 @@ INITIALIZER_REGISTRY: Dict[str, type] = {}
 _INITIALIZER_ORIGINS = OriginTable()
 """Private provenance side table beside :data:`INITIALIZER_REGISTRY`."""
 
-InitializerRegistrySnapshot = RegistrySnapshot[type]
+InitializerRegistrySnapshot = RegistrySnapshot[str, type]
 """The origin-aware initializer registry snapshot type."""
 
 

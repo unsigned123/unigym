@@ -195,7 +195,7 @@ class MujocoScene(BackendScene):
         model = spec.compile()
         if int(model.na) != 0:
             raise BackendInvariantError(
-                "the mujoco_next backend supports stateless joint actuators only; "
+                "the mujoco backend supports stateless joint actuators only; "
                 f"the model declares {int(model.na)} actuator activation state(s) "
                 "(actuator dyntype/filter; a stateless actuator is required)"
             )

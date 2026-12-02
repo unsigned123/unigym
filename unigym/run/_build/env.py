@@ -6,11 +6,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from unigym._typing import JsonValue
-from unigym.env.backends import build_env_backend
 from unigym.packs.actuators import materialize_pack_actuators
 
 from unigym.run._config import (
-    _ISAACLAB_FAMILY_BACKENDS,
     _config_dict,
     _config_float,
     _config_int,
@@ -216,10 +214,11 @@ def _build_neutral_mujoco(
     if observations is None:
         raw_obs = cfg.get("observations")
         observations = _ObservationConfig.from_mapping(raw_obs)
-    if tuple(observations.robot) != (profile.name,):
+    declared = tuple(config.name for config in spec.articulations)
+    if tuple(observations.robot) != declared:
         raise NotImplementedError(
             "the mujoco NeutralEnv path requires observations.robot to name "
-            f"exactly the declared articulation {profile.name!r}; got "
+            f"exactly the declared articulation(s) {declared}; got "
             f"{observations.robot!r}"
         )
     return cast(
@@ -335,8 +334,12 @@ def _build_env_and_sampler(
     from unigym.registration import RegistrationPhase, at_least_phase
 
     at_least_phase(RegistrationPhase.BACKEND_BUILD)
-    if runtime.spec.name not in _ISAACLAB_FAMILY_BACKENDS:
-        materialize_pack_actuators(spec.pack_runtime, runtime.spec.name)
+    if runtime.spec.name != "mujoco":
+        raise NotImplementedError(
+            f"env backend {runtime.spec.name!r} has no neutral build path; "
+            "only 'mujoco' is a canonical backend"
+        )
+    materialize_pack_actuators(spec.pack_runtime, runtime.spec.name)
     # the run output dir resolves BEFORE the backend build: the recorded
     # scene artifacts are written during env construction
     # and land under <run output dir>/scene/.  The daemon drops the run.json
@@ -347,85 +350,36 @@ def _build_env_and_sampler(
     # videos or a previous run's ledger) rotates to the timestamped sibling.
     # The pid tag means a shared-name spawn can never clobber the previous
     # run's ledger.
-    if runtime.spec.name == "mujoco":
-        _reject_neutral_unsupported(
-            cfg,
-            spec=spec,
-            prop_manager=prop_manager,
-            terrain=terrain,
-            camera_manager=camera_manager,
-            contact_manager=contact_manager,
-            director_cfg=director_cfg,
-            events_cfg=events_cfg,
-            recorder=recorder,
-        )
-        env = _build_neutral_mujoco(
-            spec,
-            cfg,
-            env_cfg,
-            device,
-            num_envs,
-            profile,
-            profiles or {},
-            controls,
-            actuation_plans,
-            observations,
-        )
-        _announce_artifacts(artifacts_dir)
-        return _build_sampler_bundle(
-            spec,
-            cfg,
-            env,
-            num_envs,
-            device,
-            policy_dt,
-            adapter,
-        )
-    env_kwargs_factory = runtime.bindings.env_kwargs
-    if env_kwargs_factory is None:
-        raise TypeError(f"backend {runtime.spec.name!r} declares no env_kwargs factory")
-    env_kwargs_builder = env_kwargs_factory()
-    extra_kwargs = env_kwargs_builder(
-        env_cfg,
-        artifacts_dir,
-        None,
-        spec,
-        controls=controls,
-        profiles=profiles,
-        robot_realizations=robot_realizations,
-        backend_options=spec.backend_options,
-        actuation_plans=actuation_plans,
+    _reject_neutral_unsupported(
+        cfg,
+        spec=spec,
+        prop_manager=prop_manager,
+        terrain=terrain,
+        camera_manager=camera_manager,
+        contact_manager=contact_manager,
+        director_cfg=director_cfg,
+        events_cfg=events_cfg,
+        recorder=recorder,
     )
-    # The backend factory returns the structural EnvBackend contract; the run
-    # layer stamps the RunEnv wiring face (groups/targets/snapshot) below.
-    env: RunEnv = cast(
-        "RunEnv",
-        build_env_backend(
-            runtime.spec.name,
-            robot_profile=profile,
-            adapter=adapter,
-            terrain_cfg=terrain,
-            num_envs=num_envs,
-            env_spacing=_config_float(env_cfg.get("env_spacing", 4.0)),
-            decimation=_config_int(env_cfg.get("decimation", 4)),
-            sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
-            events_cfg=events_cfg,
-            recorder=recorder,
-            prop_manager=prop_manager,
-            lighting=effective_lighting,
-            init_pose=cfg.get("init_pose"),
-            camera_manager=camera_manager,
-            contact_manager=contact_manager,
-            director_cfg=director_cfg,
-            observations=observations,
-            device=device,
-            asset_plan=asset_plan,
-            # backend-specific params (yaml env.params).  The legacy
-            # world_base channel is retired; the artifact dir is an explicit
-            # mujoco kwarg (not an env.params key), run wiring not scene
-            # configuration.
-            **extra_kwargs,
-        ),
+    env = _build_neutral_mujoco(
+        spec,
+        cfg,
+        env_cfg,
+        device,
+        num_envs,
+        profile,
+        profiles or {},
+        controls,
+        actuation_plans,
+        observations,
     )
     _announce_artifacts(artifacts_dir)
-    return _build_sampler_bundle(spec, cfg, env, num_envs, device, policy_dt, adapter)
+    return _build_sampler_bundle(
+        spec,
+        cfg,
+        env,
+        num_envs,
+        device,
+        policy_dt,
+        adapter,
+    )

@@ -86,20 +86,20 @@ from unigym.backend_contract._validation import (
     require_optional_names,
     require_quaternion_rows,
 )
-from unigym.backends.mujoco_next.articulation import MujocoArticulation
-from unigym.backends.mujoco_next.camera import (
+from unigym.backends.mujoco.articulation import MujocoArticulation
+from unigym.backends.mujoco.camera import (
     MujocoCameraDescriptor,
     MujocoRenderTarget,
     Renderer,
     _MujocoRenderer,
 )
-from unigym.backends.mujoco_next.contact import _MujocoContactSource
-from unigym.backends.mujoco_next.native_actuator import (
+from unigym.backends.mujoco.contact import _MujocoContactSource
+from unigym.backends.mujoco.native_actuator import (
     MujocoNativeActuatorConfig,
     NativeTargetKind,
 )
-from unigym.backends.mujoco_next.prop import MujocoProp
-from unigym.backends.mujoco_next.scene import MujocoScene
+from unigym.backends.mujoco.prop import MujocoProp
+from unigym.backends.mujoco.scene import MujocoScene
 from unigym.contact_contract import (
     BackendContactConfig,
     ContactBodyInfo,
@@ -127,7 +127,7 @@ def _require_frame_shape(frame: CameraFrame, descriptor: MujocoCameraDescriptor)
 
 
 class MujocoBackend(Backend):
-    """Multi-environment MuJoCo backend (``mujoco_next``) for the neutral contract."""
+    """Multi-environment MuJoCo backend (``mujoco``) for the neutral contract."""
 
     def __init__(
         self,

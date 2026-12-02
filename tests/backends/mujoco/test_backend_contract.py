@@ -1,4 +1,4 @@
-"""Conformance slice for the mujoco_next backend over the neutral contract.
+"""Conformance slice for the mujoco backend over the neutral contract.
 
 This is the backend-local counterpart of
 ``tests/conformance/test_backend_contract_fake.py``.  Conformance itself stays
@@ -26,7 +26,7 @@ from unigym.backend_contract import (
     InvalidBackendRequest,
     UnknownEntityError,
 )
-from unigym.backends.mujoco_next import MujocoBackend, MujocoScene
+from unigym.backends.mujoco import MujocoBackend, MujocoScene
 from unigym.scenes.articulation import ArticulationConfig
 from unigym.scenes.scene_ir import Scene
 
@@ -114,7 +114,7 @@ def _scene_from_xml(
 ) -> MujocoScene:
     path = tmp_path / "model.xml"
     path.write_text(xml, encoding="utf-8")
-    authoring = Scene(name="mujoco_next")
+    authoring = Scene(name="mujoco")
     config = ArticulationConfig(
         name=articulation,
         model=AssetRef(mjcf=str(path)),
@@ -172,7 +172,7 @@ def direct(model: mujoco.MjModel) -> mujoco.MjData:
 
 
 def test_descriptors_match_the_mj_model(backend: MujocoBackend, model: mujoco.MjModel) -> None:
-    assert backend.settings.name == "mujoco_next"
+    assert backend.settings.name == "mujoco"
     assert backend.settings.num_envs == 1
     assert backend.settings.physics_dt == float(model.opt.timestep)
     assert backend.capabilities == BackendCapabilities(
@@ -188,7 +188,7 @@ def test_descriptors_match_the_mj_model(backend: MujocoBackend, model: mujoco.Mj
     assert backend.props == {}
 
     scene = backend.scene
-    assert scene.name == "mujoco_next"
+    assert scene.name == "mujoco"
     assert scene.articulations() == (ARTICULATION,)
     assert scene.props() == ()
     assert scene.bodies() == ("base", "arm", "slider", "wrist")
@@ -563,7 +563,7 @@ def test_on_reset_clears_transients_and_preserves_state(
     backend.write_soft_joint_torque(
         None, ARTICULATION, JOINT_NAMES, np.array([[1.0, 2.0, 3.0]], dtype=np.float64)
     )
-    # The mujoco_next backend owns its MjData; inspect the engine transients
+    # The mujoco backend owns its MjData; inspect the engine transients
     # directly so the test proves on_reset clears them.
     data = backend._require_datas()[0]
     data.xfrc_applied[:] = 5.0
@@ -939,8 +939,8 @@ def test_close_is_idempotent_and_verbs_raise_after_close(scene: MujocoScene) -> 
         with pytest.raises(BackendClosedError):
             verb()
 
-    assert backend.settings.name == "mujoco_next"
-    assert backend.scene.describes().name == "mujoco_next"
+    assert backend.settings.name == "mujoco"
+    assert backend.scene.describes().name == "mujoco"
 
 
 def test_context_manager_closes_on_exit(scene: MujocoScene) -> None:

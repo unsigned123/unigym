@@ -1,4 +1,4 @@
-"""Read families for the real ``mujoco_next`` backend.
+"""Read families for the real ``mujoco`` backend.
 
 These backend-lane tests prove site pose, subtree COM, geometry AABB/distance and
 joint-only body Jacobians against a real ``MjModel``/``MjData``, including N=2
@@ -17,7 +17,7 @@ import pytest
 
 from unigym.assets.asset_ref import AssetRef
 from unigym.backend_contract import InvalidBackendRequest, UnknownEntityError
-from unigym.backends.mujoco_next import MujocoBackend, MujocoScene
+from unigym.backends.mujoco import MujocoBackend, MujocoScene
 from unigym.props.base import PropConfig
 from unigym.scenes.articulation import ArticulationConfig
 from unigym.scenes.scene_ir import Scene

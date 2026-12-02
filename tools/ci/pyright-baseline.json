@@ -1,12 +1,12 @@
 {
   "runtime": {
     "config": "pyrightconfig.runtime.json",
-    "errors": 51,
-    "warnings": 29
+    "errors": 13,
+    "warnings": 8
   },
   "run": {
     "config": "pyrightconfig.run.json",
-    "errors": 26,
-    "warnings": 8
+    "errors": 0,
+    "warnings": 2
   }
 }

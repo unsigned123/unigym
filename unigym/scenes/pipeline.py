@@ -185,7 +185,7 @@ _SceneContentFillerFactory = Callable[..., SceneContentFiller]
 #: the closed content-filler registry (name -> factory callable).
 _SCENE_CONTENT_FILLERS: dict[str, _SceneContentFillerFactory] = {}
 
-SceneContentFillerRegistrySnapshot = RegistrySnapshot[_SceneContentFillerFactory]
+SceneContentFillerRegistrySnapshot = RegistrySnapshot[str, _SceneContentFillerFactory]
 """The origin-aware content-filler registry snapshot type."""
 
 

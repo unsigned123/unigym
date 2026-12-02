@@ -438,7 +438,7 @@ def _pack_code_origin(manifest: Pack, runtime: PackLoader) -> ProviderOrigin:
 def _attribute_pack_code_robots(
     manifest: Pack,
     runtime: PackLoader,
-    before: RegistrySnapshot[Callable[..., RobotProfile]],
+    before: RegistrySnapshot[str, Callable[..., RobotProfile]],
 ) -> None:
     """Label robots the pack registered itself during the activation window."""
     from unigym.robots import ROBOT_REGISTRY, attribute_robot, robot_origin
@@ -454,7 +454,7 @@ def _attribute_pack_code_robots(
 def _attribute_pack_code_adapters(
     manifest: Pack,
     runtime: PackLoader,
-    before: RegistrySnapshot[type[Adapter]],
+    before: RegistrySnapshot[str, type[Adapter]],
 ) -> None:
     """Label adapters the pack registered itself during the activation window."""
     from unigym.adapters import ADAPTER_REGISTRY, adapter_origin, attribute_adapter
@@ -1168,8 +1168,8 @@ class PackLoader:
             item.entrypoint is not None
             for item in (*adapter_items, *robot_items, *scene_items, *law_items)
         )
-        adapters_before: RegistrySnapshot[type[Adapter]] | None = None
-        robots_before: RegistrySnapshot[Callable[..., RobotProfile]] | None = None
+        adapters_before: RegistrySnapshot[str, type[Adapter]] | None = None
+        robots_before: RegistrySnapshot[str, Callable[..., RobotProfile]] | None = None
         scene_before: SceneProviderRegistrySnapshot | None = None
         content_before: SceneContentFillerRegistrySnapshot | None = None
         templates_before: PropTemplateRegistrySnapshot | None = None

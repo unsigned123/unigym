@@ -43,7 +43,7 @@ ROBOT_REGISTRY: dict[str, Callable[..., RobotProfile]] = {}
 _ROBOT_ORIGINS = OriginTable()
 """Private provenance side table beside :data:`ROBOT_REGISTRY`."""
 
-RobotRegistrySnapshot = RegistrySnapshot[Callable[..., RobotProfile]]
+RobotRegistrySnapshot = RegistrySnapshot[str, Callable[..., RobotProfile]]
 """The origin-aware robot registry snapshot type."""
 
 

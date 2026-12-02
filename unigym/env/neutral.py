@@ -67,6 +67,17 @@ def _vec3(value: object, field: str) -> np.ndarray:
     return array
 
 
+def _cpu_env_ids(
+    env_ids: Sequence[int] | torch.Tensor | None,
+) -> Sequence[int] | np.ndarray | None:
+    """Bridge torch env selections to the engine-free numpy contract."""
+    if env_ids is None:
+        return None
+    if isinstance(env_ids, torch.Tensor):
+        return env_ids.detach().to("cpu").numpy()
+    return env_ids
+
+
 class NeutralEnv:
     """Minimal engine-neutral environment over one ``Backend``."""
 
@@ -474,7 +485,7 @@ class NeutralEnv:
         """Recompute derived state after a state write (no held control survives)."""
         self._ensure_open()
         ids = normalize_env_ids(
-            env_ids,
+            _cpu_env_ids(env_ids),
             self.num_envs,
             multi_env=self._backend.capabilities.multi_env,
         )
@@ -489,7 +500,7 @@ class NeutralEnv:
         """Reset the selected envs to the declared spawn and q0."""
         self._ensure_open()
         ids = normalize_env_ids(
-            env_ids,
+            _cpu_env_ids(env_ids),
             self.num_envs,
             multi_env=self._backend.capabilities.multi_env,
         )
@@ -660,5 +671,7 @@ class NeutralEnv:
                 "base_yaw",
                 torch.atan2(rot[..., 1, 0], rot[..., 0, 0]).unsqueeze(-1),
             )
-        self.obs.set_command(cmd)
-        self.obs.set_prev_action(raw_action)
+        if self.observations.command:
+            self.obs.set_command(cmd)
+        if self.observations.prev_action:
+            self.obs.set_prev_action(raw_action)

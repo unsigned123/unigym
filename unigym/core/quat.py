@@ -111,6 +111,20 @@ def normalize(q):
 # --------------------------------------------------------------------------- #
 # math (all wxyz in/out; dispatch on dtype)
 # --------------------------------------------------------------------------- #
+@overload
+def mul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor: ...
+
+
+@overload
+def mul(a: np.ndarray, b: np.ndarray) -> np.ndarray: ...
+
+
+@overload
+def mul(
+    a: torch.Tensor | np.ndarray, b: torch.Tensor | np.ndarray
+) -> torch.Tensor | np.ndarray: ...
+
+
 def mul(a, b):
     """Hamilton product a (x) b, wxyz (broadcasting both sides)."""
     if isinstance(a, torch.Tensor) or isinstance(b, torch.Tensor):
@@ -140,6 +154,14 @@ def mul(a, b):
     )
 
 
+@overload
+def conj(q: torch.Tensor) -> torch.Tensor: ...
+
+
+@overload
+def conj(q: np.ndarray) -> np.ndarray: ...
+
+
 def conj(q):
     """Conjugate (w, -x, -y, -z); the inverse for unit quats."""
     if isinstance(q, torch.Tensor):
@@ -166,6 +188,14 @@ def rotate_inv(q, v):
     w = q[..., 0:1]
     t = 2.0 * torch.cross(u, v, dim=-1)
     return v - w * t + torch.cross(u, t, dim=-1)
+
+
+@overload
+def to_rotmat(q: torch.Tensor) -> torch.Tensor: ...
+
+
+@overload
+def to_rotmat(q: np.ndarray) -> np.ndarray: ...
 
 
 def to_rotmat(q):

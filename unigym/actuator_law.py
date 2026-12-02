@@ -111,7 +111,7 @@ ACTUATOR_LAW_REGISTRY: dict[str, ActuatorLawDescriptor] = {}
 ACTUATOR_LAW_ORIGINS = OriginTable()
 """Private provenance side table beside :data:`ACTUATOR_LAW_REGISTRY`."""
 
-ActuatorLawSnapshot = RegistrySnapshot[ActuatorLawDescriptor]
+ActuatorLawSnapshot = RegistrySnapshot[str, ActuatorLawDescriptor]
 """The origin-aware actuator-law registry snapshot type."""
 
 

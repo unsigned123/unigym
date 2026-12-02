@@ -47,6 +47,13 @@ class RobotIdentity:
         return {"name": self.name, "profile": self.profile}
 
 
+def _str_entry(entry: Mapping[str, object], name: str) -> str:
+    raw = entry.get(name)
+    if not isinstance(raw, str):
+        raise TypeError(f"articulation identity {name} must be a str, got {type(raw).__name__}")
+    return raw
+
+
 @dataclass(frozen=True)
 class RunIdentity:
     """Complete run identity facts."""
@@ -111,26 +118,53 @@ class RunIdentity:
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> RunIdentity:
         """Build from a JSON/meta dict (round-trip helper; JSON only)."""
+
+        def _str(name: str, default: str | None = None) -> str:
+            raw = value.get(name, default)
+            if not isinstance(raw, str):
+                raise TypeError(f"run identity {name} must be a str, got {type(raw).__name__}")
+            return raw
+
+        def _int(name: str, default: int | None = None) -> int:
+            raw = value.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, int):
+                raise TypeError(f"run identity {name} must be an int, got {type(raw).__name__}")
+            return raw
+
+        def _float(name: str) -> float:
+            raw = value.get(name)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise TypeError(f"run identity {name} must be a number, got {type(raw).__name__}")
+            return float(raw)
+
         arts = value.get("articulations") or []
-        if not isinstance(arts, Sequence):
+        if not isinstance(arts, Sequence) or isinstance(arts, (str, bytes)):
             raise TypeError("articulations must be a sequence")
+        parsed_arts: list[RobotIdentity] = []
+        for item in arts:
+            if not isinstance(item, Mapping):
+                raise TypeError("articulation identities must be mappings")
+            parsed_arts.append(
+                RobotIdentity(
+                    name=_str_entry(item, "name"),
+                    profile=_str_entry(item, "profile"),
+                )
+            )
+        reset_seed = value.get("reset_seed")
+        world_id = value.get("world_id")
         return cls(
-            backend=str(value["backend"]),
-            device=str(value["device"]),
-            num_envs=int(value["num_envs"]),
-            seed=int(value["seed"]),
-            policy_dt=float(value["policy_dt"]),
-            sim_dt=float(value["sim_dt"]),
-            reset_seed=(None if value.get("reset_seed") is None else int(value["reset_seed"])),
-            world_id=(None if value.get("world_id") is None else str(value.get("world_id"))),
-            articulations=tuple(
-                RobotIdentity(name=str(a["name"]), profile=str(a["profile"]))
-                for a in arts
-                if isinstance(a, Mapping)
-            ),
-            observation_schema_version=int(value.get("observation_schema_version", 1)),
-            model_revision=int(value.get("model_revision", 0)),
-            schema_version=int(value.get("schema_version", RUN_IDENTITY_SCHEMA_VERSION)),
+            backend=_str("backend"),
+            device=_str("device"),
+            num_envs=_int("num_envs"),
+            seed=_int("seed"),
+            policy_dt=_float("policy_dt"),
+            sim_dt=_float("sim_dt"),
+            reset_seed=None if reset_seed is None else _int("reset_seed"),
+            world_id=None if world_id is None else _str("world_id"),
+            articulations=tuple(parsed_arts),
+            observation_schema_version=_int("observation_schema_version", 1),
+            model_revision=_int("model_revision", 0),
+            schema_version=_int("schema_version", RUN_IDENTITY_SCHEMA_VERSION),
         )
 
 

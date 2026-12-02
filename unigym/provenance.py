@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Generic, TypeVar
 
+KeyT = TypeVar("KeyT")
 EntryT = TypeVar("EntryT")
 
 
@@ -141,7 +142,7 @@ class OriginTable:
 
 
 @dataclass(frozen=True)
-class RegistrySnapshot(Generic[EntryT]):
+class RegistrySnapshot(Generic[KeyT, EntryT]):
     """A total snapshot of one registry's values and origins.
 
     ``restore`` is exact: it drops entries and origins registered after the
@@ -149,20 +150,20 @@ class RegistrySnapshot(Generic[EntryT]):
     views so a snapshot cannot be mutated after capture.
     """
 
-    entries: Mapping[str, EntryT]
+    entries: Mapping[KeyT, EntryT]
     origins: Mapping[str, ProviderOrigin]
 
     @classmethod
     def capture(
-        cls, entries: Mapping[str, EntryT], origins: OriginTable
-    ) -> RegistrySnapshot[EntryT]:
+        cls, entries: Mapping[KeyT, EntryT], origins: OriginTable
+    ) -> RegistrySnapshot[KeyT, EntryT]:
         """Capture *entries* and *origins* as one immutable snapshot."""
         return cls(
             entries=MappingProxyType(dict(entries)),
             origins=MappingProxyType(origins.snapshot()),
         )
 
-    def restore(self, entries: MutableMapping[str, EntryT], origins: OriginTable) -> None:
+    def restore(self, entries: MutableMapping[KeyT, EntryT], origins: OriginTable) -> None:
         """Restore *entries* and *origins* to exactly this snapshot."""
         entries.clear()
         entries.update(self.entries)

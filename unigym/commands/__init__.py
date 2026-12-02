@@ -46,10 +46,11 @@ def build_sampler(section: Mapping[str, JsonValue], num_envs: int, device: str) 
         )
     if module is not None:
         return _build_module_sampler(section, num_envs=num_envs, device=device)
+    if not isinstance(name, str) or name not in COMMAND_REGISTRY:
+        raise ValueError(f"command: unknown built-in sampler {name!r}")
+    dim = section["dim"]
     params = {k: v for k, v in section.items() if k not in ("name", "dim")}
-    return COMMAND_REGISTRY[section["name"]](
-        dim=section["dim"], device=device, num_envs=num_envs, **params
-    )
+    return COMMAND_REGISTRY[name](dim=dim, device=device, num_envs=num_envs, **params)
 
 
 def _build_module_sampler(section: Mapping, *, num_envs: int, device: str) -> CommandSampler:

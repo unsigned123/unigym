@@ -23,6 +23,7 @@ the registry scan imports the package lazily.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Mapping
 
 
 class _Required:
@@ -164,7 +165,7 @@ def check_spawn_values(name: str, params: dict) -> None:
         _check_value(name, key, declared[key][0], value)
 
 
-def validate_effective_section(name: str, section: dict) -> None:
+def validate_effective_section(name: str, section: Mapping) -> None:
     """Build-time gate for a DECLARED adapter's effective section
     (config yaml merged with spawn params): required present, declared
     values type-legal, unknown keys rejected with the full legal set.

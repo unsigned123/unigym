@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from unigym._typing import JsonValue
 
 from .base import LanguageGenerator
 from .template import TemplateGenerator
 
-LANGUAGE_REGISTRY = {
+LANGUAGE_REGISTRY: dict[str, Callable[..., LanguageGenerator]] = {
     "template": TemplateGenerator,
 }
 
@@ -27,11 +27,14 @@ def build_generator(
     name = section.get("generator")
     if name is None:
         return None
-    if name not in LANGUAGE_REGISTRY:
+    if not isinstance(name, str) or name not in LANGUAGE_REGISTRY:
         raise ValueError(
-            f"unknown language generator '{name}'; " f"available: {sorted(LANGUAGE_REGISTRY)}"
+            f"unknown language generator {name!r}; available: {sorted(LANGUAGE_REGISTRY)}"
         )
-    params = dict(section.get("params", {}))
+    raw_params = section.get("params", {})
+    if not isinstance(raw_params, Mapping):
+        raise ValueError("language.params must be a mapping")
+    params = {str(key): value for key, value in raw_params.items()}
     return LANGUAGE_REGISTRY[name](**params)
 
 

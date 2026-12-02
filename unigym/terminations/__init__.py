@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Mapping, Sequence
-from typing import cast
 
 from unigym.provenance import (
     OriginTable,
@@ -65,7 +64,7 @@ _TERMINATION_ORIGINS = OriginTable(
 )
 """Private provenance side table beside :data:`TERMINATION_REGISTRY`."""
 
-TerminationRegistrySnapshot = RegistrySnapshot[Callable[..., Termination]]
+TerminationRegistrySnapshot = RegistrySnapshot[str, Callable[..., Termination]]
 """The origin-aware termination registry snapshot type."""
 
 
@@ -240,13 +239,18 @@ def build_terminations(cfg: Sequence[object] | None) -> list[Termination]:
     if not cfg:
         return terms
     for raw_entry in cfg:
-        entry = cast(Mapping[str, object], raw_entry)
+        if not isinstance(raw_entry, Mapping):
+            raise TypeError("each termination entry must be a mapping")
+        entry = raw_entry
         name = entry.get("name")
-        if name not in TERMINATION_REGISTRY:
+        if not isinstance(name, str) or name not in TERMINATION_REGISTRY:
             raise ValueError(
-                f"unknown termination '{name}'; " f"available: {sorted(TERMINATION_REGISTRY)}"
+                f"unknown termination {name!r}; available: {sorted(TERMINATION_REGISTRY)}"
             )
-        params = dict(entry.get("params", {}))
+        raw_params = entry.get("params", {})
+        if not isinstance(raw_params, Mapping):
+            raise TypeError(f"termination {name!r} params must be a mapping")
+        params: dict[str, object] = {str(key): value for key, value in raw_params.items()}
         explicit = entry.get("articulation")
         if explicit is not None:
             params["articulation"] = explicit

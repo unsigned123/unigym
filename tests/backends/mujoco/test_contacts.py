@@ -1,4 +1,4 @@
-"""Raw L0/L1 contact reads for the real ``mujoco_next`` backend.
+"""Raw L0/L1 contact reads for the real ``mujoco`` backend.
 
 Every test runs against a real ``MjModel``/``MjData`` and compares the backend
 records with a direct ``data.contact`` + ``mj_contactForce`` scan on the same
@@ -22,7 +22,7 @@ from unigym.backend_contract import (
     CapabilityNotSupported,
     UnknownEntityError,
 )
-from unigym.backends.mujoco_next import MujocoBackend, MujocoScene
+from unigym.backends.mujoco import MujocoBackend, MujocoScene
 from unigym.contact_contract import BackendContactConfig
 from unigym.scenes.articulation import ArticulationConfig
 from unigym.scenes.scene_ir import AssetInstance, Pose, Scene

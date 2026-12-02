@@ -190,11 +190,20 @@ def _freeze_param_value(value: object, what: str) -> JsonValue:
     """Freeze one JSON-like law parameter value (no arbitrary objects)."""
     if isinstance(value, Mapping):
         _string_keys(value, what)
-        return MappingProxyType(
-            {str(key): _freeze_param_value(item, f"{what}.{key}") for key, item in value.items()}
+        # The mapping is validated JSON data; MappingProxyType is the read-only
+        # runtime form of the same dict-shaped JsonValue.
+        return cast(
+            JsonValue,
+            MappingProxyType(
+                {
+                    str(key): _freeze_param_value(item, f"{what}.{key}")
+                    for key, item in value.items()
+                }
+            ),
         )
     if isinstance(value, (list, tuple)):
-        return tuple(_freeze_param_value(item, what) for item in value)
+        # Tuple is the read-only runtime form of a JSON list here.
+        return cast(JsonValue, tuple(_freeze_param_value(item, what) for item in value))
     if value is None or isinstance(value, (str, bool, int, float)):
         return value
     raise ActuationError(

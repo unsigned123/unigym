@@ -96,7 +96,7 @@ ACTUATOR_IMPLEMENTATION_REGISTRY: dict[tuple[str, str], ActuatorImplementation] 
 ACTUATOR_IMPLEMENTATION_ORIGINS = OriginTable()
 """Private provenance side table keyed as ``"law@backend"``."""
 
-ActuatorImplementationSnapshot = RegistrySnapshot[ActuatorImplementation]
+ActuatorImplementationSnapshot = RegistrySnapshot[tuple[str, str], ActuatorImplementation]
 
 
 def _key(law: str, backend: str) -> str:
