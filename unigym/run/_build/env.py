@@ -27,7 +27,8 @@ if TYPE_CHECKING:
     from unigym.robots.base import RobotProfile
     from unigym.actuators.ir import ResolvedActuationGroup
     from unigym.run.spec import RunConfig
-    from unigym.runtime.controllers import ControlRuntime
+    from unigym.runtime.actions import OrderedActionGroup
+    from unigym.runtime.controllers import ControlRuntime, ControlSet
 
     from ._shared import RunEnv
 
@@ -182,6 +183,8 @@ def _build_neutral_mujoco(
     controls: Sequence[ControlRuntime] | None,
     actuation_plans: Mapping[str, tuple[ResolvedActuationGroup, ...]] | None,
     observations: ObservationConfig | None,
+    action_groups: Sequence[OrderedActionGroup] = (),
+    control_plan: ControlSet | None = None,
 ) -> RunEnv:
     """Compose the neutral MuJoCo env from the declared provider scene."""
     from unigym.env.backends import build_neutral_env
@@ -221,19 +224,18 @@ def _build_neutral_mujoco(
             f"exactly the declared articulation(s) {declared}; got "
             f"{observations.robot!r}"
         )
-    return cast(
-        "RunEnv",
-        build_neutral_env(
-            scene=scene,
-            articulations=spec.articulations,
-            profiles=profiles,
-            controls=controls,
-            observations=observations,
-            decimation=_config_int(env_cfg.get("decimation", 4)),
-            sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
-            num_envs=num_envs,
-            pd_gains=_pd_gains_for_controls(controls, actuation_plans),
-        ),
+    return build_neutral_env(
+        scene=scene,
+        articulations=spec.articulations,
+        profiles=profiles,
+        controls=controls,
+        observations=observations,
+        decimation=_config_int(env_cfg.get("decimation", 4)),
+        sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
+        num_envs=num_envs,
+        pd_gains=_pd_gains_for_controls(controls, actuation_plans),
+        action_groups=action_groups,
+        control_plan=control_plan,
     )
 
 
@@ -329,6 +331,8 @@ def _build_env_and_sampler(
     asset_plan: AssetResolver | None = None,
     actuation_plans: Mapping[str, tuple[ResolvedActuationGroup, ...]] | None = None,
     observations: ObservationConfig | None = None,
+    action_groups: Sequence[OrderedActionGroup] = (),
+    control_plan: ControlSet | None = None,
 ) -> _EnvBundle:
     """Step 3: env compile + sampler/language wiring."""
     from unigym.registration import RegistrationPhase, at_least_phase
@@ -372,6 +376,8 @@ def _build_env_and_sampler(
         controls,
         actuation_plans,
         observations,
+        action_groups,
+        control_plan,
     )
     _announce_artifacts(artifacts_dir)
     return _build_sampler_bundle(

@@ -341,6 +341,7 @@ def _build_primary(
     for art_name, plan in actuation_plans.items():
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
+    effective_groups = build_effective_action_groups(spec.action_spec, control_runtimes)
     built = _build_env_and_sampler(
         spec,
         cfg,
@@ -367,6 +368,8 @@ def _build_primary(
         asset_plan=asset_plan,
         actuation_plans=actuation_plans,
         observations=spec.observations,
+        action_groups=effective_groups,
+        control_plan=control_plan,
     )
     env = built["env"]
     adapter_groups = build_adapter_groups(spec.policies)
@@ -388,13 +391,6 @@ def _build_primary(
         if prop_groups:
             owned = tuple(adapter_groups.get(spec.adapter_name, ()))
             adapter_groups[spec.adapter_name] = owned + prop_groups
-    # consumer-side action table (authored groups + backend-declared prop
-    # groups); collect/watchers/trace project onto it.  Never backend input.
-    effective_groups = build_effective_action_groups(spec.action_spec, env.controls)
-    env.control_plan = control_plan
-    env.action_groups = effective_groups
-    # one-release compatibility alias: consumers move to ``env.action_groups``
-    env.effective_action_groups = effective_groups
     assert_run_env_ownership(env)
     identity = _build_identity(
         spec,
@@ -523,10 +519,8 @@ def _build_sync_stack(
     print(f"[collect] output dir: {out_dir}", flush=True)
 
     # The run's one value store exists BEFORE the sink build: a custom sink
-    # receives its publisher as the write-only construction context, and the
-    # store predates the bridge/wiring seam so it joins the rewind providers
-    # exactly once.  Constructing it after either would leave a producer with
-    # no transport.
+    # receives its publisher as the write-only construction context.
+    # Constructing it after would leave a producer with no transport.
     from unigym.values import ValueStore
 
     values = ValueStore(primary.num_envs, primary.device)
@@ -609,7 +603,6 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         logger=stack.logger,
         recorder=None,
         values=stack.values,
-        rewind_providers=[],
         stop_when=stack.wiring["stop_when"],
         run_identity=primary.identity,
         adapter_groups=primary.adapter_groups,
@@ -650,8 +643,8 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
     if not sections.output_enabled:
         # External-only build: the caller owns the clock, command, termination
         # and every output.  No sink/writer/logger/recorder/values/replay/
-        # bridge/rewind stack is allocated, and no collect output dir is
-        # created; the env plus one standalone ExternalRunner is the whole run.
+        # bridge stack is allocated, and no collect output dir is created; the
+        # env plus one standalone ExternalRunner is the whole run.
         from unigym.runner.external import ExternalRunner
 
         seal_runtime()
