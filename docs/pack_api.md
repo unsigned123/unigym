@@ -467,8 +467,7 @@ to `AssetResolver`.
 Rules:
 
 - `RunConfig.pack_runtime` carries the loader without serialization;
-  `build_live` builds the resolver from it and hands it to `PropManager` and
-  the env backend;
+  `build_live` builds the resolver from it and hands it to the env backend;
 - `build_spec(..., runtime=...)` builds an `AssetResolver` and passes it to
   `expand_placeholders`; `Run`, `collect_cli` and `describe_cli` build
   `discover(entry_points=True)` at their composition boundary when the config
@@ -477,9 +476,9 @@ Rules:
   `${UNIGYM_REPO}` and `${UNIGYM_DEPS_ROOT}`; `${UNIGYM_ASSET_ROOT}` and
   `${UNIGYM_ASSET_PACK}` are teaching `PlaceholderError`s, and a `pack:`
   reference without a context is one too;
-- `PropManager` resolves template entries and generated payload files at
-  construction; backend `add_ir_body` / `_add_declarations` accept absolute
-  `mesh.file` / `tex.file` only and perform no resolution;
+- the run resolver expands template entries and generated payload files at
+  the composition boundary; backend `add_ir_body` / `_add_declarations`
+  accept absolute `mesh.file` / `tex.file` only and perform no resolution;
 - the scene engine's `compose(scene, asset_plan)` resolves scene material
   textures and instance payload files at the scene boundary;
 - `load_spec` parses a resolved MJCF document only and rejects one that still
@@ -497,7 +496,7 @@ backend-native file:
 ```python
 AssetInstance(
     id="cup",
-    asset=AssetRef(usd="pack:acme/assets/cup.usda"),
+    asset=AssetRef(mjcf="pack:acme/assets/cup.xml"),
     pose=Pose(xyz=(0.3, 0.0, 0.9)),
     source="scene.yaml:12",
     kind="static_rigid",   # or "dynamic_rigid"
@@ -507,17 +506,12 @@ AssetInstance(
 
 `kind` is the closed role; `pose.frame` must be `"world"`; `collision` is the
 only geometry toggle. There is no conversion and no fallback to a different
-declared format:
+declared format. The one supported backend selects `mjcf` only:
 
-| Asset kind | `mujoco` / `mjwarp` (`mjcf`) | `isaaclab2` (`usd`, `urdf`) |
-| --- | --- | --- |
-| `static_rigid` | one root body, no joints | static USD; static URDF refused |
-| `dynamic_rigid` | one root body + one root freejoint | dynamic USD; jointless URDF best effort |
-
-`isaaclab3_physx` and `isaaclab3_newton` declare the same `("usd", "urdf")`
-formats and use the shared IsaacLab 3 asset-scene engine. PhysX has P2
-capability coverage; asset-scene lane coverage remains a follow-up for both
-identities, with Newton parity in P3.
+| Asset kind | `mujoco` (`mjcf`) |
+| --- | --- |
+| `static_rigid` | one root body, no joints |
+| `dynamic_rigid` | one root body + one root freejoint |
 
 Resolve one scene's assets through the same boundary helpers:
 
@@ -528,7 +522,7 @@ from unigym.capabilities.specs import backend_spec
 fmt, path = resolve_asset_instance(
     instance.asset,
     AssetResolver(runtime),
-    backend_spec("isaaclab2").asset_formats,
+    backend_spec("mujoco").asset_formats,
 )
 ```
 
@@ -547,11 +541,8 @@ leaves. USD/URDF relative references stay asset-owned.
 
 Scene-provider routing is unchanged: `scene_preset` resolves to the internal
 `env.params.scene_provider*` keys, the backend composes the neutral scene, and
-`AssetResolver` is required only when `Scene.asset_instances` is non-empty. On
-IsaacLab 2 the engine assigns `asset_<scene>_<id>` fields before
-`InteractiveScene` clones them at `{ENV_REGEX_NS}/Scene_<scene>_<id>`;
-`static_shapes` and a scene provider cannot both be declared. `content` and
-`world_base` still fail on IsaacLab.
+`AssetResolver` is required only when `Scene.asset_instances` is non-empty.
+`content`, `world_base` and dynamic props fail on the N1 neutral path.
 
 `describe` carries the declared refs verbatim and no resolved path; the
 neutral tag is `unigym.scene.asset/1` and is not compared with the MuJoCo
@@ -599,45 +590,6 @@ Rules:
   `platform.asset_face`; it still sources the dependency root through
   `unigym.core.paths.deps_root` for executor discovery.
 
-### Cameras and depth
-
-Cameras are declared explicitly under the run's `cameras:` list. The manager
-serves `cam/<name>/rgb` and `cam/<name>/depth`; a camera only renders the
-streams named in its `types` (default `["rgb", "depth"]`).
-
-Depth is served only by an explicitly declared camera selected through
-`observations.camera`; adapters read it as `CameraObs.depth`. There is no
-implicit depth shim and no legacy depth-image alias key.
-
-Migration from the removed top-level `camera_depth:` key: declare the camera
-under `cameras:` and reproduce the classic depth-encoder geometry explicitly:
-
-```yaml
-cameras:
-  - name: depth
-    rig:
-      type: body
-      attach: pelvis
-      pos: [0.33, 0.0, 0.043]
-      pitch_down_deg: 5.0
-      prim_path: "{ENV_REGEX_NS}/depth_camera"
-    types: [depth]
-    width: 106
-    height: 60
-    hfov_deg: 87.0
-    far_clip: 20.0
-    depth_type: distance_to_camera
-    interval: 1
-```
-
-`prim_path` and `attach` are optional: a body rig without `attach` uses the
-effective profile's `base_body`. The removed `CameraRigConfig.depth_body_default`
-factory has no replacement; code that constructed it must declare the same
-`CameraRigConfig` explicitly under `cameras:`.
-
-Metric depth is read as `CameraObs.depth`; there is no legacy depth-image
-alias key.  Preprocessing stays with the adapter.
-
 ### Robot profiles and backend realization
 
 Robot definitions are backend-neutral authoring data. A profile factory returns
@@ -669,34 +621,30 @@ passes actuation explicitly; it is never silently filled from a pack.
 
 `foot_bodies` is semantic metadata (it never implies a sensor). `body_bindings`
 is robot metadata, not backend logic: the backend's selected asset format picks
-the native name. Each backend declares an ordered, non-empty
-`BackendSpec.asset_formats` preference tuple: `("mjcf",)` for
-mujoco/mjwarp and `("usd", "urdf")` for isaaclab2/isaaclab3_*. For each
+the native name. The one supported backend declares a non-empty
+`BackendSpec.asset_formats` preference tuple, `("mjcf",)`. For each
 articulation the run layer selects the first preferred format present on the
 effective `AssetRef` (`spec.model` when set, otherwise `profile.assets`). There
 is no fallback or conversion: an effective asset with no compatible format
-fails with a teaching error. The selected format is used for body bindings,
-contact-group native names, the camera base mount and selected-format asset
-path resolution; it is not one global backend format.
+fails with a teaching error. The selected format is used for body bindings and
+selected-format asset path resolution; it is not a global backend format.
 
-A profile with no effective `AssetRef` remains legal for backends whose
-provider or scene owns the asset (for example the MuJoCo-family scene MJCF).
-There is no asset format to select in that case, so the run layer uses the
-backend's first declared format as the binding-key format; a backend robot
-realizer that needs an asset (IsaacLab) still fails explicitly.
+A profile with no effective `AssetRef` remains legal when the provider or scene
+owns the asset. There is no asset format to select in that case, so the run
+layer uses the backend's first declared format as the binding-key format.
 `base_height` is the neutral free-base spawn height: G1
 declares `0.78`; other robots declare `None`. `ArticulationConfig.spawn`
 is the run-level spawn authority; when it is absent, an explicit
 `env.params.spawn_height` wins over the profile `base_height`, whose final
 fallback is `0.0`.
 
-Contact groups, prop-manager lifecycle and runtime contact sensors are not
+Contact groups, runtime props and runtime contact sensors are not
 served by the N1 MuJoCo `NeutralEnv` path.  A config that declares `contacts:`
 or `objects:` fails fast with a teaching error; there is no contact-manager
 compatibility surface.
 
 `RobotProfile` carries no backend object and no backend
-switch. There is no `with_isaaclab`, no `articulation_cfg`, no `body_parts`
+switch. There is no backend-specific `articulation_cfg`, no `body_parts`
 and no `RobotAsset` field.
 
 The neutral robot profile is consumed directly by the run layer; there is no
@@ -763,18 +711,15 @@ base_body: base
 body_bindings:
   base:
     mjcf: base
-    usd: /World/base
 sites:
   tcp:
     body: base
     pos: [0.0, 0.0, 0.1]
     quat_wxyz: [0.70710678, 0.0, 0.70710678, 0.0]
 assets:
-  usd: pack:acme/robots/acme_arm.usd
-asset_backends:
-  usd: [isaaclab2]
+  mjcf: pack:acme/robots/acme_arm.xml
 asset_options:
-  usd:
+  mjcf:
     scale: 1.0
 ```
 
@@ -969,8 +914,7 @@ scene_preset:
 
 A mapping value requires exactly one of `id` / `provider`; `params`, `world`,
 `objects` and `backend_params` merge key-wise over the preset. The run's
-top-level `world_base`, `objects` and `env.params.initializer` / `base` merge
-last and win. The consumed `scene_preset:` key is removed after resolution;
+top-level `objects` and `env.params.initializer` / `base` merge last and win. The consumed `scene_preset:` key is removed after resolution;
 there is no `RunConfig.scene` field and no `scene:` alias. The resolved routing
 lives on the effective config (`RunConfig.cfg`) as the internal
 `env.params.scene_provider*` keys, which are never authoring keys. The
@@ -992,15 +936,11 @@ backend_params:                   # selected by the run backend
   mujoco:
     base: {joint: fixed}
     initializer: {type: tabletop_initializer, params: {seed: 1}}
-  mjwarp:
-    base: {joint: fixed}
-    initializer: {type: tabletop_initializer, params: {seed: 1}}
 ```
 
 The core never hard-codes `backend_params.mujoco`: the selected run backend's
 block is merged into `env.params`, and each backend validates its own keys.
-`<backend>` is a canonical backend name; `isaaclab` and `isaaclab3` are not
-aliases and are rejected. Content-only presets (no provider) may declare static
+`<backend>` is a canonical backend name; aliases are rejected. Content-only presets (no provider) may declare static
 `objects.types` but not a
 content-fill spec; a fill needs a composed scene. `backend_params.<backend>.initializer`
 must use the runtime shape (`type:` or `module:`, with an optional `params:`
@@ -1100,8 +1040,7 @@ Malformed shapes or types remain value errors.  The legacy
 it emits a `DeprecationWarning` and delegates to `probe` with the same
 behavior.  New code must build a `ProbeConfig`.  The legacy entry is removed
 only after zero-caller proof; today its remaining references are its
-definition/wiring, the backend regression test and documentation (this document
-and the query contract's out-of-scope note).
+definition/wiring, the backend regression test and documentation (this document).
 
 ### Run resources
 
@@ -1724,7 +1663,7 @@ message names the replacement.
 | run key `scene:` | `scene_preset:` |
 | run keys `scene_pack:`, `scene_bundle:`, `scenes:` | `scene_preset:` |
 | `env.params.mj_scene`, `env.params.mj_scene_params` | `scene_preset:` with provider `params:` |
-| `env.params.mj_model` | run `world_base: {mjcf: <path>}` or preset `world:` |
+| `env.params.mj_model` | preset `world: {mjcf: <path>}` |
 | preset `backend:`, top-level `initializer:`, top-level `scene:` | `backend_params.<backend>`, `provider:` + `params:` |
 | preset `backend.<name>.mj_scene`, `.mj_scene_params`, `.mj_model` | preset `provider:`/`params:` and top-level `world:` |
 | `objects.provider` | `objects.filler` |
@@ -1763,8 +1702,8 @@ both reach the backend factory.
 
 `actuator_law` items become pure descriptors at `ACTIVATE`; the
 `actuator_implementation` entrypoint is imported only when the run layer
-materializes the selected backend (`BACKEND_BUILD` for MuJoCo/mjWarp,
-`ASSEMBLE` for IsaacLab).  `unigym.pack_api` exports `register_actuator_law`
+materializes the selected backend (`BACKEND_BUILD` for MuJoCo).
+`unigym.pack_api` exports `register_actuator_law`
 and the registration phase primitives; implementation registration is
 internal to the runtime.
 

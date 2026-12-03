@@ -171,9 +171,7 @@ tests/
 │   │   ├── backend.py
 │   │   ├── runner.py            # shared fake Runner seam
 │   │   └── transport.py         # only when a real boundary needs it
-│   ├── packs/
-│   │   └── facade_mjcf/         # simulation-facade MJCF fixture pack
-│   └── sim_facade_script.py     # shared facade acceptance script
+│   └── packs/
 ├── smoke/
 ├── unit/
 │   ├── core/

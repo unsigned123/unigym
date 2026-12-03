@@ -18,8 +18,8 @@ Process documents:
 - [Scene asset contract](contracts/scene_asset_contract.md) - file-backed
   `AssetInstance` fields, backend matrix, resolution, digest and refusals.
 - [Evaluation context contract](contracts/evaluation_contract.md) - the
-  read-only, boundary-scoped `EvalContext`/`EnvView`, scoped `EvalQuery`, and
-  the live termination boundaries.
+  read-only, boundary-scoped `EvalContext`/`EnvView` and the live termination
+  boundaries; there is no runtime query.
 - [Runner contract](contracts/runner_contract.md) - the sink callback bundle
   (timeline/reset/termination facts), sink selection and custom sinks.
 - [Command sampler contract](contracts/command_sampler_contract.md) - sampler
@@ -36,11 +36,11 @@ Process documents:
 
 Usage documents:
 
-- [Observations](observations.md) - config-declared typed observation registry,
-  snapshots, records and artifact keys.
+- [Observations](observations.md) - the N1 config-declared observation sources
+  (robot, selected values, command/prev_action), snapshots and artifact keys.
 - [Actions](actions.md) - joint-addressed runtime values, authoring templates,
   per-joint routing/coverage and policy ownership rules.
-- [World and `World.flat()`](world.md) - World/EnvSpec ownership, flat-ground
-  resolution per backend, `<option>` inheritance and residual limits.
-- [State-write contract](state_write_contract.md) - optional world-frame,
-  wxyz, name-addressed root/joint writes and settle ordering.
+- [World and `World.flat()`](world.md) - World/EnvSpec ownership, the inline
+  flat-ground declaration and the removed `world_base` surface.
+- [State-write contract](state_write_contract.md) - world-frame, wxyz,
+  name-addressed root/joint writes and settle ordering on `NeutralEnv`.

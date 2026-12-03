@@ -570,7 +570,6 @@ runs always supply the authoring projection and keep the historical
 - `unigym/actuators/ir.py` — `ActuationGroup` declarations.
 - `unigym/runner/sync.py` / `unigym/runner/external.py` — joint-partition
   validation and tick loops.
-- [`sim_facade.md`](sim_facade.md) — facade-level `act` / `step` rules.
 - [`examples/ordered_actions.py`](../examples/ordered_actions.py) — executable
   conversion, joint-addressed lowering and authoring-table example
   (`PYTHONPATH=. .venv/bin/python examples/ordered_actions.py`, or the
