@@ -105,7 +105,7 @@ class StepGate:
         """Park the engine: poll until resumed or a step budget is queued.
 
         ``service_fn`` (zero-arg) keeps the command block + broadcast
-        frames alive while parked -- get_view/set_props/inspect/step/...
+        frames alive while parked -- get_view/inspect/step/...
         all keep working on the frozen state.  ``stop_fn``: park must end
         (closed / shutdown_requested).
 

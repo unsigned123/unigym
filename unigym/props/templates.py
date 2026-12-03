@@ -1,6 +1,6 @@
 """Closed registry for templates that construct standard PropConfig mappings.
 
-Templates run once while PropManager is constructed. They do not create
+Templates run once while a prop declaration set is resolved. They do not create
 handlers, backend objects, or run any per-step work; the returned spec
 mapping passes through the ordinary PropConfig and path-validation path.
 
@@ -503,7 +503,7 @@ def resolve_prop_declarations(
     """Static and templated entries as plain PropConfig mappings.
 
     Thin wrapper over :func:`resolve_prop_entries` (the stage-2 face);
-    PropManager takes the pairs so generated payloads reach
+    The scene builder takes the pairs so generated payloads reach
     ``asset_definitions``.
     """
     return [entry for entry, _ in resolve_prop_entries(config, asset_plan)]

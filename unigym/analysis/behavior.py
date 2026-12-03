@@ -223,24 +223,6 @@ def _prop_joints(data: dict) -> list[dict]:
     return out
 
 
-def _director_doc(run: Path, meta: dict) -> dict | None:
-    """The director face of a run (director_contract.md §7).
-
-    Live state comes from ``director/status.json`` (Director.on_run_end);
-    a run started with --direct but without the file (crash path) still
-    gets the enabled flag from meta.json.  None = physics-legal run.
-    """
-    sp = run / "director" / "status.json"
-    if sp.is_file():
-        try:
-            return json.loads(sp.read_text())
-        except ValueError:
-            pass
-    if meta.get("director_enabled"):
-        return {"enabled": True, "commands": None, "log": None, "episodes": []}
-    return None
-
-
 # --------------------------------------------------------------------------- #
 # the report
 # --------------------------------------------------------------------------- #
@@ -320,10 +302,6 @@ def analyze_run(
     prop_joints = _prop_joints(data)
 
     # per-episode rows (the design §4.3 table shape)
-    director = _director_doc(run, meta)
-    dir_by_ep = {
-        e.get("episode_id"): bool(e.get("directed")) for e in (director or {}).get("episodes") or []
-    }
     ep_rows = []
     for e in eps:
         s, ee = e["start"], e["end"]
@@ -336,7 +314,6 @@ def analyze_run(
             "first_contact": {},
             "leaf_travel": {},
             "verdict": "stood",
-            "directed": bool(dir_by_ep.get(e["id"])),
         }
         if base_z is not None:
             below = np.nonzero(base_z[s:ee] < z_thresh)[0]
@@ -396,19 +373,6 @@ def analyze_run(
             "threshold": z_thresh,
             "source": z_src,
             "episodes_fell": sum(1 for r in ep_rows if r["fall_tick"] is not None),
-        },
-        # directed boundary (contract §7): directed episodes are
-        # labelled independently and NEVER fold into physics-legal verdicts
-        "directed": {
-            "enabled": bool(director and director.get("enabled")),
-            "commands": (director or {}).get("commands"),
-            "log": (director or {}).get("log"),
-            "episodes_directed": [r["ep"] for r in ep_rows if r["directed"]],
-            "note": (
-                "directed successes are fixture validations, not " "policy capability"
-                if any(r["directed"] for r in ep_rows)
-                else None
-            ),
         },
         "entities": sorted(ents, key=_ent_order),
         "episodes": ep_rows,
@@ -497,15 +461,6 @@ def render_md(doc: dict) -> str:
         f"({r['ticks']} ticks, {len(doc['episodes'])} episodes, "
         f"env {r['env']}) ==="
     ]
-    dd = doc.get("directed") or {}
-    if dd.get("enabled"):
-        L.append(
-            f"**DIRECTED RUN -- director commands: "
-            f"{dd.get('commands', '?')} | directed episodes: "
-            f"{dd['episodes_directed'] or 'none'} | directed "
-            f"successes are fixture validations, not policy "
-            f"capability**"
-        )
     L.append(
         f"fall axis: base_z < {fa['threshold']:.2f} "
         f"({fa['source']}); episodes fell = {fa['episodes_fell']}"
@@ -514,8 +469,8 @@ def render_md(doc: dict) -> str:
     L += [
         "",
         "## episodes",
-        "ep | ticks | fall_tick | min_dist | first_contact | " "leaf_travel | directed | verdict",
-        "---|---|---|---|---|---|---|---",
+        "ep | ticks | fall_tick | min_dist | first_contact | " "leaf_travel | verdict",
+        "---|---|---|---|---|---|---|",
     ]
     for row in doc["episodes"]:
         md = (
@@ -534,8 +489,7 @@ def render_md(doc: dict) -> str:
         L.append(
             f"{row['ep']} | {row['ticks'][0]}..{row['ticks'][1]} | "
             f"{row['fall_tick'] if row['fall_tick'] is not None else 'none'}"
-            f" | {md} | {fc} | {lt} | {str(row.get('directed', False)).lower()} "
-            f"| {row['verdict']}"
+            f" | {md} | {fc} | {lt} | {row['verdict']}"
         )
     L += ["", "## pairwise min distance (world xyz)", "pair | global_min | at tick", "---|---|---"]
     L += [f"{p['pair']} | {p['global_min']:.4f} | t={p['at_tick']}" for p in doc["pairwise"]] or [

@@ -18,7 +18,7 @@ the world -- is the SHM segment:
   world is frozen (drive gaps / born-paused / undo parked), so free-camera
   re-aims and pose writes land on the stream within one poll interval.  SHM
   layout and publish-pointer protocol unchanged.
-* command-slot req-ack (pause/resume/set_props/get_view/shutdown/set_camera/
+* command-slot req-ack (pause/resume/get_view/shutdown/set_camera/
   step/inspect/save_npz -- the daemon media gateway and the CLI perform
   every operation through this; plus the typed queries metrics/config)
 * run registry ({run_id, pid, shm, output_dir, log_path, start_ts,
@@ -45,7 +45,7 @@ Foreground/backstage decoupling for long collection runs
        the SHM frame slot (CameraManager.get_view; the slot write is an
        owned copy -- the ownership discipline)
     ③ read the command block: pause = StepGate docking (while docked,
-       get_view/set_props/inspect keep being served); shutdown = set
+       get_view/inspect keep being served); shutdown = set
        ``shutdown_requested`` (collect_cli triggers a normal break via the
        engine's existing ``stop_when`` seam -> on_run_end wrap-up)
 * The daemon media gateway / CLI (a separate process) attach to the same
@@ -154,7 +154,6 @@ PHASE_NAMES = {PHASE_RUNNING: "RUNNING", PHASE_PAUSED: "PAUSED", PHASE_DONE: "DO
 CMD_NONE = 0
 CMD_PAUSE = 1
 CMD_RESUME = 2
-CMD_SET_PROPS = 3
 CMD_GET_VIEW = 4
 CMD_SHUTDOWN = 5
 CMD_SET_CAMERA = 6  # S2: stream_bind producer rebind
@@ -168,7 +167,6 @@ CMD_SCENE = 16  # typed query: curated scene face
 CMD_NAMES = {
     CMD_PAUSE: "pause",
     CMD_RESUME: "resume",
-    CMD_SET_PROPS: "set_props",
     CMD_GET_VIEW: "get_view",
     CMD_SHUTDOWN: "shutdown",
     CMD_SET_CAMERA: "set_camera",
@@ -1262,11 +1260,6 @@ class Bridge:
                 self.buf[H_PAUSED] = 0
                 self.buf[H_PHASE] = PHASE_RUNNING
                 result = {"paused": False}
-            elif cmd == CMD_SET_PROPS:
-                raise BridgeError(
-                    "the neutral MuJoCo run serves no cameras; camera property "
-                    "writes were removed with the camera stack"
-                )
             elif cmd == CMD_GET_POSE:
                 raise BridgeError(
                     "the neutral MuJoCo run serves no cameras; camera pose reads "
@@ -1340,7 +1333,7 @@ class Bridge:
         frozen scene is a smooth video at zero tick cost).  Rendering
         runs on THIS thread -- the engine's EGL-bound thread (the
         copy-render path; no new render thread / GL context anywhere).
-        Commands (get_view / set_props / inspect / step / ...) keep
+        Commands (get_view / inspect / step / ...) keep
         being served between pump beats.
         """
         env = self.console.env if self.console is not None else None

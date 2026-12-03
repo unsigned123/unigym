@@ -15,17 +15,9 @@ obs/contact/foot layers — actions are the last piece).
 Action groups are authoring/policy/flat-layout labels only.  They are not part
 of the runtime value and must never be used as a backend routing key.
 
-Backends:
-  * isaaclab — each action term is built with ``preserve_order=True`` and an
-    EXPLICIT joint-name list, so term input dim ``i`` == ``joint_names[i]``;
-    :class:`IsaaclabJointResolver` maps an entry's names to positions in the
-    term's flat input slice.
-  * mujoco — :class:`MujocoJointResolver` maps names to actuator/qpos/dof
-    addresses (reusing the same name tables the PD path already uses,
-    extended to the finger actuators).
-
-This module must stay torch-only (importable by adapters/base.py without
-isaaclab/mujoco; the mujoco resolver imports mujoco lazily).
+The MuJoCo backend resolves entry joint names to actuator/qpos/dof addresses
+through the same name tables the PD path uses.  This module stays torch-only
+and imports no engine.
 
 The module also declares the ordered action templates
 (:class:`ActionDim` / :class:`OrderedActionGroup` / :class:`OrderedActionConfig`):
@@ -66,7 +58,6 @@ __all__ = [
     "LEGAL_ACTION_ROLES",
     "ActionDim",
     "ActionGroupValue",
-    "IsaaclabJointResolver",
     "JointResolver",
     "NamedAction",
     "OrderedActionGroup",
@@ -996,8 +987,8 @@ class NamedAction:
 
 
 # --------------------------------------------------------------------------- #
-# the resolver protocol (backend-traits: the typed seam both backends
-# implement; NamedAction consumers dispatch here, never on engine names)
+# the resolver protocol (the typed seam a backend resolver implements;
+# NamedAction consumers dispatch here, never on engine names)
 # --------------------------------------------------------------------------- #
 @runtime_checkable
 class JointResolver(Protocol):
@@ -1012,60 +1003,6 @@ class JointResolver(Protocol):
     ) -> ResolvedJointTargets | torch.Tensor:
         """Resolve entry names to the backend addressing primitive."""
         ...
-
-
-# --------------------------------------------------------------------------- #
-# isaaclab side: entry names -> positions in a term's flat input slice
-# --------------------------------------------------------------------------- #
-class IsaaclabJointResolver:
-    """Maps entry joint names to indices into one action term's input.
-
-    The term must be configured with ``preserve_order=True`` and an explicit
-    joint-name list, so its flat input dim ``i`` corresponds to
-    ``term_joint_names[i]`` (plan §1).  The gather
-    index is cached per name-tuple (first resolve, then reuse).
-
-    Unknown names fail fast listing the accepted names.
-    """
-
-    def __init__(self, term_joint_names: Sequence[str]) -> None:
-        self.term_names: list[str] = list(term_joint_names)
-        self._index: dict[str, int] = {n: i for i, n in enumerate(self.term_names)}
-        self._cache: dict[tuple[str, ...], torch.Tensor] = {}
-
-    def gather(self, joint_names: Sequence[str]) -> torch.Tensor:
-        """``(len(joint_names),)`` int64 gather index.
-
-        For each entry column its position in the term's flat input
-        (``term_input[:, gather] = entry.values``); unknown names raise
-        ValueError.
-        """
-        key = tuple(joint_names)
-        idx = self._cache.get(key)
-        if idx is None:
-            missing = [n for n in key if n not in self._index]
-            if missing:
-                raise ValueError(
-                    f"unknown joint name(s) {missing} for this action term; "
-                    f"accepted names: {self.term_names}"
-                )
-            idx = torch.tensor([self._index[n] for n in key], dtype=torch.int64)
-            self._cache[key] = idx
-        return idx
-
-    def index_of(self, joint_name: str) -> int:
-        """Position of one joint in the term's flat input (fail-fast)."""
-        try:
-            return self._index[joint_name]
-        except KeyError:
-            raise ValueError(
-                f"unknown joint name {joint_name!r} for this action term; "
-                f"accepted names: {self.term_names}"
-            ) from None
-
-    # JointResolver protocol name: the isaaclab addressing primitive
-    # is the gather index; ``gather`` stays the historical caller face.
-    resolve = gather
 
 
 # --------------------------------------------------------------------------- #

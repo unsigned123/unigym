@@ -10,8 +10,8 @@ a content-fill spec (``sets`` / ``demands`` / ``policy`` / ``filler`` /
 static props) stays in ``cfg["props"]``.  The old ``objects.provider`` key
 was renamed to ``objects.filler`` and now fails with a teaching error.
 
-The internal vocabulary does not move: ``PropManager``,
-``build_prop_manager`` and the prop templates keep their names; only the
+The internal vocabulary does not move: ``PropConfig``, placement and the
+prop templates keep their names; only the
 config key surface changes.
 
 Callers: the collector's config-load point (a run yaml) and
@@ -28,7 +28,7 @@ from unigym._typing import JsonValue
 __all__ = ["normalize_content_keys"]
 
 _INTERNAL_KEY = "props"
-"""The runtime's content key (``build_prop_manager(cfg.get("props"))``)."""
+"""The runtime's content key (the normalized ``props`` block)."""
 _SURFACE_KEY = "objects"
 """The yaml surface spelling every config migrates to."""
 _CONTENT_KEY = "content"
