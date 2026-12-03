@@ -3,13 +3,13 @@
 Termination and watchers consume this context.  Termination builds one view
 per callback and closes it after the callback; watchers retain one
 vector-scoped view per tick until the next tick replaces it.  The public
-surface is minimal and typed: :class:`EvalContext`, :class:`EnvView`, the
-read-only :class:`EvalQuery` adapter and the evaluation errors.  No accessor
-returns a raw runtime ``Query``; ``EnvView.query`` returns the scoped
-:class:`EvalQuery` subset.
+surface is minimal and typed: :class:`EvalContext`, :class:`EnvView` and the
+evaluation errors.  The N1 neutral surface has no runtime query, so
+``EnvView.has_query`` is always false and ``EnvView.query`` raises
+:class:`EvalQueryUnavailableError`.
 
-See ``docs/contracts/evaluation_contract.md`` for lifetime, scope, query
-subset and borrowed-value rules.
+See ``docs/contracts/evaluation_contract.md`` for lifetime, scope and
+borrowed-value rules.
 """
 
 from __future__ import annotations

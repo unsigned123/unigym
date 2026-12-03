@@ -762,13 +762,6 @@ class SyncRunner:
     def _make_view(self, record, obs_snapshot) -> EnvView:
         """Build the tick's one read-only boundary view for these facts."""
         env = self.env
-
-        def _query_factory() -> object:
-            query = getattr(env, "query", None)
-            if query is None:
-                raise NotImplementedError(f"backend {type(env).__name__!r} has no runtime query")
-            return query
-
         return EnvView(
             record=record,
             obs=obs_snapshot,
@@ -776,7 +769,6 @@ class SyncRunner:
             num_envs=int(env.num_envs),
             device=env.device,
             backend=str(getattr(env, "_backend_label", None) or type(env).__name__),
-            query_factory=_query_factory,
             articulations=getattr(env, "articulations", None) or {},
             controls=env.controls,
         )

@@ -5,22 +5,19 @@ owner-defined.  Termination creates a view per callback and closes it after
 the callback.  The watcher engine retains the current
 vector-scoped view until the next tick replaces it, so add/test/dump and
 callable ``on_reset`` can read the live boundary between callbacks.  Closing a
-view never closes the environment or the run-shared query; it only invalidates
-the view's private references.  The view is a facade over the existing env
-record/observation/query faces; it never exposes the backend, a mutable engine
-handle or a write operation.
+view never closes the environment; it only invalidates the view's private
+references.  The view is a facade over the existing env record/observation
+faces; it never exposes the backend, a mutable engine handle or a write
+operation.
 
 Values returned by :meth:`EnvView.record` and :meth:`EnvView.obs` are borrowed
 from the boundary snapshot and must not be retained past the owning boundary
-(the callback, or the watcher's current tick).  Query results are detached
-copies produced by the query layer and are safe to keep, but the
-:class:`~unigym.evaluation.query.EvalQuery` handle is bound to the view
-lifetime.
+(the callback, or the watcher's current tick).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -112,7 +109,6 @@ class EnvView:
         "_obs",
         "_parent",
         "_query",
-        "_query_factory",
         "_record",
     )
 
@@ -125,7 +121,6 @@ class EnvView:
         num_envs: int,
         device: str | torch.device = "cpu",
         backend: str = "unknown",
-        query_factory: Callable[[], object] | None = None,
         articulations: Mapping[str, ArticulationRuntime] | None = None,
         controls: Mapping[ControlKey, ControlRuntime] | None = None,
     ) -> None:
@@ -144,8 +139,6 @@ class EnvView:
             raise EvalViewError(
                 f"obs num_envs {obs.num_envs} does not match view num_envs {num_envs}"
             )
-        if query_factory is not None and not callable(query_factory):
-            raise EvalViewError("query_factory must be callable or None")
         if controls is not None and not isinstance(controls, Mapping):
             raise EvalViewError(
                 f"controls must be a mapping or None, got {type(controls).__name__}"
@@ -171,7 +164,6 @@ class EnvView:
         self._num_envs = num_envs
         self._device = device
         self._backend = backend
-        self._query_factory = query_factory
         self._articulations = MappingProxyType(dict(articulations or {}))
         self._controls_runtime = MappingProxyType(runtime_controls)
         self._controls = MappingProxyType(
@@ -221,7 +213,6 @@ class EnvView:
         child._num_envs = self._num_envs
         child._device = self._device
         child._backend = self._backend
-        child._query_factory = self._query_factory
         child._articulations = self._articulations
         child._controls_runtime = self._controls_runtime
         child._controls = self._controls
@@ -276,9 +267,9 @@ class EnvView:
     # ---- query ---------------------------------------------------------- #
     @property
     def has_query(self) -> bool:
-        """Whether a lazy runtime-query factory was supplied."""
+        """Always false: the N1 neutral surface has no runtime query."""
         self._ensure_open()
-        return self._query_factory is not None
+        return False
 
     @property
     def query(self) -> object:
