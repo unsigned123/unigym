@@ -1,8 +1,8 @@
 {
   "runtime": {
     "config": "pyrightconfig.runtime.json",
-    "errors": 13,
-    "warnings": 8
+    "errors": 0,
+    "warnings": 3
   },
   "run": {
     "config": "pyrightconfig.run.json",
