@@ -9,9 +9,8 @@ conventions are explicit at the boundary only:
 Pure torch+numpy; zero engine imports (``core/`` is in the agnostic strong
 guard).  Math functions are dual-dtype: numpy in / numpy out, torch in /
 torch out — every formula is byte-preserved from the modules that
-previously owned it (cameras/rigs, backends/mujoco/cameras, props/base,
-env/backends/mujoco/env.py, isaaclab2/env.py, robots/g1), which now delegate
-here.  Semantic camera frames (ISAAC_CAM +X fwd / MUJOCO_CAM -Z fwd /
+previously owned it, which now delegate here.  Semantic camera frames
+(ISAAC_CAM +X fwd / MUJOCO_CAM -Z fwd /
 ROS / OPENCV) are orthogonal to component order; the isaac->mujoco camera
 bridge lives here as :func:`camera_isaac_to_mujoco`.
 

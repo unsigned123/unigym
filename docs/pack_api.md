@@ -16,8 +16,8 @@ composition/domain boundary into an `unigym.assets.plan.AssetResolver`: prop
 templates, generated `AssetDefinition` files, scene assets and MJCF documents
 reach backend code with absolute paths only. `UNIGYM_ASSET_ROOT` /
 `UNIGYM_ASSET_PACK` were removed from the known placeholder vocabulary. Code
-packs activate explicitly through `PackLoader.activate_all()` at the daemon
-and CLI composition boundaries. The asset CLI resolves pack roots and selection
+packs activate explicitly through `PackLoader.activate_all()` at the CLI
+composition boundary. The asset CLI resolves pack roots and selection
 faces through the explicit loader; catalog build/search keep their external
 collector contract because `tools/build_asset_catalog.py` is not part of the
 public core.
@@ -469,7 +469,7 @@ Rules:
 - `RunConfig.pack_runtime` carries the loader without serialization;
   `build_live` builds the resolver from it and hands it to the env backend;
 - `build_spec(..., runtime=...)` builds an `AssetResolver` and passes it to
-  `expand_placeholders`; `Run`, `collect_cli` and `describe_cli` build
+  `expand_placeholders`; `Run` and `collect_cli` build
   `discover(entry_points=True)` at their composition boundary when the config
   declares a scene or carries any `pack:` / asset-reference string;
 - `unigym.core.paths.expand_placeholders(obj, context=None)` keeps
@@ -975,7 +975,7 @@ The runtime is required at the boundary:
 
 `build_spec(cfg, args, *, runtime=None)`, `World.from_preset(ref, *,
 runtime=...)` and `World.from_config(source, *, runtime=...)` follow the same
-boundary. `Run`, `collect_cli` and `describe_cli` build
+boundary. `Run` and `collect_cli` build
 `discover(entry_points=True)` at their composition boundary when the config
 declares a catalog `scene_preset`, an unregistered inline provider, or a
 `pack:`/asset reference string; there is no
@@ -1052,7 +1052,7 @@ acme.demo                      -> exact PackLoader "runs" catalog id
 ```
 
 `unigym.run.config_ref.resolve_run_config(spec, runtime=None)` is the one
-shared resolver for the CLI and the daemon. Its rules:
+shared resolver for CLI callers. Its rules:
 
 - an absolute path or a `~` path is expanded, resolved and must be a file;
 - an exact `runs` catalog id resolves through
@@ -1070,14 +1070,6 @@ as CLI teaching errors rather than tracebacks.
 
 The run path builds `discover(entry_points=True)` once, only when at least one
 spec is non-absolute. Absolute paths work without constructing a loader.
-
-The daemon owns one explicit `pack_runtime` built at `DaemonService`
-construction. `GET /api/configs` enumerates `loader.pack_set.items(face=Face.RUNS)`:
-resource-backed items carry `{id, path, relative: <id>, ...summary}`;
-entrypoint-only run items are reported in `unsupported` instead of being
-listed or silently dropped. `POST /api/start` calls the same
-shared `resolve_run_config` with the daemon runtime, so it accepts an absolute
-path or an exact `runs` catalog id and rejects relative paths and globs.
 
 ### Command sampler authoring
 
@@ -1203,8 +1195,7 @@ class AcmeSink:
   next `update` return and the two-tick polling latency.  Samplers bound through
   `command.module` read the run's live store through `ValueView`; names must be
   namespaced (`<monitor>/<value>`, `scenario/*`) because the transport has no
-  registry and the last publish by one owner wins.  Watchers are debug-only and
-  publish no values.
+  registry and the last publish by one owner wins.
 - sink composition is explicit: an absent selection keeps one `CollectSink`,
   the `sink:` shorthand selects that custom sink as the sole sink, and
   `sinks:` builds the declared ordered list (mixing collect and custom).
@@ -1463,10 +1454,8 @@ A dynamic-only adapter has no manifest item and is legal.
 Activation is explicit at each process boundary, never a module-level flag or
 cache:
 
-- `DaemonService.__init__` discovers the configured runtime and calls
-  `activate_all()` before the control plane starts;
-- `collect_cli` and `describe_cli` always build `discover(entry_points=True)`,
-  call `activate_all()` and pass that runtime to `build_spec`;
+- `collect_cli` always builds `discover(entry_points=True)`, calls
+  `activate_all()` and passes that runtime to `build_spec`;
 - `Run` builds `discover(entry_points=True)` and calls `activate_all()` before
   `build_spec` whenever the config needs a pack runtime, including any adapter
   name other than the built-in `manual`;

@@ -2,7 +2,7 @@
 
 ``HeightCondition`` reads either an articulation's ``base_pos_w`` leaf or an
 explicit record key and compares its height component (default index ``2``).
-Termination uses the threshold form; watchers use the threshold/op or band form.
+Callers select the threshold/op or band form.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ _OPS = ("gt", "lt", "gte", "lte", "eq", "abs_gt", "abs_lt", "abs_gte", "abs_lte"
 
 
 def _compare(values: torch.Tensor, op: str, threshold: float) -> torch.Tensor:
-    """Apply one watcher comparison op to *values*."""
+    """Apply one comparison op to *values*."""
     if op == "gt":
         return values > threshold
     if op == "lt":
@@ -52,7 +52,7 @@ class HeightCondition:
         record_key: Explicit record leaf key (mutually exclusive with
             *articulation*).
         threshold: Threshold value for the comparison form.
-        op: One of the watcher comparison operators (default ``lt``).
+        op: One of the comparison operators (default ``lt``).
         band: Inclusive ``(low, high)`` band; fires outside the band.
         dim: Trailing-axis height component (default ``2``).
     """

@@ -313,12 +313,11 @@ def _build_env_and_sampler(
         )
     materialize_pack_actuators(spec.pack_runtime, runtime.spec.name)
     # the run output dir resolves BEFORE the backend build: the recorded
-    # scene artifacts are written during env construction
-    # and land under <run output dir>/scene/.  The daemon drops the run.json
-    # ledger (as run.json.pending-<mypid>) into out_dir BEFORE the worker
-    # starts, so "exists"/"non-empty" is no longer the collision signal --
-    # a dir holding ONLY our pending ledger is OURS (the daemon created it
-    # moments ago for this very run); any real data (shards/meta/summary/
+    # scene artifacts are written during env construction and land under
+    # <run output dir>/scene/.  A spawned worker may find its own pending
+    # run.json ledger (run.json.pending-<mypid>) in out_dir before it starts,
+    # so "exists"/"non-empty" is not the collision signal -- a dir holding
+    # ONLY our pending ledger is OURS; any real data (shards/meta/summary/
     # videos or a previous run's ledger) rotates to the timestamped sibling.
     # The pid tag means a shared-name spawn can never clobber the previous
     # run's ledger.

@@ -2,8 +2,8 @@
 
 ``JointLimitCondition`` reads a policy-order ``joint_pos`` row and the
 articulation's ``(lower, upper)`` soft limits.  ``band`` mode matches the
-termination soft-limit band; ``magnitude`` mode matches the watcher's absolute
-limit approach.  Missing limits always produce an all-false mask.
+termination soft-limit band; ``magnitude`` mode measures the absolute limit
+approach.  Missing limits always produce an all-false mask.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ class JointLimitCondition:
         articulation: Articulation whose limits are read.
         record_key: Explicit record leaf key for ``joint_pos``; defaults to the
             articulation leaf.
-        mode: ``band`` (termination) or ``magnitude`` (watcher).
+        mode: ``band`` (termination) or ``magnitude``.
         margin: Band margin; defaults to ``0.05`` for ``band`` and ``0.1`` for
             ``magnitude``.
     """

@@ -2,17 +2,13 @@
 
 A live run owns one :class:`EnvView` per evaluation boundary; the lifetime is
 owner-defined.  Termination creates a view per callback and closes it after
-the callback.  The watcher engine retains the current
-vector-scoped view until the next tick replaces it, so add/test/dump and
-callable ``on_reset`` can read the live boundary between callbacks.  Closing a
-view never closes the environment; it only invalidates the view's private
-references.  The view is a facade over the existing env record/observation
-faces; it never exposes the backend, a mutable engine handle or a write
-operation.
+the callback.  Closing a view never closes the environment; it only
+invalidates the view's private references.  The view is a facade over the
+existing env record/observation faces; it never exposes the backend, a mutable
+engine handle or a write operation.
 
 Values returned by :meth:`EnvView.record` and :meth:`EnvView.obs` are borrowed
-from the boundary snapshot and must not be retained past the owning boundary
-(the callback, or the watcher's current tick).
+from the boundary snapshot and must not be retained past the owning callback.
 """
 
 from __future__ import annotations
@@ -82,8 +78,8 @@ def _select_tensor(value: torch.Tensor, rows: torch.Tensor, num_envs: int) -> to
 class EnvView:
     """Read-only, boundary-scoped view of one live environment.
 
-    ``env_id is None`` selects the whole vector environment (termination and
-    watcher scope).  ``env_id is int`` selects exactly one env (per-env
+    ``env_id is None`` selects the whole vector environment (termination
+    scope).  ``env_id is int`` selects exactly one env (per-env
     episode scope); scoped reads keep a leading axis of one so tensor code
     stays ``(N, ...)``.  A per-env view rejects every query selection outside
     that env.

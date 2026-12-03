@@ -47,8 +47,8 @@ tree-element dataclasses in ``_elements``, the declaration tables in
 re-exported here unchanged.
 
 Naming note: the unprefixed names are the historical spelling;
-new code should use the ``Asset*`` aliases to avoid collision with
-``unigym.model`` entities.
+new code should use the ``Asset*`` aliases to avoid collision with other
+model vocabulary.
 """
 
 from __future__ import annotations
@@ -92,9 +92,8 @@ from .definition import iter_asset_bodies as iter_asset_bodies
 from .definition import joint_names as joint_names
 from .definition import validate_asset_definition as validate_asset_definition
 
-# Unambiguous aliases: the unprefixed names above are the
-# historical spelling; these never shadow the same-named unigym.model
-# entities.
+# Unambiguous aliases: the unprefixed names above are the historical
+# spelling; these never shadow same-named model vocabulary.
 from ._declarations import MaterialDef as AssetMaterialDef  # noqa: F401
 from ._declarations import MeshDef as AssetMeshDef  # noqa: F401
 from ._declarations import TextureDef as AssetTextureDef  # noqa: F401

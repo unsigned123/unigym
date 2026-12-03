@@ -3,7 +3,7 @@
 ``TiltCondition`` reads projected gravity (``gravity_b``) or a quaternion
 (``base_quat_w`` style record key) and fires when the body tilt exceeds a
 threshold.  Gravity thresholds are radians by default; quaternion thresholds
-are degrees by default, matching the termination and watcher callers.
+are degrees by default, matching the termination callers.
 """
 
 from __future__ import annotations

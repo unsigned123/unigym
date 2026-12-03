@@ -8,7 +8,6 @@ Every spawn-side artifact lives under ONE root, ``runtime_dir``
     <runtime_dir>/state/              unigym-run-<ts>.json  (spawn state)
     <runtime_dir>/serve/              unigym-serve-<run_id>.json
     <runtime_dir>/deaths/             unigym-death-<pid>.json
-    <runtime_dir>/watch/<run_id>/     watcher artifacts (watch/ + watchers.json)
 
 Readers see ONLY the dedicated subdirectories -- there is NO /tmp-root
 fallback (debt over compat; pre-layout files age out
@@ -28,8 +27,8 @@ from pathlib import Path
 
 #: the single knob's default (unigym.yaml ``runtime_dir`` overrides)
 DEFAULT_RUNTIME_DIR = "/tmp/unigym"
-#: the five subdirectories (design §2)
-SUBDIRS = ("logs", "state", "serve", "deaths", "watch")
+#: the four subdirectories (design §2)
+SUBDIRS = ("logs", "state", "serve", "deaths")
 #: deaths' legacy entry point (kept honored; else runtime_dir/deaths)
 SERVE_DIR_ENV = "UNIGYM_SERVE_DIR"
 SERVE_GLOB = "unigym-serve-*.json"
@@ -62,13 +61,8 @@ def deaths_dir(cfg: dict | None = None) -> Path:
     return Path(env) if env else runtime_root(cfg) / "deaths"
 
 
-def watch_dir(run_id: str, cfg: Mapping[str, object] | None = None) -> Path:
-    """One run's watcher-artifact home (watch/ + watchers.json)."""
-    return runtime_root(cfg) / "watch" / str(run_id)
-
-
 def ensure_tree(cfg: dict | None = None) -> Path:
-    """Mkdir -p the whole tree (idempotent; daemon + CLI startup call).
+    """Mkdir -p the whole tree (idempotent; CLI startup call).
 
     Returns the root.  Failures surface as OSError -- callers at process
     startup fail fast; per-writer call sites re-run the one-level mkdir
@@ -81,9 +75,9 @@ def ensure_tree(cfg: dict | None = None) -> Path:
 
 
 def ensure_tree_safe(cfg: dict | None = None, log=print) -> Path:
-    """ensure_tree that degrades to a log line (daemon startup face).
+    """ensure_tree that degrades to a log line.
 
-    The daemon must come up even when the tree cannot be created
+    A caller must be able to start even when the tree cannot be created
     (unwritable root); writers re-run their own mkdir per file.
     """
     try:
@@ -108,14 +102,14 @@ def derive_cfg_defaults(cfg: dict) -> dict:
     return cfg
 
 
-# -- the ONE serve-registry scan (bridge / client / probe consumers) ------ #
+# -- the ONE serve-registry scan (bridge / registry consumers) ------------ #
 def serve_registry_trace(rid: str) -> bool:
     """Cheap trace check: does any scanned dir hold a serve registry for ``rid``?
 
-    The cache-miss fall-through for the daemon op
-    pre-check -- a cache miss is inconclusive (the rebuild loop may
-    lag the serve registry), so the op path checks for a trace before
-    paying one fresh rebuild for the honest classification.
+    The cache-miss fall-through for the registry pre-check -- a cache miss
+    is inconclusive (the rebuild loop may lag the serve registry), so the
+    op path checks for a trace before paying one fresh rebuild for the
+    honest classification.
     """
     for d in (os.environ.get(SERVE_DIR_ENV), str(serve_dir(cfg=None))):
         if d and Path(d, f"unigym-serve-{rid}.json").is_file():

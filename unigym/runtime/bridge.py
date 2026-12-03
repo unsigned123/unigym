@@ -1,29 +1,19 @@
 """Runtime bridge: SHM double buffer + step-boundary soft interrupt.
 
-(feat/media-gateway) -- **run slimmed down to a pure simulation worker**:
-the run-side HTTP face (bridge
-server, token logic, webui static mount, MJPEG/WebRTC streaming) moved
-WHOLESALE into the daemon media gateway (unigym/daemon/media.py +
-webrtc.py).  What remains here -- and the ONLY channel between a run and
-the world -- is the SHM segment:
+The bridge is the worker-side SHM channel between a run and local readers:
 
 * status block seqlock writes (step / episodes / last_metrics JSON /
   timestamps)
-* **unconditional wall-scheduled frame publishing**: a run publishes
-  the broadcasting camera's frame whenever the camera's render schedule
-  comes due -- wall-clock target fps when resolvable (the scheduler's
-  resolution lives in the camera manager; camera_contract §16), the legacy
-  per-tick interval counter otherwise -- plus the FROZEN RENDER PUMP: the
-  parked service loop keeps publishing on the same wall schedule while the
-  world is frozen (drive gaps / born-paused / undo parked), so free-camera
-  re-aims and pose writes land on the stream within one poll interval.  SHM
-  layout and publish-pointer protocol unchanged.
+* frame-slot publishing through the owned double buffer (the publish
+  pointer protocol and its slot layout live here)
 * command-slot req-ack (pause/resume/get_view/shutdown/set_camera/
-  step/inspect/save_npz -- the daemon media gateway and the CLI perform
-  every operation through this; plus the typed queries metrics/config)
+  step/inspect/save_npz; plus the typed queries metrics/config)
 * run registry ({run_id, pid, shm, output_dir, log_path, start_ts,
   cameras[], ...}; the old-generation port/auth/webui_url/curl_base/
   tunnel_hint keys are retired -- a run has neither port nor token)
+
+The neutral MuJoCo path exposes no camera surface: camera commands fail
+fast with a teaching error and no render source is wired.
 
 (feat/debug-console): the pause freeze loop is the
 ``unigym.console`` StepGate (paused + request_step(n) policy-step
@@ -41,17 +31,16 @@ Foreground/backstage decoupling for long collection runs
   The Bridge mounts as a Sink (via FanOutSink, zero engine changes); every
   step ``on_step -> tick``:
     ① status block seqlock write
-    ② broadcast camera render schedule due -> copy the camera frame into
-       the SHM frame slot (CameraManager.get_view; the slot write is an
-       owned copy -- the ownership discipline)
+    ② copy any published frame into the owned SHM frame slot (the slot
+       write is an owned copy -- the ownership discipline)
     ③ read the command block: pause = StepGate docking (while docked,
        get_view/inspect keep being served); shutdown = set
        ``shutdown_requested`` (collect_cli triggers a normal break via the
        engine's existing ``stop_when`` seam -> on_run_end wrap-up)
-* The daemon media gateway / CLI (a separate process) attach to the same
-  SHM segment via :class:`ShmClient`: status / frame reads (seqlock atomic
-  read of the latest frame) / pause / resume / camera / snapshot (a
-  req_id-keyed command->ack native RPC, polling + timeout).
+* A local reader attaches to the same SHM segment via :class:`ShmClient`:
+  status / frame reads (seqlock atomic read of the latest frame) /
+  pause / resume / camera / snapshot (a req_id-keyed command->ack native
+  RPC, polling + timeout).
 
 Three disciplines (blueprint §1):
 
@@ -75,10 +64,9 @@ involvement); the owner side still uses multiprocessing.shared_memory
 (create + unlink semantics are owner-exclusive).
 
 Same-host pledge: SHM never
-crosses machines -- the daemon and all runs must be on one machine;
-multi-machine = one daemon per machine. This module depends only on stdlib
-+ numpy (lazy: the pure status/command paths do not trigger the numpy
-import).
+crosses machines -- the worker and every reader must be on one machine.
+This module depends only on stdlib + numpy (lazy: the pure status/command
+paths do not trigger the numpy import).
 """
 
 from __future__ import annotations
@@ -202,8 +190,8 @@ MAX_DIMS = 8
 # the only liveness authority; no pid probing anywhere on the judgment path.
 # H_VIEWER (viewer gating) and H_PORT (run HTTP port) are retired
 # fields -- the owner writes 0 and no code reads them for behaviour any
-# more (media lives in the daemon; frames publish unconditionally at the
-# camera render interval).  The segment is laid out by SLOT_HDR, so
+# more (the run has no HTTP face; frame publishing uses the slot protocol).
+# The segment is laid out by SLOT_HDR, so
 # foreign-layout readers cannot misparse a newer slot (they are rejected
 # by the VERSION gate at attach).
 HDR_SIZE = 64
@@ -293,24 +281,6 @@ class ConsoleFace(Protocol):
     def cmd_inspect(self, rid: int, params: dict[str, JsonValue]) -> AckResult: ...
 
     def cmd_save_npz(self, rid: int, params: dict[str, JsonValue]) -> AckResult: ...
-
-
-@runtime_checkable
-class WatcherFace(Protocol):
-    """The watcher engine face mounted on ``bridge._watchers``."""
-
-    def on_tick(self, t: int, bundle: Mapping[str, JsonValue]) -> None: ...
-
-    def on_reset(
-        self,
-        env_ids: object,
-        step: object | None = None,
-        bundle: object | None = None,
-    ) -> None: ...
-
-    def status(self) -> dict[str, JsonValue]: ...
-
-    def status_brief(self) -> dict[str, JsonValue]: ...
 
 
 class FrameSlot(TypedDict):
@@ -409,8 +379,7 @@ def _payload_ck(raw: bytes) -> int:
 def _write_command(buf: Buf, cmd_id: int, payload: dict[str, JsonValue]) -> int:
     """Publish one command into the SHM command block (req_id LAST).
 
-    The one wire discipline shared by every writer (CLI, daemon media
-    gateway, WebRTC DataChannel relay).
+    The one wire discipline shared by every writer (CLI and local readers).
     """
     rid = time.time_ns()
     raw = json.dumps(payload or {}).encode()
@@ -572,7 +541,7 @@ class BridgeTimeout(BridgeError):
 
 
 # --------------------------------------------------------------------------- #
-# helpers shared by Bridge / CLI / daemon
+# helpers shared by Bridge / CLI
 # --------------------------------------------------------------------------- #
 def make_run_id(run_name: str) -> str:
     """`<stamp>-<safe_run_name>-<pid>-<rand>` — unique, shm-name safe.
@@ -823,10 +792,9 @@ def _encode_jpeg(arr: NDArray[Any]) -> bytes:
 class Bridge:
     """SHM runtime worker mounted as a Sink (engine-zero-change wiring).
 
-    the run owns NO HTTP.  Everything a remote client needs is
+    the run owns NO HTTP.  Everything a local reader needs is
     either read from this SHM segment (status, frames) or executed through
-    the command slot (req-ack); the daemon media gateway terminates all
-    browser traffic.
+    the command slot (req-ack).
 
     Args:
         run_id: unique run identifier (shm name `unigym_<run_id>`).
@@ -840,15 +808,14 @@ class Bridge:
         state_dir: serve-registry json directory (None = UNIGYM_SERVE_DIR
             or /tmp).  The registry file is removed on clean close.
         observation_keys: the run's canonical observation record keys
-            (carried into the
-            registry for the daemon's /info face).
+            (carried into the registry).
         paused: start with the step-gate PAUSED (`unigym debug
             --pause`): the engine parks at the FIRST step boundary and
             never advances until resume/step (status phase/gate = PAUSED
             from construction, SHM H_PAUSED=1).  Default False: the
             historical start-RUNNING behavior.
         log_path: the run's own log file (spawn builder knows it); carried
-            in run registry so the daemon view survives daemon restarts.
+            in the run registry.
         config_doc: the EFFECTIVE run config (post CLI overrides).  Captured
             once into the ``config`` typed query (cmd 11) as a JSON-safe
             snapshot; oversize fails fast HERE (startup assert), not at
@@ -970,7 +937,6 @@ class Bridge:
         self.out_dir = out_dir  # console npz dump root (data_out/<run>)
         self._bundle: Mapping[str, JsonValue] | None = None
         # current step bundle (inspector view)
-        self._watchers: WatcherFace | None = None  # watcher engine (attach face)
         # the last per-tick metrics dict (§8.3: re-published with fresh
         # flags when a live apply lands while the gate is PARKED -- the
         # parked loop serves commands but runs no ticks)
@@ -981,7 +947,7 @@ class Bridge:
 
         # ---- metrics block (runtime_contract §2) -----------------
         # bounded structured telemetry: timing scalars per tick, typed
-        # document at episode end, typed queries (cmd 10-11) for the daemon.
+        # document at episode end, typed queries (cmd 10-11).
         from .metrics import MetricsWriter
 
         self._metrics = MetricsWriter(buf)
@@ -1002,9 +968,9 @@ class Bridge:
 
         # ---- serve registry (breaking schema change; design §2) ------------
         # {run_id, pid, shm, output_dir, log_path, start_ts, cameras[]} is
-        # the core; config/camera/gpu/observation_keys ride along as the
-        # daemon's display/preflight face.  port/auth/webui_url/curl_base/
-        # tunnel_hint are RETIRED (the run has no port and no token).
+        # the core; config/camera/gpu/observation_keys ride along for
+        # local readers.  port/auth/webui_url/curl_base/tunnel_hint are
+        # RETIRED (the run has no port and no token).
         self._state_path = None
         state: dict[str, JsonValue] = {
             "schema": REGISTRY_SCHEMA,
@@ -1044,18 +1010,12 @@ class Bridge:
         self.tick(t, bundle)
 
     def on_episode_end(self, env_ids: torch.Tensor, bundle: Mapping[str, JsonValue]) -> None:
-        """Sink hook: episode counters + metrics document + watchers."""
+        """Sink hook: episode counters + metrics document."""
         self._episodes += int(env_ids.numel())
         # metrics feed: bounded rings + document (existing sink
         # hook -- no new engine plumbing; episode facts come from the
         # duck-typed source scored BEFORE this callback in the fan-out).
         self._metrics.note_episode(env_ids, bundle, source=self._metrics_source, env=self._env)
-        # watchers: callable on_reset lifecycle hooks (§8.3); never fatal
-        if self._watchers is not None:
-            try:
-                self._watchers.on_reset(env_ids, bundle.get("final_step"), bundle)
-            except Exception as e:  # noqa: BLE001
-                print(f"[watcher] on_reset hook skipped: {e}", flush=True)
 
     def on_step_end(self, t: int, bundle: Mapping[str, JsonValue]) -> None:
         """Sink hook: end-of-step (unused by this bridge)."""
@@ -1077,23 +1037,17 @@ class Bridge:
     def tick(self, t: int, bundle: Mapping[str, JsonValue]) -> None:
         """The whole foreground cost, per engine tick.
 
-        ① heartbeat bump ② status seqlock write ③ watcher evaluation
-        ④ step-gate boundary ⑤ scheduled publish (wall fps;
-        legacy interval counter without a policy clock) ⑥ command serving.
+        ① heartbeat bump ② status seqlock write ③ step-gate boundary
+        ④ scheduled publish ⑤ command serving.
 
         The heartbeat leads: every loop iteration is a liveness proof,
-        before anything else can stall.  The watcher hook runs BEFORE the
-        gate: a trigger that asks for pause parks the SAME tick (design
-        watchers.md §2.1).
+        before anything else can stall.
         """
         self._bump_heartbeat()
         metrics: dict[str, JsonValue] = {"t": int(t)}
         tm = bundle.get("term_metrics")
         if isinstance(tm, dict):
             metrics.update(tm)
-        if self._watchers is not None:
-            self._watchers.on_tick(int(t), bundle)
-            metrics["watchers"] = self._watchers.status_brief()
         self._last_metrics = metrics
         self._write_status_locked(step=int(t), metrics=metrics)
         # tick-level metrics cost = timing scalars only (µs)
@@ -1104,22 +1058,13 @@ class Bridge:
         self._tick_count += 1
         self._serve_commands()
 
-    def pause_for_watcher(self) -> None:
-        """Watcher-triggered pause.
-
-        Identical state to CMD_PAUSE (the engine thread parks at the
-        gate.arrive() check right after).
-        """
-        self._enter_paused()
-
     def pause_for_halt(self) -> None:
         """Freeze paradigm: skill halt -> world freeze.
 
         Called by the adapter on the ENGINE thread at the halt point,
         so the gate parks at the halt tick's own step boundary -- zero
-        poll-latency gap, no daemon round trip (the HTTP pause path
-        would deadlock here: the engine thread blocks on an ack only it
-        can write).  Same state as CMD_PAUSE.
+        poll-latency gap and no control-plane round trip.  Same state as
+        CMD_PAUSE.
         """
         self._enter_paused()
 
@@ -1408,14 +1353,6 @@ class Bridge:
                 "frames_dropped": self._frames_dropped,
             }
         )
-        # the full watcher status face rides only the owner-side view;
-        # cross-process readers get the per-tick status_brief via the
-        # status JSON block (metrics["watchers"])
-        if self._watchers is not None:
-            try:
-                st["watchers"] = self._watchers.status()
-            except Exception:  # noqa: BLE001
-                st["watchers"] = None
         return st
 
     def close(self) -> None:

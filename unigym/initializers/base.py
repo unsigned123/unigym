@@ -32,8 +32,8 @@ it in that fixed order (placement draws first, then stage noise) --
 consumption order is a determinism red line (same seed -> bit-identical
 resets).
 
-External initializers mount through the ``module`` key (the watchers
-callable precedent, resolved in the run process):
+External initializers mount through the ``module`` key (a callable
+reference, resolved in the run process):
 ``{"module": "pkg.mod:factory", "params": {...}}`` -- the factory is
 called as ``factory(params, profile, primitives)`` and returns an
 :class:`InitializerBase` instance.
@@ -659,8 +659,7 @@ def _resolve_factory(spec: str):
     if not sep or not mod_name or not attr:
         raise ValueError(
             f"initializer module {spec!r} must spell 'pkg.mod:factory' "
-            "(the watchers callable precedent; resolved in the run "
-            "process)"
+            "(a callable reference resolved in the run process)"
         )
     import importlib
 

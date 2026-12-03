@@ -392,8 +392,8 @@ def requires_pack_runtime(cfg: dict[str, JsonValue]) -> bool:
     ``release:`` reference does not: it is resolved by the
     ``unigym.asset_release`` provider or the ``unigym_robots`` fallback.  Sink
     selection is composition data and never requires a runtime.  The helper is
-    the one composition-boundary decision shared by ``Run``, ``collect_cli`` and
-    ``describe_cli``; it does not build or cache a runtime.
+    the one composition-boundary decision shared by ``Run`` and ``collect_cli``;
+    it does not build or cache a runtime.
     """
     if "scene_preset" in cfg and _scene_preset_needs_runtime(cfg.get("scene_preset")):
         return True
@@ -673,7 +673,7 @@ def build_spec(
         context = AssetResolver(runtime)
     cfg = _require_config(expand_placeholders(cfg, context), "placeholders")
     # run label (display metadata): fail-fast teaching gate BEFORE any
-    # build work -- same rule the daemon's RunConfig.validate enforces.
+    # build work -- the same rule RunConfig validates at construction.
     from unigym.core.run_ops import check_label
 
     label_err = check_label(getattr(args, "label", None))

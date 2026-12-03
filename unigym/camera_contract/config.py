@@ -3,7 +3,7 @@
 ``CameraConfig`` is the only authoring-side camera type.  It describes where a
 camera is mounted and how it projects, without naming an engine, renderer or
 backend.  This module is a pure leaf: it imports only the standard library and
-never imports ``unigym.*``, an engine, a backend or the legacy camera stack.
+never imports ``unigym.*``, an engine, a backend or a renderer.
 
 The extrinsics are relative to the mount body's local frame.  A world camera
 uses the world frame with ``body=None``; a body camera names a mount body.

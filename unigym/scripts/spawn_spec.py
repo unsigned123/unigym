@@ -237,10 +237,9 @@ class SpawnCommand:
     env_delta: dict = field(default_factory=dict)
     env_setdefault: bool = False  # True: apply env_delta via setdefault
     use_nohup: bool = False  # a docker bg executor may wrap argv with nohup
-    # HARD-set env (daemon GPU
-    # alloc -- CUDA_VISIBLE_DEVICES must not inherit the daemon's own env,
-    # so setdefault semantics are wrong here).  Empty by default: L1
-    # snapshots and the historical env behavior are untouched.
+    # HARD-set env (a GPU allocator must not inherit a parent's
+    # CUDA_VISIBLE_DEVICES, so setdefault semantics are wrong here).  Empty
+    # by default: L1 snapshots and the historical env behavior are untouched.
     env_force: dict = field(default_factory=dict)
 
     def command(self) -> str:
@@ -249,12 +248,11 @@ class SpawnCommand:
 
     def full_env(self) -> dict:
         env = dict(os.environ)
-        # daemon torch-pool cap scope guard (unigym/daemon/__main__.py):
-        # the OMP value the daemon pinned for ITSELF must not leak into
-        # run children -- runs keep their shell env contract.  Only the
-        # daemon-injected pair is stripped (a pre-existing user value
-        # carries no marker and passes through); env_force below still
-        # wins for an explicit per-run OMP_NUM_THREADS.
+        # Torch-pool cap scope guard: an OMP value a parent pinned for
+        # itself must not leak into run children -- runs keep their shell
+        # env contract.  Only the marked pair is stripped (a pre-existing
+        # user value carries no marker and passes through); env_force below
+        # still wins for an explicit per-run OMP_NUM_THREADS.
         if env.pop("_UNIGYM_DAEMON_OMP_INJECTED", None):
             env.pop("OMP_NUM_THREADS", None)
         for k, v in self.env_delta.items():

@@ -982,11 +982,7 @@ a specific phase call `enter_phase(...)`, `at_least_phase(...)` or
 Phase tests live in:
 
 - `tests/unit/core/test_registration_phase.py` (primitives);
-- `tests/contract/test_registration_gate.py` (one wrong-phase check per face);
-- `tests/contract/test_actuator_pack_registration.py` (manifest kinds,
-  activation/ materialization, same-pack ownership);
-- `tests/unit/run/test_registration_phases.py` (run lifecycle order);
-- `tests/unit/actuators/test_actuator_descriptors.py` (descriptor/IR surface).
+- `tests/contract/test_registration_gate.py` (one wrong-phase check per face).
 
 ## 17. Definition of done for a test change
 

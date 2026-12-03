@@ -184,8 +184,7 @@ waits for the next `update` return and the polling path's two-tick latency.
 ## Out of scope
 
 - automatic value-to-command or value-to-observation mapping;
-- watcher value publication;
 - phase/task/event vocabulary, typed value schemas or value registries;
-- per-env vectorized watcher triggers;
+- per-env vectorized triggers;
 - an event bus, asynchronous delivery, delivery history, persisted
   subscriptions or wildcard/pattern name matching.

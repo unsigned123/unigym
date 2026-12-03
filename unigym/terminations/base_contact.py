@@ -4,10 +4,9 @@ Preferred signal: per-body net contact forces from the live record
 (``body_contact_forces`` + ``body_names``, global); fires when the net-force
 magnitude on any listed body exceeds ``force_threshold``.
 
-LIMITATION (current env): IsaaclabEnv's contact sensor only covers the feet
-(``prim_path="{ENV_REGEX_NS}/Robot/.*_foot"``, see isaaclab2/env.py), so
-body-level forces are unavailable live.  In that case this termination
-degrades to a geometry approximation
+LIMITATION (current env): the live record may not expose body-level contact
+forces for every body.  In that case this termination degrades to a geometry
+approximation
 
     contact ≈ (base_z < height_threshold) AND (tilt > tilt_threshold)
 

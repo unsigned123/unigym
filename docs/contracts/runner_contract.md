@@ -92,9 +92,8 @@ ends envs but is not an `EpisodeResultView` (see
 `command_sampler_contract.md`).
 
 The bundle carries no live env.  Internal runtime hooks that need the engine
-receive it at construction: `WatcherEngine.on_tick` reads exactly
-`bundle["step"]` and retains only a debug snapshot between ticks, while
-`Bridge`/`MetricsWriter` receive the step-clock capability at construction.
+receive it at construction: `Bridge`/`MetricsWriter` receive the step-clock
+capability at construction.
 Termination and a sink receive the read-only `unigym.evaluation` context; a
 sink reads `bundle["view"]` rather than walking a live backend.  The built-in `CollectSink` keeps no live env: it is
 constructed with a read-only build-time facts snapshot.
@@ -135,9 +134,7 @@ with a fresh post-`on_step` snapshot.  The timing is fixed:
   non-due tick has no `final_step` key;
 - the runner closes the boundary view, then sets `bundle["view"]`,
   `bundle["step"]` and (when present) `bundle["final_step"]` to `None` before
-  the reset chain and `on_step_end`;
-- the watcher engine reads exactly `bundle["step"]` during the tick and retains
-  only its immutable debug snapshot between ticks.
+  the reset chain and `on_step_end`.
 
 ## Sink protocol
 
@@ -264,7 +261,6 @@ Transport rules are exactly `value_store_contract.md` (non-empty name, dense
 tensor with leading dimension `num_envs` or JSON-safe tree, store device,
 detached/deep-copied, first-writer-wins ownership).  Names are namespaced by the
 producer; there is no registry and the last publish by the same owner wins.
-Watchers are debug-only, publish no values and never overwrite a sink value.
 
 The runner order is fixed and unchanged:
 
@@ -364,8 +360,7 @@ owns the store as `run.runner.values`; `sampler.bind_env(env)` and
 `sampler.bind_values(values)` run at the live-instance construction seam,
 before the runner exists.  `SyncRunner` never binds, and a `Run` constructs
 exactly one runner kind, so nothing can rebind the store later.  A custom sink
-must not expose the store as a provider.  Watchers are debug-only: they receive
-no value publisher.  The
+must not expose the store as a provider.  The
 command-sampler lifecycle is documented in `command_sampler_contract.md`; the
 transport is documented in `value_store_contract.md`.
 

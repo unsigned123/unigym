@@ -107,7 +107,7 @@ def select_backend_asset(
         assets: the effective neutral asset reference.
         asset_backends: format -> backends allowed to use that format; an
             absent format is unrestricted beyond backend format support.
-        backend: the backend name (``mujoco``, ``mjwarp``, ``isaaclab2`` ...).
+        backend: the canonical backend name (for example ``mujoco``).
         backend_formats: the backend's declared format preference order.
 
     Returns:

@@ -52,7 +52,9 @@ import yaml
 
 from unigym.capabilities.traits import CANONICAL_BACKENDS
 
-parser = argparse.ArgumentParser(description="General robot locomotion data collection")
+parser = argparse.ArgumentParser(
+    description="General robot locomotion data collection", allow_abbrev=False
+)
 parser.add_argument("--config", type=str, required=True, help="path to run yaml")
 # flag aliases: every underscore flag carries its hyphen spelling
 # (dest is ALWAYS the underscore form -- docs and CLI stay interchangeable)
@@ -137,25 +139,8 @@ parser.add_argument(
     "ledger face); pure metadata -- run_id/out_dir "
     "are never derived from it",
 )
-# runtime worker (bridge; run-slimming -- the run is a PURE
-# SHM worker: every run publishes status/frames and serves the command slot;
-# media/console live in the daemon media gateway, not here)
-parser.add_argument(
-    "--serve",
-    action="store_true",
-    help="ACCEPTED AS NO-OP: every run is a SHM "
-    "worker now (SHM telemetry + command slot are "
-    "always on; media/console live in the unigymd "
-    "portal)",
-)
-parser.add_argument(
-    "--serve_port",
-    "--serve-port",
-    dest="serve_port",
-    type=int,
-    default=0,
-    help="ACCEPTED AS NO-OP (runs have no HTTP " "port; the daemon portal serves all media)",
-)
+# runtime worker (bridge; run-slimming -- the run is a PURE SHM worker:
+# every run publishes status/frames and serves the command slot)
 parser.add_argument(
     "--serve_camera",
     "--serve-camera",
@@ -199,34 +184,18 @@ parser.add_argument(
     default=4.0,
     help="per-slot frame capacity in MB (default 4)",
 )
-# retired streaming flags (no-op, soft landing)
-parser.add_argument(
-    "--serve_webui",
-    "--serve-webui",
-    dest="serve_webui",
-    action="store_true",
-    help="ACCEPTED AS NO-OP (the WebUI moved to " "the unigymd portal on 8600)",
-)
-parser.add_argument(
-    "--serve_token",
-    "--serve-token",
-    dest="serve_token",
-    type=str,
-    default=None,
-    help="ACCEPTED AS NO-OP (auth moved to the " "unigymd portal; runs have no token)",
-)
 
 
 def _peek_backend(config_path: str) -> str:
-    """Resolve ``env.backend`` from the run yaml WITHOUT isaaclab.
+    """Resolve ``env.backend`` from the run yaml before any engine import.
 
     Fail-fast contract (backend_contract §1; audit 2026-10 P0-2): an
     unreadable config or a yaml syntax error dies HERE with an actionable
     {error, hint} message -- never a silent fall-back to a default
     backend (a typo'd path on a mujoco config would otherwise ride the
-    whole isaaclab/kit launch chain before dying in ``main()``).  A config
-    that parses but omits (or blanks) ``env.backend`` ALSO dies HERE:
-    ``backend`` is required and canonical-only.
+    whole launch chain before dying in ``main()``).  A config that parses
+    but omits (or blanks) ``env.backend`` ALSO dies HERE: ``backend`` is
+    required and canonical-only.
     """
     try:
         with open(config_path) as f:
@@ -260,8 +229,7 @@ def _peek_backend(config_path: str) -> str:
             f"[collect] error: config {config_path}: 'env.backend' is "
             f"missing/empty | hint: set env.backend to one of: "
             f"{', '.join(CANONICAL_BACKENDS)} "
-            f"(canonical names only; 'isaaclab'/'isaaclab3' aliases "
-            f"were removed)"
+            f"(canonical names only; non-canonical aliases are rejected)"
         )
     canonical = str(backend).strip().lower()
     if canonical not in CANONICAL_BACKENDS:
@@ -269,37 +237,12 @@ def _peek_backend(config_path: str) -> str:
             f"[collect] error: config {config_path}: 'env.backend' = "
             f"{backend!r} is not a canonical env backend | hint: set "
             f"env.backend to one of: {', '.join(CANONICAL_BACKENDS)} "
-            f"(canonical names only; 'isaaclab'/'isaaclab3' aliases "
-            f"were removed)"
+            f"(canonical names only; non-canonical aliases are rejected)"
         )
     return canonical
 
 
 backend_label = _peek_backend(parser.parse_known_args()[0].config)
-
-
-def _warn_retired_flags(args_cli) -> None:
-    """Soft landing (design §2): the retired serve/webui/token flags
-    are accepted but do nothing -- one line each, then move on."""
-    if getattr(args_cli, "serve", False):
-        print(
-            "[collect] NOTE: --serve is a no-op -- every run "
-            "is a SHM worker (media/console live in the unigymd portal)",
-            flush=True,
-        )
-    if getattr(args_cli, "serve_port", 0):
-        print("[collect] NOTE: --serve_port is a no-op (runs " "have no HTTP port)", flush=True)
-    if getattr(args_cli, "serve_webui", False):
-        print(
-            "[collect] NOTE: --serve_webui is a no-op (WebUI "
-            "moved to the unigymd portal on 8600)",
-            flush=True,
-        )
-    if getattr(args_cli, "serve_token", None):
-        print(
-            "[collect] NOTE: --serve_token is a no-op (auth " "moved to the unigymd portal)",
-            flush=True,
-        )
 
 
 parser.add_argument(
@@ -311,22 +254,8 @@ parser.add_argument(
 parser.add_argument(
     "--headless", action="store_true", help="accepted for CLI parity; headless is always forced"
 )
-parser.add_argument(
-    "--enable_cameras",
-    "--enable-cameras",
-    dest="enable_cameras",
-    action="store_true",
-    help="accepted for CLI parity; the neutral MuJoCo path serves no cameras",
-)
-parser.add_argument(
-    "--livestream",
-    type=int,
-    default=-1,
-    help="accepted for CLI parity; the neutral MuJoCo path serves no camera stream",
-)
 args_cli = parser.parse_args()
 args_cli.headless = True
-_warn_retired_flags(args_cli)
 
 # collect_cli is the sync output driver: it owns the collect sink/writer/
 # recorder stack.  The runner kind is required at construction and never
@@ -355,15 +284,14 @@ def main():
         cfg = yaml.safe_load(f)
     # Code packs activate through the explicit runtime at this composition
     # boundary; build_spec receives the same runtime (no module global).  A
-    # daemon-spawned worker is a fresh process, so scenes and asset
-    # resources must be discovered here before spec construction.
+    # spawned worker is a fresh process, so scenes and asset resources must be
+    # discovered here before spec construction.
     from unigym.pack_api import discover
 
     runtime = discover(entry_points=True)
     runtime.activate_all()
-    # v068 runtime layout: the worker ensures the artifact tree too
-    # (idempotent; design §2 -- the daemon side also mkdir -p's at
-    # start, this covers direct `collect_cli` invocations)
+    # runtime layout: the worker ensures the artifact tree too (idempotent;
+    # this also covers direct `collect_cli` invocations)
     from unigym import runtime_dirs
     from unigym.core.spawn import load_cfg as _launch_cfg
 
@@ -389,12 +317,11 @@ def main():
     )
 
     # the run output dir resolves BEFORE the backend build: the recorded
-    # scene artifacts are written during env construction
-    # and land under <run output dir>/scene/.  The daemon drops the run.json
-    # ledger (as run.json.pending-<mypid>) into out_dir BEFORE the worker
-    # starts, so "exists"/"non-empty" is no longer the collision signal --
-    # a dir holding ONLY our pending ledger is OURS (the daemon created it
-    # moments ago for this very run); any real data (shards/meta/summary/
+    # scene artifacts are written during env construction and land under
+    # <run output dir>/scene/.  A spawned worker may find its own pending
+    # run.json ledger (run.json.pending-<mypid>) in out_dir before it starts,
+    # so "exists"/"non-empty" is not the collision signal -- a dir holding
+    # ONLY our pending ledger is OURS; any real data (shards/meta/summary/
     # videos or a previous run's ledger) rotates to the timestamped sibling.
     # The pid tag means a shared-name spawn can never clobber the previous
     # run's ledger.
@@ -406,17 +333,15 @@ def main():
     if os.path.exists(out_dir) and set(os.listdir(out_dir)) - {"run.json", own_pending}:
         out_dir = f"{out_dir}_{time.strftime('%Y%m%d_%H%M%S')}"
     # ADOPT: the ledger must live where the data lives (file move only --
-    # content stays daemon-authored; the daemon follows via pid-keyed
-    # lookups).  No rotation -> adopt in place; rotation -> adopt into the
-    # rotated dir.
+    # content stays worker-authored).  No rotation -> adopt in place;
+    # rotation -> adopt into the rotated dir.
     if os.path.isfile(os.path.join(spawn_dir, own_pending)):
         try:
             os.makedirs(out_dir, exist_ok=True)
             os.replace(os.path.join(spawn_dir, own_pending), os.path.join(out_dir, "run.json"))
         except OSError:
-            pass  # ledger stays behind: the scan face
-            # keeps listing the run (pending files are read too); the
-            # daemon follows when the worker names itself
+            pass  # ledger stays behind: the scan face keeps listing the
+            # run (pending files are read too)
     artifacts_dir = _resolve_artifacts_dir(spec.cfg, args_cli, out_dir)
     from dataclasses import replace
 

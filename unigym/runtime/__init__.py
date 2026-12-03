@@ -5,9 +5,7 @@ layout constant and sync primitive.  It only needs
 stdlib + numpy (lazy), so CLI tooling can import it without torch /
 mujoco / isaaclab.
 
-the run-side HTTP face moved to the daemon media gateway
-(unigym/daemon/media.py + webrtc.py) -- BridgeServer is gone; the run is
-a pure SHM worker.
+The run-side HTTP face is gone; the run is a pure SHM worker.
 """
 
 from __future__ import annotations

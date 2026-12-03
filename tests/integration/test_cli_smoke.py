@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -100,3 +101,48 @@ def test_probe_mod_fails_fast_with_a_teaching_error() -> None:
     assert "probe-mod surface was removed" in result.stderr
     assert "unigym doctor" in result.stderr
     assert_no_traceback(result)
+
+
+_REMOVED_COLLECT_FLAGS = (
+    "--serve",
+    "--serve_port",
+    "--serve_webui",
+    "--serve_token",
+    "--enable_cameras",
+    "--livestream",
+)
+
+
+def run_collect_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run the collector entry point as a real subprocess from the repo root."""
+    return subprocess.run(
+        [sys.executable, "-m", "unigym.scripts.collect_cli", *args],
+        cwd=REPO_ROOT,
+        env=clean_env(),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+
+def test_collect_help_hides_removed_streaming_flags() -> None:
+    """The collector help advertises no removed camera/serve behaviour."""
+    result = run_collect_cli("--help")
+
+    assert result.returncode == 0, result.stderr
+    for flag in _REMOVED_COLLECT_FLAGS:
+        pattern = rf"(?<![\w-]){re.escape(flag)}(?![\w-])"
+        assert not re.search(pattern, result.stdout), f"removed flag {flag!r} is still advertised"
+    assert_no_traceback(result)
+
+
+def test_collect_rejects_removed_streaming_flags(tmp_path: Path) -> None:
+    """Removed collector flags are rejected instead of silently ignored."""
+    config = tmp_path / "run.yaml"
+    config.write_text("env:\n  backend: mujoco\n", encoding="utf-8")
+
+    for flag in _REMOVED_COLLECT_FLAGS:
+        result = run_collect_cli("--config", str(config), flag)
+        assert result.returncode == 2, (flag, result.stdout, result.stderr)
+        assert "unrecognized arguments" in result.stderr, (flag, result.stderr)
+        assert_no_traceback(result)

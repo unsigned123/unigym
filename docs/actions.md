@@ -195,8 +195,8 @@ identity only**, so it tolerates an adapter that splits one group across
 entries or merges several same-articulation, same-kind groups into one entry.
 It fails loud on a missing, duplicated or wrong-kind joint column.
 
-This is a data/diagnostic projection used by collect, watchers and trace
-recording. Backends must not use it to route physics.
+This is a data/diagnostic projection used by collect and trace recording.
+Backends must not use it to route physics.
 
 ## Backend routing and coverage
 
