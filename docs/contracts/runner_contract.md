@@ -9,15 +9,14 @@ constructs exactly that runner.  `run.runner` is a property returning the
 active runner object, not a selector method.
 
 - `sync` owns the collect output stack: the sink chain, `ShardWriter`,
-  `DataCollectLogger`, `Recorder`, `ValueStore`, replay and bridge wiring are
-  allocated at build time.
+  `DataCollectLogger`, `ValueStore` and bridge wiring are allocated at build
+  time.
 - `external` owns no output.  It constructs one standalone `ExternalRunner`
-  over the env and nothing else: no sink, writer, logger, recorder, collect
-  output dir or bridge stack.  The caller owns commands, termination,
-  reset and output.  Configuring `sink:`/`sinks:`, `recorder.enabled` or
-  bridge wiring (`--serve-state-dir`, `--run-log`, `--pause`) with
-  `runner="external"` fails fast with a teaching `ConfigError` instead of
-  silently half-building.
+  over the env and nothing else: no sink, writer, logger, collect output dir
+  or bridge stack.  The caller owns commands, termination, reset and output.
+  Configuring `sink:`/`sinks:` or bridge wiring (`--serve-state-dir`,
+  `--run-log`, `--pause`) with `runner="external"` fails fast with a teaching
+  `ConfigError` instead of silently half-building.
 - `Run.step(actions=None, command=None)`: for `external`, `actions` is
   required and `command` is forwarded to `env.step(..., cmd=command)`; no auto
   reset or termination evaluation happens.  For `sync`, `command` is rejected
@@ -40,14 +39,13 @@ own a run-config blob, output-path copies or duplicates of env facts.
   `SinkContext`; `run.env` never carries a `run_identity` attribute.  The
   bundle's `run_identity` and a custom sink's `ctx.run_identity` are that
   object.
-- Output resources stay separate fields: `writer` is the NPZ dataset writer
-  and `recorder` is the MP4 video writer.  There is no `SyncOutput` aggregate;
-  `close()` closes only the recorder, and the sink finalizes the writer.
+- Output resources stay separate fields: `writer` is the NPZ dataset writer.
+  There is no `SyncOutput` aggregate; the sink finalizes the writer.
 - `stop_when` stays the assembled runner control-flow field.  Sink predicates
   combine at build, the bridge predicate is added by the wiring, and the runner
   polls the resulting callable.
-- `total_steps` is a scalar constructor input.  The runner accepts no
-  `cfg`, `artifacts_dir` or `out_dir`; the `Run` build owns those paths.
+- `total_steps` is a scalar constructor input.  The runner accepts no `cfg` or
+  `out_dir`; the `Run` build owns that path.
 
 The semi-public `SyncRunner` constructor changed accordingly.  It is an
 internal construction surface: callers should use `SyncRunner.from_build` or

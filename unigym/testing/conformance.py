@@ -300,12 +300,11 @@ def scene_digest(engine, scene, asset_plan) -> dict:
     The digest crosses the engine's coarse ``compose`` -> ``describe``
     seam only, so it is genuinely engine-agnostic: the core never parses
     a serialization, and ``to_xml`` is not consulted.  The engine's
-    mapping carries its own stable ``digest_version`` tag (the MuJoCo
-    engine answers ``unigym.modelir/2``); floats arrive as
+    mapping carries its own stable ``digest_version`` tag; floats arrive as
     ``float.hex()`` strings, enforced by :func:`canonical_digest`.
 
     Args:
-        engine: A :class:`~unigym.scenes.engine.SceneEngine`.
+        engine: An object implementing the ``compose`` / ``describe`` pair.
         scene: The neutral scene to compose.
         asset_plan: The composition boundary resolving the scene's assets.
 

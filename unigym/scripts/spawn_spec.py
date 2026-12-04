@@ -209,9 +209,10 @@ def worker_args(serve_camera: str | None, state_dir: str, log_path: Path | None)
     """collect_cli flags for the ALWAYS-ON SHM worker .
 
     The old ``--serve``/``--serve_port``/``--serve_webui``/``--serve_token``
-    spawn flags are gone: every run is a pure SHM worker, so only the registry directory,
-    the run's own log path (run registry carries it) and the publishing
-    camera remain selectable at spawn time.
+    spawn flags are gone: every run is a pure SHM worker, so only the registry
+    directory and the run's own log path (carried into the run registry) remain
+    selectable at spawn time.  A camera name is forwarded only when supplied;
+    the neutral MuJoCo path rejects it with a teaching error.
     """
     args = ["--serve_state_dir", state_dir]
     if log_path is not None:

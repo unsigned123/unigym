@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from unigym._typing import JsonValue
@@ -223,14 +222,6 @@ def _build_neutral_mujoco(
     )
 
 
-def _announce_artifacts(path: str | Path | None) -> None:
-    """Print the run-artifact destination (or the off switch)."""
-    if path is None:
-        print("[collect] run artifacts: off", flush=True)
-    else:
-        print(f"[collect] run artifacts: {path}", flush=True)
-
-
 def _build_sampler_bundle(
     spec: RunConfig,
     cfg: dict[str, JsonValue],
@@ -292,8 +283,6 @@ def _build_env_and_sampler(
     num_envs: int,
     profile: RobotProfile,
     adapter: Adapter,
-    out_dir: str,
-    artifacts_dir: Path | None,
     policy_dt: float | None = None,
     controls: Sequence[ControlRuntime] | None = None,
     profiles: Mapping[str, RobotProfile] | None = None,
@@ -312,15 +301,6 @@ def _build_env_and_sampler(
             "only 'mujoco' is a canonical backend"
         )
     materialize_pack_actuators(spec.pack_runtime, runtime.spec.name)
-    # the run output dir resolves BEFORE the backend build: the recorded
-    # scene artifacts are written during env construction and land under
-    # <run output dir>/scene/.  A spawned worker may find its own pending
-    # run.json ledger (run.json.pending-<mypid>) in out_dir before it starts,
-    # so "exists"/"non-empty" is not the collision signal -- a dir holding
-    # ONLY our pending ledger is OURS; any real data (shards/meta/summary/
-    # videos or a previous run's ledger) rotates to the timestamped sibling.
-    # The pid tag means a shared-name spawn can never clobber the previous
-    # run's ledger.
     _reject_neutral_unsupported(cfg, spec=spec)
     env = _build_neutral_mujoco(
         spec,
@@ -336,7 +316,6 @@ def _build_env_and_sampler(
         action_groups,
         control_plan,
     )
-    _announce_artifacts(artifacts_dir)
     return _build_sampler_bundle(
         spec,
         cfg,

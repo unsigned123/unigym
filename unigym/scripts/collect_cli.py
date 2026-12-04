@@ -6,12 +6,12 @@ Generic usage:
     python -m unigym.scripts.collect_cli --config path/to/run.yaml
 
 This script is a thin CLI: yaml parsing + builder wiring (robot profile /
-adapter / env backend / sampler / terminations / recorder /
-language / writer / logger / sink / runner).  The rollout control flow lives
-in ``unigym.runner.sync.SyncRunner``; everything consumer-side
-lives in the selected sinks -- the built-in
-``runner.sinks.collect.CollectSink`` (recording, video, logging) and any
-custom sink declared by the run config; see docs/contracts/runner_contract.md.
+adapter / env backend / sampler / terminations / language / writer / logger /
+sink / runner).  The rollout control flow lives in
+``unigym.runner.sync.SyncRunner``; everything consumer-side lives in the
+selected sinks -- the built-in ``runner.sinks.collect.CollectSink``
+(recording and logging) and any custom sink declared by the run config; see
+docs/contracts/runner_contract.md.
 
 Sink selection is explicit: the yaml ``sink:`` / ``sinks:`` section (or the
 ``Run`` API) decides the consumer wiring; an absent selection keeps the one
@@ -46,7 +46,6 @@ from __future__ import annotations
 import argparse
 import os
 import time
-from pathlib import Path
 
 import yaml
 
@@ -74,16 +73,6 @@ parser.add_argument(
     type=str,
     default=None,
     help="override output dir",
-)
-# per-run scene artifacts: ON by default; the flag turns
-# them off.  Six files land under <run output dir>/scene/.
-parser.add_argument(
-    "--no-artifacts",
-    dest="no_artifacts",
-    action="store_true",
-    help="disable the per-run scene artifacts "
-    "(draw/resolution/scene/payload_index/composed/"
-    "compile; default ON)",
 )
 parser.add_argument(
     "--ckpt_dir",
@@ -147,7 +136,8 @@ parser.add_argument(
     dest="serve_camera",
     type=str,
     default=None,
-    help="publishing (broadcast) camera for the SHM frame " "slots (default: first instantiated)",
+    help="removed in N1: the neutral MuJoCo path serves no cameras, so "
+    "providing this fails fast",
 )
 parser.add_argument(
     "--serve_state_dir",
@@ -263,22 +253,6 @@ args_cli.headless = True
 args_cli.runner_kind = "sync"
 
 
-def _resolve_artifacts_dir(cfg, args_cli, out_dir) -> Path | None:
-    """Resolve the per-run scene artifact directory.
-
-    Args:
-        cfg: The effective run config (kept for call-site parity).
-        args_cli: Parsed CLI args; ``--no-artifacts`` turns the face off.
-        out_dir: The resolved run output directory.
-
-    Returns:
-        ``<out_dir>/scene``, or ``None`` when artifacts are disabled.
-    """
-    if args_cli.no_artifacts:
-        return None
-    return Path(out_dir) / "scene"
-
-
 def main():
     with open(args_cli.config) as f:
         cfg = yaml.safe_load(f)
@@ -316,15 +290,12 @@ def main():
         config_path=spec.config_path,
     )
 
-    # the run output dir resolves BEFORE the backend build: the recorded
-    # scene artifacts are written during env construction and land under
-    # <run output dir>/scene/.  A spawned worker may find its own pending
-    # run.json ledger (run.json.pending-<mypid>) in out_dir before it starts,
-    # so "exists"/"non-empty" is not the collision signal -- a dir holding
-    # ONLY our pending ledger is OURS; any real data (shards/meta/summary/
-    # videos or a previous run's ledger) rotates to the timestamped sibling.
-    # The pid tag means a shared-name spawn can never clobber the previous
-    # run's ledger.
+    # A spawned worker may find its own pending run.json ledger
+    # (run.json.pending-<mypid>) in out_dir before it starts, so
+    # "exists"/"non-empty" is not the collision signal -- a dir holding ONLY
+    # our pending ledger is OURS; any real data (shards/meta/summary/videos or
+    # a previous run's ledger) rotates to the timestamped sibling.  The pid tag
+    # means a shared-name spawn can never clobber the previous run's ledger.
     out_dir = sync.out_dir
     if out_dir is None:
         raise SystemExit("[collect] error: run output dir is unresolved")
@@ -342,14 +313,9 @@ def main():
         except OSError:
             pass  # ledger stays behind: the scan face keeps listing the
             # run (pending files are read too)
-    artifacts_dir = _resolve_artifacts_dir(spec.cfg, args_cli, out_dir)
     from dataclasses import replace
 
-    sync = replace(
-        sync,
-        out_dir=out_dir,
-        artifacts_dir=(str(artifacts_dir) if artifacts_dir is not None else None),
-    )
+    sync = replace(sync, out_dir=out_dir)
 
     # the only construction point: spec -> live session
     from unigym.run._build import build_run

@@ -1,13 +1,10 @@
-"""The neutral AssetInstance IR, its Scene integration and the asset rows."""
+"""The neutral AssetInstance IR and its Scene integration."""
 
 from __future__ import annotations
-
-import json
 
 import pytest
 
 from unigym.assets.asset_ref import AssetRef
-from unigym.scenes.artifacts import ASSET_SCENE_DIGEST_VERSION, asset_instance_rows
 from unigym.scenes.pipeline import Resolution
 from unigym.scenes.scene_ir import (
     ASSET_INSTANCE_KINDS,
@@ -39,13 +36,6 @@ def _instance(instance_id: str = "cup") -> Instance:
         pose=Pose(),
         source="scene.yaml:3",
     )
-
-
-class _UncheckedAssetInstance(AssetInstance):
-    """An AssetInstance that skips construction validation on purpose."""
-
-    def __post_init__(self) -> None:
-        """Keep the raw field values so the rows boundary can reject them."""
 
 
 def test_asset_instance_kinds_are_the_closed_role_vocabulary() -> None:
@@ -177,111 +167,6 @@ def test_scene_rejects_a_non_asset_instance_entry() -> None:
 def test_validate_scene_accepts_a_valid_asset_scene() -> None:
     """The boundary walk accepts a well-formed asset scene."""
     validate_scene(Scene(name="table", asset_instances=(_asset(),)))
-
-
-def test_asset_instance_rows_are_sorted_and_deterministically_shaped() -> None:
-    """Rows are sorted by id, identical across runs, and hex-float only."""
-    scene = Scene(
-        name="table",
-        asset_instances=(_asset("lid"), _asset("cup")),
-    )
-    formats = {"lid": "mjcf", "cup": "mjcf"}
-
-    rows = asset_instance_rows(scene, formats)
-
-    assert tuple(row["id"] for row in rows) == ("cup", "lid")
-    assert rows == asset_instance_rows(scene, dict(reversed(list(formats.items()))))
-    assert rows[0] == {
-        "id": "cup",
-        "kind": "static_rigid",
-        "format": "mjcf",
-        "asset": {"mjcf": "pack:acme/assets/cup.mjcf"},
-        "pose": {
-            "xyz": ["0x0.0p+0", "0x0.0p+0", "0x1.0000000000000p+0"],
-            "quat_wxyz": [
-                "0x1.0000000000000p+0",
-                "0x0.0p+0",
-                "0x0.0p+0",
-                "0x0.0p+0",
-            ],
-        },
-        "collision": True,
-        "source": "scene.yaml:12",
-    }
-
-
-def test_asset_instance_rows_carry_no_absolute_paths_or_engine_names() -> None:
-    """The neutral row keeps authoring references verbatim, not resolved paths."""
-    scene = Scene(name="table", asset_instances=(_asset(),))
-
-    rows = asset_instance_rows(scene, {"cup": "mjcf"})
-    serialized = json.dumps(rows)
-
-    assert set(rows[0]) == {
-        "id",
-        "kind",
-        "format",
-        "asset",
-        "pose",
-        "collision",
-        "source",
-    }
-    assert all(not value.startswith("/") for value in rows[0]["asset"].values())
-    assert '"path"' not in serialized
-
-
-@pytest.mark.parametrize(
-    ("formats", "match"),
-    [
-        ({}, "no format was selected"),
-        ({"cup": "mjcf", "ghost": "mjcf"}, "undeclared asset instance"),
-        ({"cup": "glb"}, "must be one of"),
-        ({"cup": "usd"}, "no compatible format"),
-    ],
-    ids=["missing", "unknown-id", "unknown-format", "undeclared-format"],
-)
-def test_asset_instance_rows_reject_a_bad_format_selection(
-    formats: dict[str, str],
-    match: str,
-) -> None:
-    """Each id needs exactly one selected format the asset declares."""
-    scene = Scene(name="table", asset_instances=(_asset(),))
-
-    with pytest.raises(ValueError, match=match):
-        asset_instance_rows(scene, formats)
-
-
-def test_asset_instance_rows_reject_an_empty_declared_path() -> None:
-    """A selected format needs a non-empty path, not just a present key."""
-    entry = _UncheckedAssetInstance(
-        id="cup",
-        asset=AssetRef(mjcf=""),
-        pose=Pose(),
-        source="scene.yaml:12",
-    )
-    scene = Scene(name="table", asset_instances=(entry,))
-
-    with pytest.raises(ValueError, match="no compatible format"):
-        asset_instance_rows(scene, {"cup": "mjcf"})
-
-
-def test_asset_instance_rows_reject_a_non_scene() -> None:
-    """The row writer accepts only a Scene."""
-    with pytest.raises(TypeError, match="expects a Scene"):
-        asset_instance_rows("not-a-scene", {})
-
-
-def test_asset_instance_rows_reject_non_mapping_formats() -> None:
-    """The selected-format table is a mapping, never a sequence."""
-    scene = Scene(name="table", asset_instances=(_asset(),))
-
-    with pytest.raises(TypeError, match="formats must be a mapping"):
-        asset_instance_rows(scene, [("cup", "mjcf")])
-
-
-def test_asset_scene_digest_version_is_the_neutral_tag() -> None:
-    """The shared asset-scene digest tag is the stable neutral version."""
-    assert ASSET_SCENE_DIGEST_VERSION == "unigym.scene.asset/1"
 
 
 def test_resolution_to_mapping_includes_asset_instances() -> None:

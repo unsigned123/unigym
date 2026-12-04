@@ -257,11 +257,6 @@ name = "scenes vocabulary never imports backends (design §3/§4)"
 type = "forbidden"
 source_modules = ["unigym.scenes"]
 forbidden_modules = ["unigym.backends.**"]
-ignore_imports = [
-    # TYPE_CHECKING-only asset-plan handle; import-linter cannot distinguish it
-    # from a runtime edge.
-    "unigym.scenes.engine -> unigym.assets.plan",
-]
 
 [[tool.importlinter.contracts]]
 name = "neutral layers never import backends"

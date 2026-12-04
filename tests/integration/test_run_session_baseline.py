@@ -83,18 +83,15 @@ def test_run_build_returns_the_same_live_run(run: Run) -> None:
     assert second is run
 
 
-def test_built_run_exposes_its_resolved_build_paths(run: Run) -> None:
-    """A built run exposes the output/artifact paths the build resolved."""
-    assert run.artifacts_dir is None
+def test_built_run_exposes_its_resolved_build_path(run: Run) -> None:
+    """A built run exposes the output path the build resolved."""
     assert run.out_dir is None
 
     built = run.build(inspect=True)
 
-    assert built.artifacts_dir is None
     assert built.out_dir is not None
     assert Path(built.out_dir) == Path(run.out_dir)
     assert not hasattr(run.runner, "out_dir")
-    assert not hasattr(run.runner, "artifacts_dir")
     assert Path(built.out_dir).is_dir()
 
 

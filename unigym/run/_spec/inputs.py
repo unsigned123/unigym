@@ -49,7 +49,6 @@ class _FromConfigKwargs(TypedDict, total=False):
     label: str | None
     set: Sequence[str]
     adapter_params: dict[str, JsonValue] | None
-    no_artifacts: bool
     inspect: bool
     pack_runtime: PackLoader | None
     discover_runtime: bool
@@ -79,7 +78,6 @@ class _RunInputs:
     label: str | None
     set: tuple[str, ...]
     adapter_params: dict[str, JsonValue] | None
-    no_artifacts: bool
     pack_runtime: PackLoader | None
     robot_profiles: Mapping[str, RobotProfile] | None
     discover_runtime: bool
@@ -110,7 +108,6 @@ def _args(inputs: _RunInputs) -> Namespace:
         num_envs=inputs.num_envs,
         steps=inputs.steps,
         output_dir=inputs.output_dir,
-        no_artifacts=inputs.no_artifacts,
         ckpt_dir=None,
         instruction=None,
         seed=inputs.seed,

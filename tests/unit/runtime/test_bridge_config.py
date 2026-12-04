@@ -14,10 +14,9 @@ def test_empty_section_uses_the_documented_defaults():
 
 
 def test_key_mapping_and_frame_megabytes_become_bytes():
-    """Every bridge knob maps to its field; frame MB becomes byte capacity."""
+    """Every supported bridge knob maps to its field; frame MB becomes bytes."""
     config = parse_bridge_config(
         {
-            "serve_camera": "fpv",
             "serve_frame_mb": 2.5,
             "serve_state_dir": "/tmp/state",
             "run_log": "/tmp/run.log",
@@ -27,12 +26,20 @@ def test_key_mapping_and_frame_megabytes_become_bytes():
     )
 
     assert config == BridgeConfig(
-        camera="fpv",
+        camera=None,
         frame_capacity=int(2.5 * 1024 * 1024),
         state_dir="/tmp/state",
         paused=True,
         log_path="/tmp/run.log",
     )
+
+
+def test_serve_camera_is_rejected_with_a_teaching_error():
+    """The neutral path serves no cameras, so a camera request fails fast."""
+    with pytest.raises(ConfigError, match="serve_camera is not supported") as info:
+        parse_bridge_config({"serve_camera": "fpv"}, config_path="run.yaml")
+
+    assert "--serve_camera" in str(info.value)
 
 
 def test_unknown_key_is_rejected_with_the_allowed_set():

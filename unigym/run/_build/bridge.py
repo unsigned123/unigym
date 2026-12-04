@@ -1,4 +1,4 @@
-"""Bridge, replay and runtime wiring construction for a live run."""
+"""Bridge and runtime wiring construction for a live run."""
 
 from __future__ import annotations
 

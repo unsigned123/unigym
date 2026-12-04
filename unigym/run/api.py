@@ -59,8 +59,6 @@ from unigym.run.spec import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import torch
 
     from unigym.core.identity import RunIdentity
@@ -155,8 +153,8 @@ class Run:
             ``{"mujoco": {"compose": {"auto_prefix": True}}}``.
         num_envs: Environment count (default 1).
         seed: Run seed (default 0).
-        inspect: Build quietly (stdout captured into :attr:`logs`, no
-            artifacts, temp output dir).
+        inspect: Build quietly (stdout captured into :attr:`logs`, temp
+            output dir).
         pack_runtime: An explicit pack runtime for a config that needs one;
             ``None`` keeps the ambient discovery fallback.  The injected
             runtime is used as-is and is never replaced by discovery.
@@ -190,7 +188,6 @@ class Run:
         label: str | None = None,
         set: Sequence[str] = (),
         adapter_params: dict[str, JsonValue] | None = None,
-        no_artifacts: bool = False,
         inspect: bool = False,
         pack_runtime: PackLoader | None = None,
         discover_runtime: bool = True,
@@ -296,7 +293,6 @@ class Run:
             label=label,
             set=tuple(set or ()),
             adapter_params=adapter_params,
-            no_artifacts=bool(no_artifacts),
             pack_runtime=pack_runtime,
             robot_profiles=injected or None,
             discover_runtime=bool(discover_runtime),
@@ -308,7 +304,7 @@ class Run:
         self._runner: Runner | None = None
         self._identity: RunIdentity | None = None
         self._bridge: Bridge | None = None
-        self._artifact_paths: tuple[Path | None, str | None] | None = None
+        self._out_dir: str | None = None
         self._closed = False
 
     @classmethod
@@ -333,7 +329,6 @@ class Run:
         label: str | None = None,
         set: Sequence[str] = (),
         adapter_params: dict[str, JsonValue] | None = None,
-        no_artifacts: bool = False,
         inspect: bool = False,
     ) -> Run:
         """Same as ``Run(**kwargs)``; runner, world/base and robot are required."""
@@ -357,7 +352,6 @@ class Run:
             label=label,
             set=set,
             adapter_params=adapter_params,
-            no_artifacts=no_artifacts,
             inspect=inspect,
         )
 
@@ -376,7 +370,6 @@ class Run:
         label: str | None = None,
         set: Sequence[str] = (),
         adapter_params: dict[str, JsonValue] | None = None,
-        no_artifacts: bool = False,
         inspect: bool = False,
         pack_runtime: PackLoader | None = None,
         discover_runtime: bool = True,
@@ -395,7 +388,6 @@ class Run:
             label: Display-only run label.
             set: ``key=value`` config overrides (collector ``-s``).
             adapter_params: Adapter-section overlay mapping.
-            no_artifacts: Disable per-run scene artifacts.
             inspect: Build quietly with a temp output dir.
             pack_runtime: The explicit pack runtime for a config that needs
                 one; ``None`` keeps the ambient discovery fallback.
@@ -420,7 +412,6 @@ class Run:
             label=label,
             set=set,
             adapter_params=adapter_params,
-            no_artifacts=no_artifacts,
             inspect=inspect,
             pack_runtime=pack_runtime,
             discover_runtime=discover_runtime,
@@ -443,18 +434,18 @@ class Run:
         run._runner = None
         run._identity = None
         run._bridge = None
-        run._artifact_paths = None
+        run._out_dir = None
         run._closed = False
         return run
 
     def _prepare_inspect(self) -> None:
-        """Force the quiet build knobs (temp output, no artifacts)."""
+        """Force the quiet build knobs (temporary output directory)."""
         temp = tempfile.mkdtemp(prefix="unigym_inspect_")
         if self._spec is None:
             inputs = self._inputs
             if inputs is None:
                 raise RuntimeError("Run construction inputs are no longer available")
-            self._inputs = replace(inputs, no_artifacts=True, output_dir=temp)
+            self._inputs = replace(inputs, output_dir=temp)
         else:
             sync = self._sync_config
             if sync is None:
@@ -467,8 +458,7 @@ class Run:
         Args:
             inspect: Build quietly for inspection: ``[collect]`` /
                 ``[mujoco_env]`` / ``[bridge]`` stdout is captured into
-                :attr:`logs`, artifacts are disabled and the output dir is a
-                temp directory.
+                :attr:`logs` and the output dir is a temp directory.
 
         Returns:
             This run, now owning the live env/runner/bridge.  A previously
@@ -501,7 +491,7 @@ class Run:
         self._runner = live.runner
         self._identity = live.identity
         self._bridge = live.bridge
-        self._artifact_paths = (live.artifacts_dir, live.out_dir)
+        self._out_dir = live.out_dir
         self._sync_config = None
 
     def close(self) -> None:
@@ -575,18 +565,9 @@ class Run:
         return self._env is not None
 
     @property
-    def artifacts_dir(self) -> Path | None:
-        """The scene-artifact directory the build resolved, or None."""
-        if self._artifact_paths is None:
-            return None
-        return self._artifact_paths[0]
-
-    @property
     def out_dir(self) -> str | None:
         """The run output directory the build resolved, or None."""
-        if self._artifact_paths is None:
-            return None
-        return self._artifact_paths[1]
+        return self._out_dir
 
     @property
     def identity(self) -> RunIdentity:

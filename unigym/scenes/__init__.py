@@ -10,20 +10,19 @@ is the closed built-in generator registry (``room_shell`` / ``box`` /
 ``sphere`` / ``cylinder`` / ``capsule`` / ``plane`` -> payload),
 :mod:`.pipeline`
 is the two-protocol bridge (pipeline / content filler) with the four
-binding checks and the build scaffold, :mod:`.artifacts` is the
-deterministic neutral artifact/row writer, and :mod:`.providers` is the
+binding checks and the build scaffold, and :mod:`.providers` is the
 closed scene-provider registry.  The composer (the L1 mechanism that
 turns a scene into engine elements) lives on the backend side
-(:mod:`unigym.backends.shared.mjfamily.scene.scene_render`) -- this package never
-imports backends (the import-linter contract pins the direction).
+(:mod:`unigym.backends.mujoco.scene`) -- this package never imports
+backends (the import-linter contract pins the direction).
 
 The production registry stays empty here: content fillers ship with
 the robocasa pack's code face and self-register when that
 pack is imported, so this package is importable with no pack mounted.
 
 Import lightness: the neutral vocabulary (``scene_ir`` / ``primitives`` /
-``generators`` / ``artifacts`` / ``providers`` / ``RegionDefinition``) is
-eager because it is standard-library-only.  The engine-facing names --
+``generators`` / ``providers`` / ``RegionDefinition``) is eager because it is
+standard-library-only.  The engine-facing names --
 ``articulation`` (which pulls the actuator chain and therefore numpy),
 ``pipeline`` and ``terrain`` (which imports numpy) -- re-export lazily
 through PEP 562, so importing a light sibling (``unigym.pack_api`` /
@@ -36,7 +35,6 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING
 
-from .artifacts import ASSET_SCENE_DIGEST_VERSION, asset_instance_rows
 from .generators import (
     build_payload,
     generator_schema,
@@ -201,7 +199,6 @@ __all__ = [
     "ArticulationError",
     "ArticulationConfig",
     "ASSET_INSTANCE_KINDS",
-    "ASSET_SCENE_DIGEST_VERSION",
     "AssetInstance",
     "AssetRef",
     "JointConfig",
@@ -243,7 +240,6 @@ __all__ = [
     "build_payload",
     "build_scene_from_provider",
     "attribute_scene_content_filler",
-    "asset_instance_rows",
     "normalize_articulation",
     "normalize_articulations",
     "normalize_contact_sensor_inventory",

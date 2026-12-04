@@ -72,9 +72,16 @@ def parse_bridge_config(
             f"{config_path}: bridges.{unknown[0]} is not supported "
             f"(allowed: {sorted(_BRIDGE_KEYS)})"
         )
+    camera = _str(section.get("serve_camera"))
+    if camera is not None:
+        raise ConfigError(
+            f"{config_path}: bridges.serve_camera is not supported: the "
+            "neutral MuJoCo path serves no cameras | hint: remove "
+            "--serve_camera / serve_camera"
+        )
     frame_mb = _float(section.get("serve_frame_mb", 4.0), 4.0)
     return BridgeConfig(
-        camera=_str(section.get("serve_camera")),
+        camera=None,
         frame_capacity=int(frame_mb * 1024 * 1024),
         state_dir=_str(section.get("serve_state_dir")),
         paused=_bool(section.get("serve_pause", False), False),

@@ -18,6 +18,10 @@ Breaking: the N1 core executes one neutral MuJoCo path.
 - `EnvBackend` is trimmed to the neutral surface: one articulation in N1,
   explicit state writes, named-action stepping, typed observations and a
   tensor-only record. Unsupported features fail before engine construction.
+- The scene-artifact writer/digest surface and its `--no-artifacts` /
+  `artifacts_dir` knobs were removed. N1 writes no `scene.json`,
+  `resolution.json`, `payload_index.json`, `composed.xml` or `compile.json`
+  artifacts.
 - CI, `ci/compat.toml`, test selectors, marker tables and documentation now
   describe only the `d0`, `integration` and `mujoco` lanes.
 
@@ -28,8 +32,8 @@ Breaking: config blueprint vocabulary is unified as `XxxConfig`.
   its bare name. No compatibility aliases are provided.
 - Resolved results lose the `Plan` vocabulary: `ControlSet` (still reachable as
   `env.control_plan`), `ScenePresetResolution` and `SinkChain`.
-- `SyncOutputSpec` / `SyncReplaySpec` are folded into `SyncConfig` fields
-  (`out_dir`, `artifacts_dir`, `output_root`, `replay_*`).
+- `SyncOutputSpec` is folded into `SyncConfig` output fields (`out_dir`,
+  `output_root`).
 - The daemon request DTO `core.run_ops.RunSpec` becomes `RunStartConfig`, so
   the `RunSpec` name no longer collides with the run blueprint.
 
@@ -40,51 +44,32 @@ Migration:
 | `unigym.run.spec.RunSpec` | `unigym.run.spec.RunConfig` |
 | `core.run_ops.RunSpec` | `core.run_ops.RunStartConfig` |
 | `ArticulationSpec` / `JointSpec` | `ArticulationConfig` / `JointConfig` |
-| `CameraSpec` / `ContactGroupSpec` | `CameraRigConfig` / `ContactGroupConfig` |
-| `PropSpec` / `SiteSpec` | `PropConfig` / `SiteConfig` |
-| `ProviderParamSpec` / `ContactSpec` | `ProviderParamConfig` / `ContactIntentConfig` |
-| `ControlSpec` / `ControlGroupSpec` | `ControlConfig` / `ControlGroupConfig` |
+| `ProviderParamSpec` | `ProviderParamConfig` |
 | `OrderedActionSpec` | `OrderedActionConfig` |
 | `SinkSpec` / `CollectSinkSpec` | `SinkConfig` / `CollectSinkConfig` |
-| `WatchSpec` / `ProbeRequest` / `CollisionPairSpec` | `WatchConfig` / `ProbeConfig` / `CollisionPairConfig` |
-| `AssetFieldSpec` | `AssetFieldConfig` |
-| `AssetPlan` / `CameraFrameSpec` / `SpawnSpec` | `AssetResolver` / `CameraFrameContract` / `SpawnCommand` |
+| `ProbeRequest` / `CollisionPairSpec` | `ProbeConfig` / `CollisionPairConfig` |
+| `AssetPlan` / `SpawnSpec` | `AssetResolver` / `SpawnCommand` |
 | `ResolvedControlPlan` / `ScenePlan` / `SinkPlan` | `ControlSet` / `ScenePresetResolution` / `SinkChain` |
-| `SyncOutputSpec` / `SyncReplaySpec` | `SyncConfig` output and `replay_*` fields |
+| `SyncOutputSpec` | `SyncConfig` output fields |
 
 Breaking: run build responsibility and config ownership moved to domain owners.
 
 - `RunConfig` no longer has `props`, `contacts`, `director` or `terminations`.
-  Those sections stay in `spec.cfg` and are parsed by their owners.  The
-  constructor keywords `props=` / `contacts=` / `director=` /
-  `terminations=` are removed with the fields.
-- The per-output `artifacts` declaration is removed.  `--no-artifacts` remains
-  a CLI knob consumed by `collect_cli`'s artifact-dir resolution and is not
-  duplicated on the output fields.
+  Sections that remain supported stay in `spec.cfg` and are parsed by their
+  owners; the removed constructor keywords go with the fields.
 - `build_live` is now orchestration only: it parses/validates every section
   before env allocation, then calls owner parsers and owner factories in a
   fixed order.  Domain parsers receive explicit sections, never `RunConfig` or
   the whole run config.
 - Section parsers/factories and their owners:
   - `runtime.bridge_config.parse_bridge_config` / `build_bridge`;
-  - `cameras.config.parse_camera_config` / `mount_body_cameras`, and
-    `cameras.build_camera_manager(CameraConfig, ...)`;
-  - `contacts.config.parse_contact_config` / `fixture_prop_names`, and
-    `contacts.build_contact_manager(ContactConfig | None, ...)`;
-  - `recorder.config.parse_recorder_config`, and
-    `recorder.build_recorder(RecorderConfig, ...)`;
-  - `director.config.parse_director_config`, and
-    `Director(config=DirectorConfig, ...)`;
-  - `runtime.randomization.parse_events_config` / `build_events`;
   - `terminations.config.build_core_termination_group`;
   - `env.lighting.resolve_effective_lighting`;
   - `runner.sinks.declarations.resolve_sink_plan` / `SinkChain`,
     `runner.sinks.collect.build_collect_sink` and
     `runner.sinks.selection` stop/metric helpers;
-  - `runner.replay.build_trace_replay`;
   - `core.identity.build_run_identity` / `world_id` /
     `initializer_reset_seed`;
-  - `watchers.config.load_watch_specs`;
   - `assets.plan.build_asset_plan`;
   - `env.backends.base.assert_run_env_ownership`;
   - `packs.actuators.materialize_pack_actuators`;
@@ -94,29 +79,23 @@ Breaking: run build responsibility and config ownership moved to domain owners.
   `unigym.run._build.spec_inputs` -> `unigym.run._spec.inputs`.  Pure config
   narrowing helpers live in `unigym.run._config`.  There is no re-export shim
   for the old paths.
-- The private build package keeps only composition: `_shared.RunEnv`,
-  `meta`, `env`, `robot`, `sensing`, `output` and `bridge`.
+- The private build package keeps only composition: `_shared.RunEnv`, `meta`,
+  `env`, `robot`, `output` and `bridge`.
 
 Migration:
 
 | Old | New |
 |---|---|
-| `spec.props` / `spec.contacts` / `spec.director` / `spec.terminations` | `spec.cfg["props"]` / `["contacts"]` / `["director"]` / `["terminations"]` |
-| `the per-output artifacts field` | no field; `--no-artifacts` is a CLI-only knob |
+| `spec.props` / `spec.contacts` / `spec.director` / `spec.terminations` | removed in N1; the neutral path has no prop, contact-group or director section |
 | `from unigym.run._build.assembly import ...` | `from unigym.run._spec.assembly import ...` |
 | `from unigym.run._build.spec_inputs import ...` | `from unigym.run._spec.inputs import ...` |
 | `from unigym.run._build._shared import _config_*` | `from unigym.run._config import _config_*` |
-| `build_camera_manager(cameras, obs, ...)` | `parse_camera_config(...)` then `build_camera_manager(config, backend=..., ...)` |
-| `build_contact_manager(cfg, ...)` | `parse_contact_config(...)` then `build_contact_manager(config, ...)` |
-| `build_recorder(cfg, ...)` | `build_recorder(parse_recorder_config(...), ...)` |
-| `Director(env, cfg=...)` | `Director(env, config=DirectorConfig(...), ...)` |
 
-Breaking: sink, output and replay configuration are runner-owned.
+Breaking: sink and output configuration are runner-owned.
 
-- `RunConfig` no longer has `output`, `replay`, `sinks` or `custom_sink`.
+- `RunConfig` no longer has `output`, `sinks` or `custom_sink`.
   `Run.spec` is session/engine intent only.  After a build, read the resolved
-  paths from `run.out_dir` / `run.artifacts_dir` (read-only) or
-  `run.runner.out_dir` / `run.runner.artifacts_dir`.
+  output path from `run.out_dir` (read-only) or `run.runner.out_dir`.
 - `Run` no longer has `sink=` / `sinks=` keywords.  The config keys `sink` /
   `sinks` remain the declaration surface and are reachable programmatically
   through `Run(..., sink={...})` / `Run(..., sinks=[...])` as ordinary
@@ -127,18 +106,15 @@ Breaking: sink, output and replay configuration are runner-owned.
   (`SinkConfig`, `CollectSinkConfig`, `SinkContext`, `SinkFactory`,
   `SinkDeclaration`, validation and factory resolution).  There is no
   compatibility shim for the old import paths.
-- `OutputSpec` / `ReplaySpec` are gone.  Their replacements are the output
-  fields and the `replay_*` fields on
+- `OutputSpec` is gone.  Its replacement is the output fields on
   `unigym.runner.sync_config.SyncConfig`.  `parse_sync_config` is the single
-  owner of the `sink:` / `sinks:` grammar, output paths and `--replay*`
-  options.
+  owner of the `sink:` / `sinks:` grammar and output paths.
 - `build_live(spec, sync)` / `build_run(spec, sync)` require the parsed
   `SyncConfig`; there is no implicit default.  `Run` keeps the sync config
   only until a successful build and then drops it.
-- An external run rejects `sink:` / `sinks:` / `replay:` with a teaching
-  `ConfigError` (external owns no output stack or replay).  Output path knobs
-  (`output_dir`, `no_artifacts`, `output_root`) stay accepted for env
-  scene-artifact resolution.
+- An external run rejects `sink:` / `sinks:` with a teaching `ConfigError`
+  (external owns no output stack).  Output path knobs (`output_dir`,
+  `output_root`) stay accepted.
 - Inspect builds replace the runner output config with a temporary directory
   before any env is created.
 
@@ -148,29 +124,20 @@ Migration:
 |---|---|
 | `from unigym.run import SinkConfig` | `from unigym.runner.sinks import SinkConfig` |
 | `from unigym.run.sink import ...` | `from unigym.runner.sinks.declarations import ...` |
-| `from unigym.run.spec import OutputSpec` | `SyncConfig` output fields (`out_dir` / `artifacts_dir` / `output_root`) |
-| `from unigym.run.spec import ReplaySpec` | `SyncConfig` `replay_*` fields |
+| `from unigym.run.spec import OutputSpec` | `SyncConfig` output fields (`out_dir` / `output_root`) |
 | `Run(sink=SinkConfig(...))` | `sink:` in config, or `Run(..., sink={"factory": "pkg.mod:make_sink"})` |
 | `Run(sinks=[...])` | `sinks:` in config, or `Run(..., sinks=[{...}])` |
 | `Run.from_config(path, sink=...)` | edit the config's `sink:` / `sinks:` section |
 | `build_run(spec)` / `build_live(spec)` | `build_run(spec, sync)` / `build_live(spec, sync)` |
-| `spec.output` / `spec.replay` / `spec.sinks` | `run.out_dir` / `run.runner.*` after build, or `SyncConfig` at the build boundary |
+| `spec.output` / `spec.sinks` | `run.out_dir` / `run.runner.*` after build, or `SyncConfig` at the build boundary |
 
 Breaking: state writes are env-owned.
 
 - Removed `Run.set_root_state`, `Run.set_joint_state` and `Run.settle`.  Build
   the run first and call `run.env.set_root_state` /
   `run.env.set_joint_state` / `run.env.settle`.
-- The three methods are now declared on `EnvBackend`.  `Trait.STATE_WRITE`
-  remains the capability metadata, and `assert_backend_contract` still does
-  not require the optional state-write face.
-
-Breaking: native handles and model edits are env-owned.
-
-- Removed `Run.native` and `Run.model_edit`.  Build the run first and call
-  `run.env.native(backend)` / `run.env.model_edit()`.  The env validates its
-  own backend name and closed state; the `Trait.NATIVE_HANDLE` /
-  `Trait.MODEL_EDIT` metadata is unchanged.
+- The three methods are declared on `EnvBackend`; their capability is served
+  by the backend implementation.
 
 Breaking: `Run.cfg` is removed.
 
@@ -198,9 +165,8 @@ Breaking: the runner kind is required at `Run` construction.
   construct `ExternalRunner(env, action_fn=...)` directly; `run.step(actions)`
   remains the `Run`-level external path.
 - `runner="external"` builds the env plus one standalone `ExternalRunner` only:
-  no sink, `ShardWriter`, `DataCollectLogger`, `Recorder`, collect output dir
-  or bridge stack.  A config that declares `sink:`/`sinks:`,
-  `recorder.enabled`, a director or bridge wiring with `external` fails fast
+  no sink, `ShardWriter`, `DataCollectLogger`, collect output dir or bridge
+  stack.  A config that declares `sink:`/`sinks:` with `external` fails fast
   with a teaching `ConfigError`.
 - `Run.step(actions=None, command=None)` requires `actions` for external runs
   and forwards `command`; sync runs reject `command`.  `Run.steps` stays
@@ -213,8 +179,7 @@ Breaking: `ExternalRunner` is now a standalone env driver.
 - `ExternalRunner(env, *, action_fn=None)` replaces
   `ExternalRunner.from_instance(instance)` and no longer subclasses
   `SyncRunner`.  It owns only the tick clock and the borrowed env: no
-  adapter, sampler, termination, sink, writer, logger, recorder, values or
-  replay stack.
+  adapter, sampler, termination, sink, writer, logger or values stack.
 - `step(actions, command=None)` forwards the command to
   `env.step(actions, cmd=command)`.  It never auto-resets and never evaluates
   termination (`StepResult.terminated` is always `None`); the caller owns the
@@ -227,9 +192,8 @@ Breaking: `ExternalRunner` is now a standalone env driver.
 
 Breaking: the runner surface owns only execution resources.
 
-- `SyncRunner` no longer accepts `cfg`, `artifacts_dir` or `out_dir`; the
-  rollout length is the scalar `total_steps` argument and `Run` owns the
-  resolved paths.
+- `SyncRunner` no longer accepts `cfg` or `out_dir`; the rollout length is the
+  scalar `total_steps` argument and `Run` owns the resolved path.
 - The env is the single owner of `num_envs`, `controls` and `action_groups`.
   The runner reads them from the env and no longer caches `_num_envs`,
   `controls`, `action_groups` or `_action_spec`.

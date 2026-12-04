@@ -6,7 +6,6 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
@@ -80,7 +79,6 @@ class _LiveRun:
     env: RunEnv
     runner: Runner
     bridge: Bridge | None
-    artifacts_dir: Path | None
     out_dir: str | None
     identity: RunIdentity
 
@@ -144,7 +142,6 @@ class _PrimaryBuild:
     total_steps: int
     seed: int
     out_dir: str
-    artifacts_dir: Path | None
     env: RunEnv
     sampler: CommandSampler | None
     adapter: Adapter
@@ -260,7 +257,6 @@ def _build_primary(
     sections: _BuildSections,
     *,
     out_dir: str,
-    artifacts_dir: Path | None,
 ) -> _PrimaryBuild:
     """Seed, select assets, build the env and stamp its ownership faces."""
     seed = spec.seed
@@ -331,8 +327,6 @@ def _build_primary(
         num_envs,
         profile,
         adapter,
-        out_dir=out_dir,
-        artifacts_dir=artifacts_dir,
         policy_dt=policy_dt,
         controls=control_runtimes,
         profiles=profiles,
@@ -382,7 +376,6 @@ def _build_primary(
         total_steps=total_steps,
         seed=seed,
         out_dir=out_dir,
-        artifacts_dir=artifacts_dir,
         env=env,
         sampler=built["sampler"],
         adapter=adapter,
@@ -594,21 +587,19 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
     out_dir = sync.out_dir
     if out_dir is None:
         raise RuntimeError("run output directory is unresolved")
-    artifacts_dir = Path(sync.artifacts_dir) if sync.artifacts_dir is not None else None
     sections = _parse_build_sections(spec, sync, spec.cfg)
     primary = _build_primary(
         spec,
         spec.cfg,
         sections,
         out_dir=out_dir,
-        artifacts_dir=artifacts_dir,
     )
 
     if not sections.output_enabled:
         # External-only build: the caller owns the clock, command, termination
-        # and every output.  No sink/writer/logger/recorder/values/replay/
-        # bridge stack is allocated, and no collect output dir is created; the
-        # env plus one standalone ExternalRunner is the whole run.
+        # and every output.  No sink/writer/logger/values/bridge stack is
+        # allocated, and no collect output dir is created; the env plus one
+        # standalone ExternalRunner is the whole run.
         from unigym.runner.external import ExternalRunner
 
         seal_runtime()
@@ -616,7 +607,6 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
             env=primary.env,
             runner=ExternalRunner(primary.env),
             bridge=None,
-            artifacts_dir=primary.artifacts_dir,
             out_dir=primary.out_dir,
             identity=primary.identity,
         )
@@ -628,7 +618,6 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
         env=primary.env,
         runner=runner,
         bridge=stack.wiring["bridge"],
-        artifacts_dir=primary.artifacts_dir,
         out_dir=primary.out_dir,
         identity=primary.identity,
     )

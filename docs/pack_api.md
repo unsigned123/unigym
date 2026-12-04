@@ -544,12 +544,11 @@ Scene-provider routing is unchanged: `scene_preset` resolves to the internal
 `AssetResolver` is required only when `Scene.asset_instances` is non-empty.
 `content`, `world_base` and dynamic props fail on the N1 neutral path.
 
-`describe` carries the declared refs verbatim and no resolved path; the
-neutral tag is `unigym.scene.asset/1` and is not compared with the MuJoCo
-`unigym.modelir/2` tag. See
+N1 writes no scene artifacts: the former neutral `describe` / digest and the
+`unigym.modelir/2` tag were removed with the ModelIR path. See
 [`contracts/scene_asset_contract.md`](contracts/scene_asset_contract.md) for
-the field rules, backend matrix, resolution policy, digest rules and teaching
-failure matrix.
+the field rules, backend matrix, resolution policy and teaching failure
+matrix.
 
 ### Path tokens and asset path policy (Phase 9)
 

@@ -252,11 +252,10 @@ def test_output_root_and_run_name_resolve_the_default_out_dir() -> None:
 
     assert sync.out_dir == "runs/alpha"
     assert sync.output_root == "runs"
-    assert sync.artifacts_dir is None
 
 
-def test_output_dir_and_no_artifacts_override_the_output_fields() -> None:
-    sync = _parse(_cfg(), args=_args(output_dir="chosen", no_artifacts=True))
+def test_output_dir_overrides_the_output_fields() -> None:
+    sync = _parse(_cfg(), args=_args(output_dir="chosen"))
 
     assert sync.out_dir == "chosen"
 
@@ -295,7 +294,7 @@ def test_external_runner_rejects_replay() -> None:
 def test_external_runner_accepts_an_output_path_without_creating_a_stack() -> None:
     sync = _parse(
         _cfg(),
-        args=_args(output_dir="chosen", no_artifacts=True),
+        args=_args(output_dir="chosen"),
         runner_kind="external",
     )
 

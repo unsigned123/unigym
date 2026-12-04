@@ -2,9 +2,9 @@
 
 The sync runner owns everything a run writes.  This module is the single
 owner of the ``sink:`` / ``sinks:`` grammar, the ``output_root`` /
-``output_dir`` / ``no_artifacts`` path knobs and the ``--replay*`` options,
-plus the fail-fast rejection of output declarations an external run cannot
-honour.  It reads raw config data and its CLI namespace; it never imports a
+``output_dir`` path knobs and the ``--replay*`` options, plus the fail-fast
+rejection of output declarations an external run cannot honour.  It reads raw
+config data and its CLI namespace; it never imports a
 :class:`~unigym.run.spec.RunConfig` builder at runtime.
 
 ``SyncConfig`` is immutable build-boundary data.  It is not stored on
@@ -48,7 +48,6 @@ class SyncConfig:
     """
 
     out_dir: str | None = None
-    artifacts_dir: str | None = None
     output_root: str = "data_out"
     replay_path: str | None = None
     replay_mode: str = "action"
@@ -193,12 +192,11 @@ def reject_external_outputs(
 ) -> None:
     """Fail fast when an external-only run is configured to create output.
 
-    The external runner owns no sink, writer, logger, recorder, replay or
-    bridge: its caller owns every output.  A config that asks for those faces
-    would be a silent half-build, so the construction boundary rejects it
-    instead.  Output path knobs are not an output stack: every build needs a
-    resolved path for env scene-artifact resolution, so the output knobs are
-    accepted and unused by the external runner.
+    The external runner owns no sink, writer, logger, replay or bridge: its
+    caller owns every output.  A config that asks for those faces would be a
+    silent half-build, so the construction boundary rejects it instead.  Output
+    path knobs are not an output stack, so they are accepted and unused by the
+    external runner.
     """
     if runner_kind != "external":
         return
@@ -242,8 +240,8 @@ def parse_sync_config(
     """Parse the runner-owned output/replay/sink declaration set.
 
     This is the only parser for ``sink:`` / ``sinks:``, ``output_root`` /
-    ``output_dir`` / ``no_artifacts`` and ``--replay*``.  It fails fast before
-    any engine object exists, including the external-only rejection.
+    ``output_dir`` and ``--replay*``.  It fails fast before any engine object
+    exists, including the external-only rejection.
     """
     if "sink" in cfg and "sinks" in cfg:
         raise ConfigError(
@@ -260,7 +258,6 @@ def parse_sync_config(
         requested_out = os.path.join(output_root, run_name)
     sync = SyncConfig(
         out_dir=requested_out,
-        artifacts_dir=None,
         output_root=output_root,
         replay_path=getattr(args, "replay", None),
         replay_mode=getattr(args, "replay_mode", "action"),

@@ -87,46 +87,20 @@ Explicit refusals: USD and URDF references on MuJoCo, dynamic URDF with any
 dynamic asset this means the body may fall through the world; that is
 documented, not compensated.
 
-## 5. Artifacts and digest
+## 5. Artifacts
 
-`ASSET_SCENE_DIGEST_VERSION = "unigym.scene.asset/1"` is the neutral asset
-slice tag (`unigym/scenes/artifacts.py`). The MuJoCo top-level tag is
-`unigym.modelir/2` (plus `base` and `ext.mj`).
-
-The neutral row shape, sorted by id, is:
-
-```json
-{
-  "id": "cup",
-  "kind": "static_rigid",
-  "format": "mjcf",
-  "asset": {"mjcf": "pack:acme/assets/cup.mjcf"},
-  "pose": {
-    "xyz": ["0x0.0p+0", "0x0.0p+0", "0x1.0p+0"],
-    "quat_wxyz": ["0x1.0p+0", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0"]
-  },
-  "collision": true,
-  "source": "scene.yaml:12"
-}
-```
-
-- Floats are `float.hex()` strings.
-- `asset` carries the declared `AssetRef` fields verbatim; use `pack:`
-  references for a portable digest.
-- `describe` / `describe.json` carries **no resolved path**. `scene.json`
-  carries the declared rows. MuJoCo writes `scene.json`, `resolution.json`,
-  `payload_index.json`, `composed.xml`, `compile.json` (and `fill.json` only
-  when content ran); `resolution.json` / `payload_index.json` are the rows
-  allowed to carry `resolved`.
-- `to_xml` is artifact/A-B text only; the digest path never consults it.
+N1 writes no scene artifacts. The former `unigym.modelir/2` /
+`unigym.scene.asset/1` describe/digest and the `scene.json`,
+`resolution.json`, `payload_index.json`, `composed.xml`, `compile.json`
+writer surface were removed with the ModelIR path.  There is no
+`--no-artifacts` / `artifacts_dir` knob.
 
 ## 6. Scene-provider routing
 
 A run's `scene_preset` (catalog id or inline provider) is resolved into the
 internal `env.params.scene_provider*` keys. The MuJoCo backend composes the
 neutral scene with `compose_scene(scene, asset_plan)`, attaching asset
-instances after the primitive/prop loop and recording `{id: resolved path}`
-for the artifacts.
+instances after the primitive/prop loop.
 
 An `AssetResolver` is required only when the scene declares asset instances.
 Declaring both `static_shapes` and a scene provider is a teaching error

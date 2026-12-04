@@ -174,20 +174,25 @@ tests/
 │   └── packs/
 ├── smoke/
 ├── unit/
+│   ├── actuators/
+│   ├── adapters/
+│   ├── analysis/
+│   ├── assets/
+│   ├── backend_contract/
+│   ├── backends/                # framework-level registry tests only
+│   ├── commands/
+│   ├── contact_contract/
 │   ├── core/
-│   ├── model/
-│   ├── scenes/
-│   ├── runtime/
+│   ├── env/
+│   ├── evaluation/              # read-only live evaluation context
+│   ├── initializers/
+│   ├── packs/
+│   ├── robots/
 │   ├── run/
 │   ├── runner/
-│   ├── contacts/
-│   ├── terminations/
-│   ├── robots/
-│   ├── packs/
-│   ├── assets/
-│   ├── adapters/
-│   ├── backends/                # framework-level registry tests only
-│   └── evaluation/              # read-only live evaluation context
+│   ├── runtime/
+│   ├── scenes/
+│   └── terminations/
 ├── backends/
 │   └── mujoco/
 ├── contract/
@@ -203,8 +208,8 @@ unigym/runtime/actions.py        -> tests/unit/runtime/test_action_spec.py
 unigym/runtime/controllers.py    -> tests/unit/runtime/test_controllers.py
 unigym/terminations/articulation.py
                                   -> tests/unit/terminations/test_articulation.py
+unigym/env/neutral.py            -> tests/unit/env/test_neutral_env.py
 unigym/backends/mujoco/scene.py  -> tests/backends/mujoco/test_builder.py
-unigym/backends/compose.py       -> tests/unit/backends/test_backend_runtime.py
 ```
 
 Mirror the product domain tree to a useful depth. Do not create a test file for
