@@ -10,6 +10,7 @@ from unigym.components import ActionTrace, ComponentTrace, RunnerContext
 from unigym.values import ValueStore
 
 from tests._support.action_writer import bound_action_writer
+from tests._support.control import bound_control_requests
 from tests._support.fakes.backend_contract import FakeSceneBackend
 
 
@@ -20,6 +21,7 @@ def _context(**overrides: object) -> RunnerContext:
         "backend": backend,
         "value_store": store,
         "action_writer": bound_action_writer(backend),
+        "control_requests": bound_control_requests(store),
         "tick": 3,
         "env_ids": (0, 1),
         "component_count": 2,
@@ -41,6 +43,7 @@ def test_context_exposes_the_closed_runtime_field_set() -> None:
         "backend",
         "value_store",
         "action_writer",
+        "control_requests",
         "tick",
         "env_ids",
         "component_count",
@@ -132,3 +135,5 @@ def test_context_requires_an_action_writer_and_optional_action_trace() -> None:
         _context(action_writer=object())
     with pytest.raises(TypeError, match="action_trace"):
         _context(action_trace=object())
+    with pytest.raises(TypeError, match="control_requests"):
+        _context(control_requests=object())

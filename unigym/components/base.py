@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     import torch
 
     from unigym.components.action_write import ActionTrace, ActionWriter
+    from unigym.components.control import ControlRequestChannel
     from unigym.runtime.actions import NamedAction
 
 __all__ = [
@@ -193,6 +194,7 @@ class RunnerContext:
     backend: Backend
     value_store: ValueStore
     action_writer: ActionWriter
+    control_requests: ControlRequestChannel
     tick: int
     env_ids: tuple[int, ...]
     component_count: int
@@ -215,6 +217,13 @@ class RunnerContext:
             raise TypeError(
                 "RunnerContext.action_writer must implement the ActionWriter protocol, got "
                 f"{type(self.action_writer).__name__}"
+            )
+        from unigym.components.control import ControlRequestChannel
+
+        if not isinstance(self.control_requests, ControlRequestChannel):
+            raise TypeError(
+                "RunnerContext.control_requests must implement the ControlRequestChannel "
+                f"protocol, got {type(self.control_requests).__name__}"
             )
         _require_int(self.tick, name="RunnerContext.tick", minimum=0)
         _require_int(self.component_count, name="RunnerContext.component_count", minimum=0)

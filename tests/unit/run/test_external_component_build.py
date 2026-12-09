@@ -122,3 +122,42 @@ def test_factory_is_called_exactly_once() -> None:
 
     assert len(components) == 1
     assert calls == [1]
+
+
+def test_component_request_capability_must_agree_with_its_spec() -> None:
+    """The runtime request mirror is validated against the registered spec."""
+
+    class _Leaky(_Component):
+        may_request_terminal = True
+
+    _register(lambda context: _Leaky())
+
+    with pytest.raises(ComponentRegistrationError, match="may_request_terminal"):
+        _build(ValueStore(num_envs=1, device="cpu"))
+
+
+def test_external_build_context_is_bound_to_the_spec_request_capabilities() -> None:
+    """A factory sees a channel authorized for exactly its spec capabilities."""
+    seen: list[frozenset[str]] = []
+
+    class _ResetRequester(_Component):
+        may_request_reset = True
+
+    def _factory(context: ComponentBuildContext):
+        seen.append(frozenset(context.requests.capabilities))
+        return _ResetRequester()
+
+    register_component(
+        ComponentSpec(
+            pack="acme",
+            name="acme.reward",
+            phase="after_step",
+            priority=0,
+            factory=_factory,
+            may_request_reset=True,
+        )
+    )
+
+    _build(ValueStore(num_envs=1, device="cpu"))
+
+    assert seen == [frozenset({"reset"})]

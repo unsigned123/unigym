@@ -23,6 +23,19 @@ from .action_write import (
     ActionWriter,
     BoundActionWriter,
 )
+from .control import (
+    CONTROL_REQUEST_PREFIX,
+    BoundControlRequestChannel,
+    ControlAuthorizationError,
+    ControlRequestChannel,
+    ControlRequestDispatcher,
+    ControlRequestError,
+    ControlRequestKind,
+    ResetRequest,
+    TerminalRequest,
+    control_request_name,
+    request_capabilities,
+)
 from .base import (
     ActionOverride,
     BeforeReset,
@@ -55,6 +68,17 @@ from .spec import (
 )
 
 __all__ = [
+    "CONTROL_REQUEST_PREFIX",
+    "BoundControlRequestChannel",
+    "ControlAuthorizationError",
+    "ControlRequestChannel",
+    "ControlRequestDispatcher",
+    "ControlRequestError",
+    "ControlRequestKind",
+    "ResetRequest",
+    "TerminalRequest",
+    "control_request_name",
+    "request_capabilities",
     "ActionConflictError",
     "ActionOverride",
     "ActionTrace",

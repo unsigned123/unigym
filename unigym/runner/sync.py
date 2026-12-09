@@ -49,6 +49,12 @@ from unigym.components.base import (
     SubstepControl,
     TerminateNotice,
 )
+from unigym.components.control import (
+    BoundControlRequestChannel,
+    ControlRequestDispatcher,
+    ControlRequestKind,
+    request_capabilities,
+)
 from unigym.core.episode_termination import Termination
 from unigym.runner.base import ComponentStepResult
 from unigym.runtime.actions import NamedAction
@@ -58,6 +64,21 @@ if TYPE_CHECKING:
     from unigym.core.identity import RunIdentity
 
 _RESET_DUE_OWNER = "runner"
+
+
+def _component_request_capabilities(component: Component) -> frozenset[ControlRequestKind]:
+    """Validate one component's request-capability mirror."""
+    values = {}
+    for name in ("may_request_terminal", "may_request_reset", "may_request_stop"):
+        value = getattr(component, name, False)
+        if not isinstance(value, bool):
+            raise TypeError(f"component {component.name!r}.{name} must be a bool, got {value!r}")
+        values[name] = value
+    return request_capabilities(
+        terminal=values["may_request_terminal"],
+        reset=values["may_request_reset"],
+        stop=values["may_request_stop"],
+    )
 
 
 class ComponentRunner:
@@ -131,6 +152,16 @@ class ComponentRunner:
                 f"{values.num_envs} != {backend.settings.num_envs}"
             )
         self.values = values
+        self._control_dispatcher = ControlRequestDispatcher(
+            {
+                component.name: BoundControlRequestChannel(
+                    values,
+                    component.name,
+                    _component_request_capabilities(component),
+                )
+                for component in self.components.lifecycle()
+            }
+        )
         self.auto_reset = auto_reset
         self.initial_reset = initial_reset
         self.stop_when = stop_when
@@ -419,6 +450,7 @@ class ComponentRunner:
             backend=self.backend,
             value_store=self.values,
             action_writer=self._action_writer,
+            control_requests=self._control_dispatcher,
             tick=tick,
             env_ids=env_ids,
             component_count=len(self.components),
@@ -441,6 +473,9 @@ class ComponentRunner:
             binding_hook = "before_substep"
         if binding_hook is not None:
             self._action_recorder.bind(component.name, ctx.tick, binding_hook, component.phase)
+        request_hook = hook == "on_tick" or hook == "before_substep"
+        if request_hook:
+            self._control_dispatcher.bind(component.name)
         trace = self._trace
         try:
             callback(ctx)
@@ -464,6 +499,8 @@ class ComponentRunner:
                     result="ok",
                 )
         finally:
+            if request_hook:
+                self._control_dispatcher.unbind()
             if binding_hook is not None:
                 self._action_recorder.unbind()
 

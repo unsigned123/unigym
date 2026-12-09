@@ -31,6 +31,7 @@ from unigym.values import ValueStore
 
 from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
 from tests._support.action_writer import bound_action_writer
+from tests._support.control import bound_control_requests
 
 OBS_JOINT = f"articulation/{ARTICULATION_NAME}/joint_pos"
 OBS_POS = f"articulation/{ARTICULATION_NAME}/base_pos_w"
@@ -109,6 +110,7 @@ def _context(store: ValueStore, num_envs: int, tick: int, *, env_ids=None) -> Ru
         backend=backend,
         value_store=store,
         action_writer=bound_action_writer(backend),
+        control_requests=bound_control_requests(store),
         tick=tick,
         env_ids=tuple(range(num_envs)) if env_ids is None else tuple(env_ids),
         component_count=1,

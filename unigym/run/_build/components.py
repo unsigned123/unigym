@@ -18,6 +18,11 @@ from unigym.backend_contract import Backend
 from unigym.components.action import ControlActionComponent
 from unigym.components.base import Component, ComponentPhase, RunnerContext
 from unigym.components.condition import ConditionComponent
+from unigym.components.control import (
+    BoundControlRequestChannel,
+    ControlRequestChannel,
+    request_capabilities,
+)
 from unigym.components.errors import ComponentRegistrationError
 from unigym.components.observation import BackendObservationComponent
 from unigym.components.output import OBS_COLLECT_VALUE
@@ -281,6 +286,18 @@ def _validate_external_component(component: object, spec: ComponentSpec) -> None
                 f"{field_name} is {actual!r}; the registered spec requires "
                 f"{expected!r}"
             )
+    for capability in ("may_request_terminal", "may_request_reset", "may_request_stop"):
+        actual = getattr(component, capability, False)
+        expected = getattr(spec, capability)
+        if not isinstance(actual, bool):
+            raise ComponentRegistrationError(
+                f"component {spec.name!r}.{capability} must be a bool, got {actual!r}"
+            )
+        if actual != expected:
+            raise ComponentRegistrationError(
+                f"component {spec.name!r} factory returned {capability}={actual!r}; "
+                f"the registered spec requires {expected!r}"
+            )
     for capability in _EXTERNAL_FORBIDDEN_CAPABILITIES:
         if callable(getattr(component, capability, None)):
             raise ComponentRegistrationError(
@@ -318,6 +335,15 @@ def build_external_components(
                 f"{config_path}: component {selection.name!r} is no longer registered"
             )
         scope = ComponentValueScope(values, spec.name)
+        requests: ControlRequestChannel = BoundControlRequestChannel(
+            values,
+            spec.name,
+            request_capabilities(
+                terminal=spec.may_request_terminal,
+                reset=spec.may_request_reset,
+                stop=spec.may_request_stop,
+            ),
+        )
         context = ComponentBuildContext(
             pack=spec.pack,
             name=spec.name,
@@ -326,6 +352,7 @@ def build_external_components(
             policy_dt=policy_dt,
             options=selection.options,
             values=scope,
+            requests=requests,
         )
         try:
             component = spec.factory(context)

@@ -19,6 +19,8 @@ from unigym.components import (
 )
 from unigym.values import ValueStore
 
+from tests._support.control import bound_control_requests
+
 
 class _Component:
     name = "acme.reward"
@@ -172,6 +174,7 @@ def test_build_context_freezes_options_and_validates_fields() -> None:
         policy_dt=0.02,
         options={"weight": 0.5, "nested": {"enabled": True}},
         values=scope,
+        requests=bound_control_requests(store, component="acme.reward"),
     )
 
     assert context.options == {"weight": 0.5, "nested": {"enabled": True}}
@@ -192,13 +195,14 @@ def test_build_context_freezes_options_and_validates_fields() -> None:
         ("policy_dt", True, ValueError),
         ("options", [], ComponentRegistrationError),
         ("values", object(), TypeError),
+        ("requests", object(), TypeError),
     ],
 )
 def test_build_context_rejects_invalid_fields(
     field: str, value: object, error: type[Exception]
 ) -> None:
     """Every build-context field is validated with a teaching error."""
-    scope, _ = _scope()
+    scope, store = _scope()
     fields: dict[str, object] = {
         "pack": "acme",
         "name": "acme.reward",
@@ -207,6 +211,7 @@ def test_build_context_rejects_invalid_fields(
         "policy_dt": 0.02,
         "options": {"weight": 0.5},
         "values": scope,
+        "requests": bound_control_requests(store, component="acme.reward"),
     }
     fields[field] = value
     with pytest.raises(error, match=field):
@@ -245,3 +250,21 @@ def test_value_scope_has_no_read_face() -> None:
     scope, _ = _scope()
     for forbidden in ("get", "snapshot", "latest", "events"):
         assert not hasattr(scope, forbidden)
+
+
+def test_request_capabilities_default_to_false_and_are_bool_only() -> None:
+    """The three request capabilities are explicit booleans, not integers."""
+    spec = _spec()
+    assert spec.may_request_terminal is False
+    assert spec.may_request_reset is False
+    assert spec.may_request_stop is False
+
+    assert _spec(may_request_terminal=True).may_request_terminal is True
+    for field_name in (
+        "may_request_terminal",
+        "may_request_reset",
+        "may_request_stop",
+    ):
+        for bad in (1, 0, "true", None):
+            with pytest.raises(ComponentRegistrationError, match=field_name):
+                _spec(**{field_name: bad})

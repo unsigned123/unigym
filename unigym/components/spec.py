@@ -27,6 +27,7 @@ import torch
 from unigym._typing import JsonValue
 from unigym._version_range import VersionRangeError, check_range, parse_range
 from unigym.components.base import Component, ComponentPhase
+from unigym.components.control import ControlRequestChannel
 from unigym.components.errors import ComponentRegistrationError, ComponentVersionError
 from unigym.values import ValueKind, ValueStore
 
@@ -231,6 +232,7 @@ class ComponentBuildContext:
     policy_dt: float
     options: Mapping[str, JsonValue]
     values: ComponentValueScope
+    requests: ControlRequestChannel
 
     def __post_init__(self) -> None:
         pack = _require_pack(self.pack, field_name="ComponentBuildContext.pack")
@@ -269,6 +271,11 @@ class ComponentBuildContext:
                 "ComponentBuildContext.values must be a ComponentValueScope, got "
                 f"{type(self.values).__name__}"
             )
+        if not isinstance(self.requests, ControlRequestChannel):
+            raise TypeError(
+                "ComponentBuildContext.requests must implement the ControlRequestChannel "
+                f"protocol, got {type(self.requests).__name__}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,6 +290,9 @@ class ComponentSpec:
     requires: tuple[str, ...] = ()
     api: int = COMPONENT_API
     requires_unigym: str | None = None
+    may_request_terminal: bool = False
+    may_request_reset: bool = False
+    may_request_stop: bool = False
 
     def __post_init__(self) -> None:
         pack = _require_pack(self.pack, field_name="ComponentSpec.pack")
@@ -322,6 +332,16 @@ class ComponentSpec:
                 f"ComponentSpec.requires for {self.name!r} may not contain itself"
             )
         object.__setattr__(self, "requires", normalized)
+        for field_name, value in (
+            ("may_request_terminal", self.may_request_terminal),
+            ("may_request_reset", self.may_request_reset),
+            ("may_request_stop", self.may_request_stop),
+        ):
+            if not isinstance(value, bool):
+                raise ComponentRegistrationError(
+                    f"ComponentSpec.{field_name} for {self.name!r} must be a bool, "
+                    f"got {value!r}"
+                )
         if isinstance(self.api, bool) or not isinstance(self.api, int) or self.api != COMPONENT_API:
             raise ComponentVersionError(
                 f"component {self.name!r} declares api {self.api!r}; this core "

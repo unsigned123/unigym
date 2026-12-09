@@ -17,6 +17,7 @@ from unigym.terminations import FallTermination, TerminationGroup
 from unigym.values import ValueStore
 
 from tests._support.action_writer import bound_action_writer
+from tests._support.control import bound_control_requests
 from tests._support.fakes.backend_contract import (
     ARTICULATION_NAME,
     JOINT_NAMES,
@@ -50,6 +51,7 @@ def _context(backend: FakeSceneBackend, store: ValueStore) -> RunnerContext:
         backend=backend,
         value_store=store,
         action_writer=bound_action_writer(backend),
+        control_requests=bound_control_requests(store),
         tick=0,
         env_ids=tuple(range(backend.settings.num_envs)),
         component_count=1,

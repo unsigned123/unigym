@@ -21,6 +21,7 @@ from unigym.runner.sync import ComponentRunner
 from unigym.registration import RegistrationPhase, enter_phase
 from unigym.values import ValueStore
 
+from tests._support.control import bound_control_requests
 from tests._support.fakes.backend_contract import FakeSceneBackend
 
 
@@ -100,6 +101,7 @@ def _build(names: tuple[str, ...], values: ValueStore) -> tuple[object, ...]:
             policy_dt=0.01,
             options={},
             values=scope,
+            requests=bound_control_requests(values, component=spec.name),
         )
         built.append(spec.factory(context))
     return tuple(built)
