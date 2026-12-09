@@ -26,6 +26,7 @@ import torch
 
 from unigym._typing import JsonValue
 from unigym._version_range import VersionRangeError, check_range, parse_range
+from unigym.components.backend_config import ConfigureBackend
 from unigym.components.base import Component, ComponentPhase
 from unigym.components.control import ControlRequestChannel
 from unigym.components.errors import ComponentRegistrationError, ComponentVersionError
@@ -296,6 +297,7 @@ class ComponentSpec:
     phase: ComponentPhase
     priority: int
     factory: ComponentFactory
+    configure_backend: ConfigureBackend | None = None
     requires: tuple[str, ...] = ()
     api: int = COMPONENT_API
     requires_unigym: str | None = None
@@ -318,6 +320,11 @@ class ComponentSpec:
             raise ComponentRegistrationError(
                 f"ComponentSpec.factory for {self.name!r} must be callable, got "
                 f"{type(self.factory).__name__}"
+            )
+        if self.configure_backend is not None and not callable(self.configure_backend):
+            raise ComponentRegistrationError(
+                f"ComponentSpec.configure_backend for {self.name!r} must be callable "
+                f"or None, got {type(self.configure_backend).__name__}"
             )
         requires = self.requires
         if isinstance(requires, (str, bytes)) or not isinstance(requires, Sequence):

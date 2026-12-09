@@ -128,6 +128,27 @@ def test_non_callable_factory_is_rejected() -> None:
         _spec(factory=object())
 
 
+def test_configure_backend_defaults_to_none() -> None:
+    """A spec carries no build-time backend callback unless it declares one."""
+    assert _spec().configure_backend is None
+
+
+def test_configure_backend_callable_is_stored_unchanged() -> None:
+    """A declared build-time callback is stored as the exact callable object."""
+
+    def callback(build: object) -> None:
+        return None
+
+    assert _spec(configure_backend=callback).configure_backend is callback
+
+
+@pytest.mark.parametrize("value", [object(), 5, "callback"])
+def test_non_callable_configure_backend_is_rejected(value: object) -> None:
+    """A present but non-callable ``configure_backend`` fails at construction."""
+    with pytest.raises(ComponentRegistrationError, match="configure_backend"):
+        _spec(configure_backend=value)
+
+
 @pytest.mark.parametrize("value", [">=0.111,<0.112", "<99", "==0.111.0"])
 def test_requires_unigym_accepts_restricted_grammar(value: str) -> None:
     """Well-formed restricted ranges are stored verbatim."""

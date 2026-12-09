@@ -13,11 +13,13 @@ import unigym.pack_api as pack_api
 from unigym.components import (
     COMPONENT_API,
     CORE_COMPONENT_NAMES,
+    BackendConfigurator,
     ComponentBuildContext,
     ComponentFactory,
     ComponentProfile,
     ComponentSpec,
     ComponentValueScope,
+    ConfigureBackend,
 )
 from unigym.components.registry import (
     COMPONENT_FACTORY_REGISTRY,
@@ -57,11 +59,13 @@ def test_public_component_records_are_exported() -> None:
     for public in (
         COMPONENT_API,
         CORE_COMPONENT_NAMES,
+        BackendConfigurator,
         ComponentBuildContext,
         ComponentFactory,
         ComponentProfile,
         ComponentSpec,
         ComponentValueScope,
+        ConfigureBackend,
     ):
         assert public is not None
     assert "action" in CORE_COMPONENT_NAMES
@@ -227,6 +231,51 @@ def test_manifest_component_provider_registers_with_provenance(tmp_path) -> None
         f"{name}.reward",
     )
     assert set(COMPONENT_FACTORY_REGISTRY) >= {f"{name}.reward", f"{name}.dynamic"}
+
+
+def test_spec_may_carry_a_configure_backend_callback_without_invoking_it(tmp_path) -> None:
+    """A manifest spec may declare a build-time callback; activation stays inert."""
+    name = "acme_comp_configure"
+    module = "acme_comp_configure_module"
+    source = """
+from unigym.components import ComponentSpec
+
+CONFIGURE_CALLS = []
+
+
+def _configure(build):
+    CONFIGURE_CALLS.append(build)
+
+
+def _reward(ctx):
+    return None
+
+
+reward_spec = ComponentSpec(
+    pack="{pack}",
+    name="{pack}.reward",
+    phase="after_step",
+    priority=0,
+    factory=_reward,
+    configure_backend=_configure,
+)
+""".format(pack=name)
+    _write_pack(
+        tmp_path / name,
+        _component_manifest(
+            name,
+            providers=[
+                {"id": f"{name}.reward", "kind": "component", "entrypoint": f"{module}:reward_spec"}
+            ],
+        ),
+        {module: source},
+    )
+
+    discover([tmp_path / name]).activate(name)
+
+    registered = sys.modules[module]
+    assert callable(registered.reward_spec.configure_backend)
+    assert registered.CONFIGURE_CALLS == []
 
 
 def test_resource_backed_component_item_is_rejected(tmp_path) -> None:

@@ -37,6 +37,7 @@ from .control import (
     request_capabilities,
     validate_request_output_order,
 )
+from .backend_config import BackendConfigurator, ConfigureBackend
 from .base import (
     BeforeReset,
     Component,
@@ -90,6 +91,7 @@ __all__ = [
     "ActionWriteResult",
     "ActionWriteStamp",
     "ActionWriter",
+    "BackendConfigurator",
     "BeforeReset",
     "BoundActionWriter",
     "COMPONENT_API",
@@ -110,6 +112,7 @@ __all__ = [
     "ComponentTrace",
     "ComponentValueScope",
     "ComponentVersionError",
+    "ConfigureBackend",
     "RESET_DUE_VALUE",
     "RunnerContext",
     "SubstepControl",
