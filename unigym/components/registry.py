@@ -26,6 +26,7 @@ from .errors import ComponentRegistrationError
 from .spec import ComponentProfile, ComponentSpec, is_reserved_component_name
 
 __all__ = [
+    "attribute_component",
     "attribute_component_profile",
     "component_origin",
     "component_profile",
@@ -160,6 +161,30 @@ def component_providers(kind: str | None = None) -> tuple[ProviderRef, ...]:
         ProviderRef(name=name, kind="component", origin=_COMPONENT_ORIGINS.origin(name))
         for name in sorted(COMPONENT_FACTORY_REGISTRY)
     )
+
+
+def attribute_component(name: str, origin: ProviderOrigin) -> None:
+    """Attach pack-code provenance to an already-registered component.
+
+    Only an unattributed (``unknown``) registration may be labeled; a manifest
+    or core origin is never relabeled.
+    """
+    if name not in COMPONENT_FACTORY_REGISTRY:
+        raise ComponentRegistrationError(
+            f"unknown component {name!r}; registered components are "
+            f"{sorted(COMPONENT_FACTORY_REGISTRY)}"
+        )
+    if not isinstance(origin, ProviderOrigin):
+        raise TypeError(
+            f"component {name!r}: origin must be a ProviderOrigin, got " f"{type(origin).__name__}"
+        )
+    existing = _COMPONENT_ORIGINS.get(name)
+    if existing is not None and existing.kind != "unknown":
+        raise ComponentRegistrationError(
+            f"component {name!r} already has a {existing.kind!r} origin; only an "
+            "unattributed registration may be labeled"
+        )
+    _COMPONENT_ORIGINS.set(name, origin)
 
 
 def snapshot_component_registry() -> ComponentRegistrySnapshot:

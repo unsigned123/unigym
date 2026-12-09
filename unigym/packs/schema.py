@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import cast
+from typing import Final, cast
 
 import yaml
 
@@ -33,6 +33,9 @@ MANIFEST_NAME = "unigym.pack.yaml"
 
 SCHEMA_ID = "unigym.pack/1"
 """The one document schema this parser accepts."""
+
+PACK_API: Final[int] = 1
+"""The pack API required by packs that declare a component provider."""
 
 
 class Face(StrEnum):
@@ -610,6 +613,24 @@ def _provided_item(
                 "entrypoint-backed; declare 'entrypoint: module:factory'"
             )
         params = _scene_provider_params(raw_params, where=where, item_id=item_id)
+    elif face == "providers" and kind == "component":
+        if resource is not None:
+            raise PackError(
+                f"{where} (id {item_id!r}) is a component provider item and must be "
+                "entrypoint-backed only; declare 'entrypoint: module:spec_factory' "
+                "and drop 'resource:'"
+            )
+        if entrypoint_text is None:
+            raise PackError(
+                f"{where} (id {item_id!r}) is a component provider item and must be "
+                "entrypoint-backed; declare 'entrypoint: module:spec_factory'"
+            )
+        if raw_params is not None:
+            raise PackError(
+                f"{where} (id {item_id!r}) is a component provider item and cannot "
+                "declare 'params:'; component options are selected by the run "
+                "config or a component profile"
+            )
     elif raw_params is not None:
         raise PackError(
             f"unknown provided-item key(s) ['params'] in {where} (id {item_id!r}); "
@@ -777,6 +798,12 @@ def load_manifest_v1(root: str | Path) -> Pack:
         pack_version=version,
         pack_entrypoint=None if entrypoint is None else entrypoint.raw,
     )
+    if any(item.face is Face.PROVIDERS and item.kind == "component" for item in items):
+        if api != PACK_API:
+            raise PackError(
+                f"pack {name!r} declares a kind: component provider and must "
+                f"declare api == {PACK_API}, got {api} ({path})"
+            )
 
     pack = Pack(
         schema=SCHEMA_ID,
@@ -803,6 +830,7 @@ __all__ = [
     "FACE_NAMES",
     "MANIFEST_FACES",
     "MANIFEST_NAME",
+    "PACK_API",
     "PROVIDER_ID_RE",
     "SCHEMA_ID",
     "TRUST_LEVELS",

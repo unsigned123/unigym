@@ -52,6 +52,10 @@ from .schema import (
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.actuator_law import ActuatorLawSnapshot
+    from unigym.components.registry import (
+        ComponentProfileRegistrySnapshot,
+        ComponentRegistrySnapshot,
+    )
     from unigym.initializers.base import InitializerRegistrySnapshot
     from unigym.props.templates import PropTemplateRegistrySnapshot
     from unigym.robots import RobotProfile
@@ -90,7 +94,7 @@ class PackContext:
         return self._loader.resource(self.pack, rel)
 
 
-_REGISTERED_PROVIDER_KINDS = frozenset({"adapter", "robot", "scene", "actuator_law"})
+_REGISTERED_PROVIDER_KINDS = frozenset({"adapter", "robot", "scene", "actuator_law", "component"})
 
 
 def _activated_item_status(item: PackItem, adopted_scene_ids: frozenset[str]) -> ItemStatus:
@@ -158,19 +162,24 @@ def _add_to_sys_path(python_dir: Path) -> None:
     sys.path.insert(0, str(python_dir))
 
 
-def _resolve_entrypoint(entrypoint: str) -> Callable[..., Any]:
-    """Import ``module:attribute`` and return the callable target."""
+def _import_entrypoint(entrypoint: str) -> object:
+    """Import ``module:attribute`` and return the declared value."""
     module_name, separator, attribute = entrypoint.partition(":")
     if not separator or not module_name or not attribute:
         raise PackError(f"entrypoint {entrypoint!r} must be 'module:attribute'")
     module = importlib.import_module(module_name)
     try:
-        target = getattr(module, attribute)
+        return getattr(module, attribute)
     except AttributeError as err:
         raise PackError(
             f"entrypoint {entrypoint!r} resolves to missing attribute "
             f"{attribute!r} on module {module_name!r}"
         ) from err
+
+
+def _resolve_entrypoint(entrypoint: str) -> Callable[..., Any]:
+    """Import ``module:attribute`` and return the callable target."""
+    target = _import_entrypoint(entrypoint)
     if not callable(target):
         raise PackError(f"entrypoint {entrypoint!r} target {target!r} is not callable")
     return target
@@ -570,6 +579,126 @@ def _attribute_pack_code_terminations(
         if termination_origin(name).kind != "unknown":
             continue
         attribute_termination(name, origin)
+
+
+def _activate_component_providers(
+    manifest: Pack,
+    runtime: PackLoader,
+) -> tuple[str, ...]:
+    """Import and register manifest-declared ``kind: component`` providers.
+
+    A component item is entrypoint-backed: the entrypoint resolves to a
+    :class:`~unigym.components.spec.ComponentSpec` whose ``pack`` and ``name``
+    must equal the manifest name and item id.  Validation is complete before
+    any registration, so a later invalid item leaves no earlier registration
+    behind.  Component options are selected by the run config/profile, never
+    baked into the manifest.
+    """
+    items = manifest.items_for(face=Face.PROVIDERS, kind="component")
+    if not items:
+        return ()
+
+    from unigym.components.registry import COMPONENT_FACTORY_REGISTRY, register_component
+    from unigym.components.spec import ComponentSpec
+
+    first_entrypoint = next(
+        (item.entrypoint for item in items if item.entrypoint is not None), None
+    )
+    if first_entrypoint is None:
+        raise PackError(
+            f"pack {manifest.name!r} component providers require entrypoints; "
+            "declare 'entrypoint: module:spec_factory' on every component item"
+        )
+    python_dir = _import_boundary(manifest, first_entrypoint)
+    _add_to_sys_path(python_dir)
+
+    validated: list[tuple[PackItem, ComponentSpec]] = []
+    proposed: set[str] = set()
+    for item in items:
+        where = f"pack {manifest.name!r} component provider id {item.id!r}"
+        if item.resource is not None:
+            raise PackError(
+                f"{where} is entrypoint-backed and must not declare resource "
+                f"{item.resource!r}; drop 'resource:'"
+            )
+        if item.entrypoint is None:
+            raise PackError(
+                f"{where} requires an entrypoint; declare 'entrypoint: module:spec_factory'"
+            )
+        if item.id in proposed:
+            raise PackError(f"{where} appears more than once in the component provider list")
+        proposed.add(item.id)
+        try:
+            target = _import_entrypoint(item.entrypoint)
+        except Exception as err:
+            raise PackError(
+                f"{where} entrypoint {item.entrypoint!r} failed to import: {err}"
+            ) from err
+        if not isinstance(target, ComponentSpec):
+            raise PackError(
+                f"{where} entrypoint {item.entrypoint!r} target {target!r} must be a "
+                "ComponentSpec value, not a class, instance or bare factory"
+            )
+        if target.pack != manifest.name:
+            raise PackError(
+                f"{where} spec declares pack {target.pack!r}; a component declared by "
+                f"pack {manifest.name!r} must declare the same pack"
+            )
+        if target.name != item.id:
+            raise PackError(
+                f"{where} spec name {target.name!r} must equal the provider id {item.id!r}"
+            )
+        existing = COMPONENT_FACTORY_REGISTRY.get(target.name)
+        if existing is not None:
+            raise PackError(
+                f"{where} cannot register component name {target.name!r}: already "
+                f"registered by pack {existing.pack!r}"
+            )
+        alias = next(
+            (
+                name
+                for name, registered in COMPONENT_FACTORY_REGISTRY.items()
+                if registered.factory is target.factory
+            ),
+            None,
+        )
+        if alias is not None:
+            raise PackError(
+                f"{where} registers the same component factory as {alias!r} under a "
+                f"second name {target.name!r}; one factory owns exactly one name"
+            )
+        validated.append((item, target))
+
+    for item, target in validated:
+        try:
+            register_component(
+                target,
+                origin=_manifest_provider_origin(manifest, runtime, item),
+            )
+        except Exception as err:
+            raise PackError(
+                f"pack {manifest.name!r} component provider id {item.id!r} entrypoint "
+                f"{item.entrypoint!r} failed to register: {err}"
+            ) from err
+    return tuple(item.id for item in items)
+
+
+def _attribute_pack_code_components(
+    manifest: Pack,
+    runtime: PackLoader,
+    before: ComponentRegistrySnapshot,
+) -> None:
+    """Label components the pack registered itself during activation."""
+    from unigym.components.registry import (
+        COMPONENT_FACTORY_REGISTRY,
+        attribute_component,
+        component_origin,
+    )
+
+    origin = _pack_code_origin(manifest, runtime)
+    for name in attribution(before.entries, COMPONENT_FACTORY_REGISTRY, origin):
+        if component_origin(name).kind == "unknown":
+            attribute_component(name, origin)
 
 
 def _activate_scene_provider_providers(
@@ -1153,6 +1282,7 @@ class PackLoader:
         robot_items = manifest.items_for(face=Face.PROVIDERS, kind="robot")
         scene_items = manifest.items_for(face=Face.PROVIDERS, kind="scene")
         law_items = manifest.items_for(face=Face.PROVIDERS, kind="actuator_law")
+        component_items = manifest.items_for(face=Face.PROVIDERS, kind="component")
         # Importing any pack module can register through ``unigym.pack_api``,
         # not only modules pulled in by their own provider kind: a scene item
         # import may register an adapter or robot.  Snapshot every registry
@@ -1162,11 +1292,17 @@ class PackLoader:
         # (an entrypoint, or an adapter / robot / scene provider entrypoint).
         # A resource-only robot pack imports nothing and stays engine-free.
         activation_surface = entrypoint is not None or bool(
-            adapter_items or robot_items or scene_items or law_items
+            adapter_items or robot_items or scene_items or law_items or component_items
         )
         imports_pack_code = entrypoint is not None or any(
             item.entrypoint is not None
-            for item in (*adapter_items, *robot_items, *scene_items, *law_items)
+            for item in (
+                *adapter_items,
+                *robot_items,
+                *scene_items,
+                *law_items,
+                *component_items,
+            )
         )
         adapters_before: RegistrySnapshot[str, type[Adapter]] | None = None
         robots_before: RegistrySnapshot[str, Callable[..., RobotProfile]] | None = None
@@ -1176,6 +1312,8 @@ class PackLoader:
         terminations_before: TerminationRegistrySnapshot | None = None
         laws_before: ActuatorLawSnapshot | None = None
         initializers_before: InitializerRegistrySnapshot | None = None
+        components_before: ComponentRegistrySnapshot | None = None
+        component_profiles_before: ComponentProfileRegistrySnapshot | None = None
         if activation_surface:
             if imports_pack_code:
                 from unigym.adapters import snapshot_adapter_registry
@@ -1197,6 +1335,14 @@ class PackLoader:
             terminations_before = snapshot_termination_registry()
             laws_before = snapshot_actuator_laws()
             initializers_before = snapshot_initializers()
+            if imports_pack_code or component_items:
+                from unigym.components.registry import (
+                    snapshot_component_profiles,
+                    snapshot_component_registry,
+                )
+
+                components_before = snapshot_component_registry()
+                component_profiles_before = snapshot_component_profiles()
 
         def rollback_adapters() -> None:
             """Restore the adapter classes and origins a failed activation changed."""
@@ -1262,6 +1408,29 @@ class PackLoader:
 
             restore_initializers(initializers_before)
 
+        def rollback_components() -> None:
+            """Restore component specs, profiles and origins a failed activation changed."""
+            if components_before is None:
+                return
+            from unigym.components.registry import (
+                restore_component_profiles,
+                restore_component_registry,
+            )
+
+            restore_component_registry(components_before)
+            if component_profiles_before is not None:
+                restore_component_profiles(component_profiles_before)
+
+        requires_unigym = manifest.requires.get("unigym")
+        if requires_unigym is not None:
+            from unigym._version_range import VersionRangeError, check_range
+            from unigym.components.errors import ComponentVersionError
+
+            try:
+                check_range(requires_unigym, what=f"pack {pack!r}")
+            except VersionRangeError as err:
+                raise ComponentVersionError(str(err)) from err
+
         try:
             if entrypoint is not None:
                 context = PackContext(pack=pack, root=manifest.root, _loader=self)
@@ -1285,6 +1454,7 @@ class PackLoader:
             _activate_adapter_providers(manifest, self)
             _activate_robot_providers(manifest, self)
             _activate_scene_provider_providers(manifest, self, window_names=window_names)
+            _activate_component_providers(manifest, self)
             if adapters_before is not None:
                 _attribute_pack_code_adapters(manifest, self, adapters_before)
             if robots_before is not None:
@@ -1299,6 +1469,8 @@ class PackLoader:
                 _attribute_pack_code_terminations(manifest, self, terminations_before)
             if initializers_before is not None:
                 _attribute_pack_code_initializers(manifest, self, initializers_before)
+            if components_before is not None:
+                _attribute_pack_code_components(manifest, self, components_before)
         except PackError:
             rollback_adapters()
             rollback_robots()
@@ -1308,6 +1480,7 @@ class PackLoader:
             rollback_terminations()
             rollback_actuator_laws()
             rollback_initializers()
+            rollback_components()
             raise
         except Exception as err:
             rollback_adapters()
@@ -1318,6 +1491,7 @@ class PackLoader:
             rollback_terminations()
             rollback_actuator_laws()
             rollback_initializers()
+            rollback_components()
             if entrypoint is None:
                 raise PackError(f"pack {pack!r} provider activation failed: {err}") from err
             raise PackError(
