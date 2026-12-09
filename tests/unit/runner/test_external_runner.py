@@ -7,6 +7,7 @@ import torch
 
 from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
 from unigym.components.observation import BackendObservationComponent
+from unigym.components.base import RunnerContext
 from unigym.observation import ObservationConfig, build_observation_schema
 from unigym.run._build.components import build_external_pipeline
 from unigym.runner.base import ComponentStepResult
@@ -42,7 +43,7 @@ def _runner(backend: FakeSceneBackend | None = None, **kwargs) -> ExternalRunner
         full_joint_names={ARTICULATION_NAME: JOINT_NAMES},
         policy_joint_names={ARTICULATION_NAME: JOINT_NAMES},
     )
-    components = build_external_pipeline(
+    components, feed = build_external_pipeline(
         articulations={ARTICULATION_NAME: runtime},
         controls=(control,),
         action_groups=(),
@@ -55,7 +56,7 @@ def _runner(backend: FakeSceneBackend | None = None, **kwargs) -> ExternalRunner
         decimation=1,
         pd_gains={},
     )
-    return ExternalRunner(backend, components, **kwargs)
+    return ExternalRunner(backend, components, action_feed=feed, **kwargs)
 
 
 def _actions(value: float = 0.0, num_envs: int = 1) -> tuple[NamedAction, ...]:
@@ -227,5 +228,101 @@ def test_run_drives_action_fn_until_stop_and_has_no_output_summary() -> None:
         assert summary == {}
         assert seen == [0, 1, 2]
         assert runner.ticks_done == 3
+    finally:
+        runner.close()
+
+
+def test_tick_sets_and_clears_the_caller_feed() -> None:
+    """A one-shot tick action does not leak into a later tick."""
+    runner = _runner()
+    try:
+        runner.tick(_actions(0.2))
+        assert runner.ticks_done == 1
+        with pytest.raises(RuntimeError, match="actions"):
+            runner.tick()
+    finally:
+        runner.close()
+
+
+class _CapabilityProbe:
+    """An advanced external component allowed in component API v2."""
+
+    name = "acme.capability_probe"
+    phase = "before_step"
+    priority = 0
+    requires: tuple[str, ...] = ()
+    may_request_reset = True
+
+    def __init__(self) -> None:
+        self.substeps = 0
+        self.before_resets = 0
+        self.after_resets = 0
+
+    def on_tick(self, ctx: RunnerContext) -> None:
+        ctx.control_requests.request_reset((0,))
+
+    def before_substep(self, ctx: RunnerContext) -> None:
+        self.substeps += 1
+
+    def before_reset(self, ctx: RunnerContext) -> None:
+        self.before_resets += 1
+
+    def after_reset(self, ctx: RunnerContext) -> None:
+        self.after_resets += 1
+
+    def on_close(self, ctx: RunnerContext) -> None:
+        del ctx
+
+
+def test_external_v2_control_capabilities_run_through_the_feed() -> None:
+    """Substep/reset hooks and typed requests are available to external v2 code."""
+    backend = FakeSceneBackend()
+    control = ControlRuntime(
+        name="body",
+        adapter="manual",
+        articulation=ARTICULATION_NAME,
+        joint_names=JOINT_NAMES,
+        q0=tuple(0.0 for _ in JOINT_NAMES),
+        drive="position_servo",
+        target="position",
+        required=True,
+        role="body",
+    )
+    runtime = ArticulationRuntime(
+        name=ARTICULATION_NAME,
+        root="fixed",
+        joint_names=JOINT_NAMES,
+        q0=torch.zeros(len(JOINT_NAMES)),
+        foot_bodies=(),
+    )
+    observations = ObservationConfig(robot=(ARTICULATION_NAME,), command=True)
+    schema = build_observation_schema(
+        observations,
+        full_joint_names={ARTICULATION_NAME: JOINT_NAMES},
+        policy_joint_names={ARTICULATION_NAME: JOINT_NAMES},
+    )
+    probe = _CapabilityProbe()
+    components, feed = build_external_pipeline(
+        articulations={ARTICULATION_NAME: runtime},
+        controls=(control,),
+        action_groups=(),
+        observation_component=BackendObservationComponent(
+            observations=observations,
+            schema=schema,
+            num_envs=1,
+            device="cpu",
+        ),
+        decimation=1,
+        pd_gains={},
+        external_components=(probe,),
+    )
+    runner = ExternalRunner(backend, components, action_feed=feed)
+    try:
+        result = runner.step(_actions(0.1))
+        assert result.reset_env_ids == (0,)
+        assert probe.substeps == 1
+        runner.reset([0])
+        assert probe.before_resets == 1
+        assert probe.after_resets == 1
     finally:
         runner.close()

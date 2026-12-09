@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, TypeAlias
 import torch
 
 from unigym.backend_contract import Backend
+from unigym.components.action import CallerActionFeed
 from unigym.components.base import Component
 from unigym.runner.base import ComponentStepResult
 from unigym.runner.sync import ComponentRunner
@@ -43,10 +44,17 @@ class ExternalRunner:
         backend: Backend,
         components: Sequence[Component],
         *,
+        action_feed: CallerActionFeed,
         action_fn: ActionFn | None = None,
         values: ValueStore | None = None,
         run_dir: str | None = None,
     ) -> None:
+        if not isinstance(action_feed, CallerActionFeed):
+            raise TypeError(
+                "ExternalRunner action_feed must be a CallerActionFeed, got "
+                f"{type(action_feed).__name__}"
+            )
+        self._feed = action_feed
         self._runner = ComponentRunner(
             backend,
             components,
@@ -75,19 +83,23 @@ class ExternalRunner:
         command: torch.Tensor | None = None,
     ) -> ComponentStepResult:
         """Advance one policy tick with caller-supplied named actions."""
-        return self._runner.tick(actions_override=actions, command_override=command)
+        self._feed.set(actions, command)
+        try:
+            return self._runner.tick()
+        finally:
+            self._feed.clear()
 
     def tick(
         self,
-        actions_override: Sequence[NamedAction] | None = None,
+        actions: Sequence["NamedAction"] | None = None,
     ) -> ComponentStepResult:
         """Advance one tick from explicit actions (there is no adapter path)."""
-        if actions_override is None:
+        if actions is None:
             raise RuntimeError(
                 "ExternalRunner has no adapter clock: pass the tick's "
-                "Sequence[NamedAction] to tick(actions_override=...) or step(actions)"
+                "Sequence[NamedAction] to step(actions) or tick(actions)"
             )
-        return self.step(actions_override)
+        return self.step(actions)
 
     def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> ComponentStepResult:
         """Reset every env (``None``) or the named rows; never advances the clock."""

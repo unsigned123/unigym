@@ -37,7 +37,6 @@ from unigym.components.action_write import (
 )
 from unigym.components.base import (
     RESET_DUE_VALUE,
-    ActionOverride,
     BeforeReset,
     Component,
     ComponentHook,
@@ -59,7 +58,6 @@ from unigym.components.control import (
 from unigym.components.output import TERMINATION_DUE_VALUE
 from unigym.core.episode_termination import Termination
 from unigym.runner.base import ComponentStepResult
-from unigym.runtime.actions import NamedAction
 from unigym.values import ValueStore
 
 if TYPE_CHECKING:
@@ -240,19 +238,8 @@ class ComponentRunner:
         finally:
             self._busy = False
 
-    def tick(
-        self,
-        actions_override: Sequence[NamedAction] | None = None,
-        command_override: torch.Tensor | None = None,
-    ) -> ComponentStepResult:
-        """Advance exactly one policy tick and return its values-centric result.
-
-        ``actions_override`` is the external-driver seam: when supplied, the
-        single action-owning component lowers and writes those actions instead
-        of pulling them from its configured source.  ``command_override`` is
-        the matching caller command; it is only legal together with explicit
-        actions.  Every other phase keeps its normal order.
-        """
+    def tick(self) -> ComponentStepResult:
+        """Advance exactly one policy tick and return its values-centric result."""
         self._enter("tick")
         try:
             self._start_initial_reset()
@@ -262,11 +249,6 @@ class ComponentRunner:
                     f"cannot tick: env ids {closed_ids} are closed; call "
                     f"reset({closed_ids}) to start a new episode before stepping"
                 )
-            if command_override is not None and actions_override is None:
-                raise ValueError(
-                    "command_override requires actions_override; the component "
-                    "action owner publishes a caller command only with explicit actions"
-                )
             t = self._tick
             self.values.begin_tick(t)
             self._action_recorder.begin_tick()
@@ -275,30 +257,8 @@ class ComponentRunner:
                 all_ids = tuple(range(self.backend.settings.num_envs))
                 ctx = self._make_context(t, all_ids)
                 substeps = self.components.before_substep_components()
-                override_owner: ActionOverride | None = None
-                if actions_override is not None:
-                    for candidate in self.components.phase("before_step"):
-                        if isinstance(candidate, ActionOverride):
-                            override_owner = candidate
-                            break
-                    if override_owner is None:
-                        raise RuntimeError(
-                            "actions_override requires an action component that "
-                            "implements ActionOverride"
-                        )
                 for component in self.components.phase("before_step"):
-                    if override_owner is not None and component is override_owner:
-
-                        def _run_override(hook_ctx: RunnerContext) -> None:
-                            if actions_override is None:  # pragma: no cover - checked above
-                                raise RuntimeError("actions_override is required")
-                            override_owner.on_tick_override(
-                                hook_ctx, actions_override, command_override
-                            )
-
-                        self._run_hook(component, "on_tick", _run_override, ctx)
-                    else:
-                        self._run_hook(component, "on_tick", component.on_tick, ctx)
+                    self._run_hook(component, "on_tick", component.on_tick, ctx)
                 for _ in range(self.decimation):
                     for substep in substeps:
                         if not isinstance(substep, SubstepControl):

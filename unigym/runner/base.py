@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import torch
 
 if TYPE_CHECKING:
-    from unigym.runtime.actions import NamedAction
     from unigym.values import ValueSnapshot
 
 
@@ -38,10 +37,7 @@ class Runner(Protocol):
     instead of extending this protocol.
     """
 
-    def tick(
-        self,
-        actions_override: Sequence[NamedAction] | None = None,
-    ) -> ComponentStepResult:
+    def tick(self) -> ComponentStepResult:
         """Advance exactly one policy tick."""
         ...
 

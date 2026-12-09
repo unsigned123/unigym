@@ -38,7 +38,6 @@ from .control import (
     validate_request_output_order,
 )
 from .base import (
-    ActionOverride,
     BeforeReset,
     Component,
     ComponentHook,
@@ -81,7 +80,6 @@ __all__ = [
     "request_capabilities",
     "validate_request_output_order",
     "ActionConflictError",
-    "ActionOverride",
     "ActionTrace",
     "ActionWriteContextError",
     "ActionWriteHook",

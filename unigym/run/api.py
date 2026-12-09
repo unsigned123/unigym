@@ -700,9 +700,12 @@ class Run:
                 "command= is only accepted by the external runner; the sync "
                 "runner forwards its adapter/sampler command internally"
             )
-        if actions is None:
-            return runner.tick()
-        return runner.tick(actions_override=actions)
+        if actions is not None:
+            raise ValueError(
+                "actions= is only accepted by the external runner; the sync runner "
+                "lowers its adapter/sampler actions"
+            )
+        return runner.tick()
 
     def steps(self, n: int | None = None) -> Iterator[ComponentStepResult]:
         """Yield ``ComponentStepResult`` objects for *n* ticks (remaining by default).

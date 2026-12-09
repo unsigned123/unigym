@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
+from unigym.adapters.manual import ManualAdapter
 from unigym.backend_contract import Backend, BackendClosedError
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
@@ -33,7 +36,29 @@ _ACTION_SPEC = OrderedActionConfig.from_mapping(
         }
     ]
 )
-_POLICIES = (PolicyBinding.from_mapping({"adapter": "manual", "groups": [["tiny", "tiny"]]}),)
+_POLICIES = (PolicyBinding.from_mapping({"adapter": "acme_zero", "groups": [["tiny", "tiny"]]}),)
+
+
+class _ZeroAdapter(ManualAdapter):
+    """A deterministic adapter that produces zero position actions each tick."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        self._num_envs = int(kwargs.get("num_envs", 1))
+        super().__init__(*args, **kwargs)
+
+    def act(self, obs: torch.Tensor | None) -> torch.Tensor:
+        num_envs = self._num_envs if obs is None else int(obs.shape[0])
+        return torch.zeros(num_envs, len(_JOINTS), dtype=torch.float32)
+
+    def postprocess_action(self, raw: torch.Tensor) -> Sequence[NamedAction]:
+        return (
+            NamedAction(
+                articulation="tiny",
+                values=raw,
+                joint_names=_JOINTS,
+                kind="position",
+            ),
+        )
 
 
 def _profile() -> RobotProfile:
@@ -58,11 +83,34 @@ def _profile() -> RobotProfile:
     )
 
 
-def _run(num_envs: int) -> Run:
+@pytest.fixture(scope="module")
+def runtime():
+    """Register the zero adapter and one shared built-in pack runtime."""
+    from unigym.adapters import (
+        register_adapter,
+        restore_adapter_registry,
+        snapshot_adapter_registry,
+    )
+    from unigym.packs.loader import discover
+    from unigym.registration import RegistrationPhase, enter_phase
+
+    snapshot = snapshot_adapter_registry()
+    enter_phase(RegistrationPhase.ACTIVATE)
+    register_adapter("acme_zero", _ZeroAdapter)
+    loader = discover()
+    loader.activate_all()
+    try:
+        yield loader
+    finally:
+        restore_adapter_registry(snapshot)
+
+
+def _run(num_envs: int, runtime) -> Run:
     return Run(
         world=World.flat(),
         robot=_profile(),
         backend="mujoco",
+        adapter="acme_zero",
         observations={"robot": ["tiny"], "values": [_OBS_JOINT, _OBS_POS]},
         action_spec=_ACTION_SPEC,
         policies=_POLICIES,
@@ -70,49 +118,40 @@ def _run(num_envs: int) -> Run:
         steps=2,
         inspect=True,
         runner="sync",
+        pack_runtime=runtime,
+        discover_runtime=False,
     )
 
 
-def _action(num_envs: int) -> tuple[NamedAction, ...]:
-    return (
-        NamedAction(
-            articulation="tiny",
-            values=torch.zeros(num_envs, len(_JOINTS)),
-            joint_names=_JOINTS,
-            kind="position",
-        ),
-    )
-
-
-def test_component_build_steps_observations_and_writes_a_record(tmp_path: Path) -> None:
+def test_component_build_steps_observations_and_writes_a_record(tmp_path: Path, runtime) -> None:
     """A sync build ticks the backend and records the published component values."""
-    run = _run(num_envs=2)
+    run = _run(num_envs=2, runtime=runtime)
     try:
         built = run.build(inspect=True)
         backend = built.backend
         assert isinstance(backend, Backend)
         assert isinstance(built.runner, ComponentRunner)
 
-        result = run.step(_action(2))
+        result = run.step()
         assert isinstance(result, ComponentStepResult)
         assert result.t == 0
-        assert tuple(sorted(result.values)) >= (
+        assert set(result.values) >= {
             "action/command",
             "action/group/tiny/tiny",
             "action/raw",
             f"obs/{_OBS_JOINT}",
             f"obs/{_OBS_POS}",
-        )
+        }
 
         positions, _ = backend.read_articulation_joint_state(None, "tiny")
         published = result.values[f"obs/{_OBS_JOINT}"].payload
         assert isinstance(published, torch.Tensor)
         np.testing.assert_allclose(published.numpy(), positions, rtol=0, atol=1e-6)
 
-        run.step(_action(2))
+        run.step()
         run.close()
         with np.load(os.path.join(str(run.out_dir), "shard_0000.npz"), allow_pickle=True) as shard:
-            assert shard["action_raw"].shape == (2,)
+            assert shard["action_raw"].shape == (2, 2, 2)
             assert shard["action_target/tiny"].shape == (2, 2, 2)
             assert shard["articulation/tiny/joint_pos"].shape == (2, 2, 2)
             assert shard["articulation/tiny/base_pos"].shape == (2, 2, 3)
@@ -120,9 +159,9 @@ def test_component_build_steps_observations_and_writes_a_record(tmp_path: Path) 
         run.close()
 
 
-def test_component_run_close_closes_the_backend_once() -> None:
+def test_component_run_close_closes_the_backend_once(runtime) -> None:
     """The component runner owns the backend close after the cutover."""
-    run = _run(num_envs=1)
+    run = _run(num_envs=1, runtime=runtime)
     try:
         backend = run.build(inspect=True).backend
         run.close()

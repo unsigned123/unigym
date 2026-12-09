@@ -35,14 +35,10 @@ from unigym.components.errors import ComponentDependencyError
 from unigym.values import ValueStore
 
 if TYPE_CHECKING:
-    import torch
-
     from unigym.components.action_write import ActionTrace, ActionWriter
     from unigym.components.control import ControlRequestChannel
-    from unigym.runtime.actions import NamedAction
 
 __all__ = [
-    "ActionOverride",
     "BeforeReset",
     "Component",
     "ComponentHook",
@@ -330,25 +326,6 @@ class BeforeReset(Protocol):
 
     def before_reset(self, ctx: RunnerContext) -> None:
         """Write episode state before the runner's backend reset."""
-        ...
-
-
-@runtime_checkable
-class ActionOverride(Protocol):
-    """Optional external-driver capability on the action owner.
-
-    The runner calls this instead of the owner's ``on_tick`` when a caller
-    supplies the tick's joint-addressed actions directly.  It is the
-    external-driver seam on the component runner, not a public fifth phase.
-    """
-
-    def on_tick_override(
-        self,
-        ctx: RunnerContext,
-        actions: Sequence["NamedAction"],
-        command: "torch.Tensor | None" = None,
-    ) -> None:
-        """Lower and write caller-supplied actions and optional command."""
         ...
 
 

@@ -42,6 +42,7 @@ from unigym.runtime.controllers import ControlRuntime, ControlKey
 __all__ = [
     "ActionComponent",
     "ActionSource",
+    "CallerActionFeed",
     "CommandSource",
     "ControlActionComponent",
 ]
@@ -297,38 +298,6 @@ class ControlActionComponent:
         actions = self._source.postprocess(raw, ctx)
         self._apply(ctx, raw, command, actions, publish_command=self._command_source is not None)
 
-    def on_tick_override(
-        self,
-        ctx: RunnerContext,
-        actions: Sequence[NamedAction],
-        command: torch.Tensor | None = None,
-    ) -> None:
-        """Lower and write caller-supplied actions for this tick.
-
-        This is the transitional external-driver seam: no action source is
-        consulted, ``action/raw`` is cleared, and the caller's command (when
-        supplied) is published for observation/output consumers.  The
-        authoring projection is still published.
-        """
-        if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
-            raise TypeError(
-                "ActionComponent override actions must be a Sequence[NamedAction], "
-                f"got {type(actions).__name__}"
-            )
-        for entry in actions:
-            if not isinstance(entry, NamedAction):
-                raise TypeError(
-                    "ActionComponent override entries must be NamedAction, "
-                    f"got {type(entry).__name__}"
-                )
-        checked = _require_payload_tensor(
-            command,
-            field="ActionComponent override command",
-            num_envs=ctx.backend.settings.num_envs,
-        )
-        self._require_capabilities(ctx.backend)
-        self._apply(ctx, None, checked, actions, publish_command=True)
-
     def _apply(
         self,
         ctx: RunnerContext,
@@ -491,6 +460,92 @@ class ControlActionComponent:
                 f"action/group/{group.articulation}/{group.name}",
                 projected.values,
             )
+
+
+class CallerActionFeed:
+    """Build-owned action/command source that carries one caller tick.
+
+    The external driver sets the tick's named actions (and optional command),
+    calls the component runner, then clears the feed in a ``finally``.  It is
+    an ordinary action source, so the external action component is one writer
+    among many instead of an owner with a special override hook.
+    """
+
+    def __init__(self) -> None:
+        self._actions: tuple[NamedAction, ...] | None = None
+        self._command: torch.Tensor | None = None
+
+    def set(
+        self,
+        actions: Sequence[NamedAction],
+        command: torch.Tensor | None = None,
+    ) -> None:
+        """Set the current caller actions and optional command."""
+        if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
+            raise TypeError(
+                "CallerActionFeed actions must be a Sequence[NamedAction], got "
+                f"{type(actions).__name__}"
+            )
+        checked: list[NamedAction] = []
+        for entry in actions:
+            if not isinstance(entry, NamedAction):
+                raise TypeError(
+                    "CallerActionFeed actions entries must be NamedAction, got "
+                    f"{type(entry).__name__}"
+                )
+            checked.append(entry)
+        if command is not None and not isinstance(command, torch.Tensor):
+            raise TypeError(
+                "CallerActionFeed command must be a torch.Tensor or None, got "
+                f"{type(command).__name__}"
+            )
+        self._actions = tuple(checked)
+        self._command = command
+
+    def take(self) -> tuple[NamedAction, ...]:
+        """Return the current actions once, then clear them."""
+        if self._actions is None:
+            raise RuntimeError("CallerActionFeed has no actions for this tick")
+        actions = self._actions
+        self._actions = None
+        self._command = None
+        return actions
+
+    def clear(self) -> None:
+        """Clear the current caller tick."""
+        self._actions = None
+        self._command = None
+
+    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
+        """The caller feed produces no raw adapter tensor."""
+        del ctx
+        return None
+
+    def postprocess(
+        self,
+        raw: torch.Tensor | None,
+        ctx: RunnerContext,
+    ) -> Sequence[NamedAction]:
+        """Return the caller's joint-addressed actions for this tick."""
+        del raw, ctx
+        if self._actions is None:
+            raise RuntimeError("CallerActionFeed has no actions for this tick")
+        return self._actions
+
+    def command(self, ctx: RunnerContext) -> torch.Tensor | None:
+        """Return the caller's command for this tick."""
+        del ctx
+        return self._command
+
+    def on_reset(self, ctx: RunnerContext) -> None:
+        """Clear the caller tick on reset."""
+        del ctx
+        self.clear()
+
+    def on_close(self, ctx: RunnerContext) -> None:
+        """Clear the caller tick on close."""
+        del ctx
+        self.clear()
 
 
 #: The short name used by the component architecture plan.

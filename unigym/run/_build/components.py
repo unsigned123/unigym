@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from unigym.backend_contract import Backend
-from unigym.components.action import ControlActionComponent
+from unigym.components.action import CallerActionFeed, ControlActionComponent
 from unigym.components.base import Component, ComponentPhase, RunnerContext
 from unigym.components.condition import ConditionComponent
 from unigym.components.control import (
@@ -258,14 +258,7 @@ class _Pipeline:
     outputs: tuple[Component, ...]
 
 
-_EXTERNAL_FORBIDDEN_CAPABILITIES = (
-    "before_substep",
-    "before_reset",
-    "on_tick_override",
-    "due_requests",
-    "stop_when",
-    "on_terminate",
-)
+_EXTERNAL_FORBIDDEN_CAPABILITIES = ("on_terminate",)
 
 
 def _validate_external_component(component: object, spec: ComponentSpec) -> None:
@@ -430,35 +423,6 @@ def build_component_pipeline(
     return _Pipeline(components=tuple(components), outputs=tuple(outputs))
 
 
-class _ExternalActionSource:
-    """A placeholder action source for the caller-driven external runner.
-
-    The external runner always supplies its tick actions through the action
-    owner's override hook, so this source is never asked to act.
-    """
-
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        del ctx
-        raise RuntimeError(
-            "the external runner has no policy source; pass actions to "
-            "ExternalRunner.step(actions)"
-        )
-
-    def postprocess(
-        self,
-        raw: torch.Tensor | None,
-        ctx: RunnerContext,
-    ) -> Sequence[NamedAction]:
-        del raw, ctx
-        return ()
-
-    def on_reset(self, ctx: RunnerContext) -> None:
-        del ctx
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        del ctx
-
-
 def build_external_pipeline(
     *,
     articulations: Mapping[str, ArticulationRuntime],
@@ -468,14 +432,16 @@ def build_external_pipeline(
     decimation: int,
     pd_gains: Mapping[tuple[str, str], tuple[float, float]],
     external_components: Sequence[Component] = (),
-) -> tuple[Component, ...]:
-    """Build the no-output component stack for a caller-driven external run."""
+) -> tuple[tuple[Component, ...], CallerActionFeed]:
+    """Build the no-output stack and its caller action feed."""
+    feed = CallerActionFeed()
     action = ControlActionComponent(
         controls={(control.articulation, control.name): control for control in controls},
         action_groups=action_groups,
-        source=_ExternalActionSource(),
+        source=feed,
+        command_source=feed,
         decimation=decimation,
         pd_gains=pd_gains,
     )
     reset = ResetComponent(articulations=articulations)
-    return (reset, action, observation_component, *external_components)
+    return (reset, action, observation_component, *external_components), feed

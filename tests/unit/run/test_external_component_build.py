@@ -83,16 +83,16 @@ def test_factory_identity_mismatch_fails_the_build() -> None:
         _build(ValueStore(num_envs=1, device="cpu"))
 
 
-def test_external_core_capability_is_rejected() -> None:
-    """An external component may not expose a core control capability in v1."""
+def test_external_output_only_capability_is_rejected() -> None:
+    """An external component may not expose the output-only terminate hook."""
 
     class _Leaky(_Component):
-        def before_substep(self, ctx):
+        def on_terminate(self, ctx):
             return None
 
     _register(lambda context: _Leaky())
 
-    with pytest.raises(ComponentRegistrationError, match="core capability"):
+    with pytest.raises(ComponentRegistrationError, match="on_terminate"):
         _build(ValueStore(num_envs=1, device="cpu"))
 
 
@@ -187,3 +187,20 @@ def test_external_build_context_receives_none_output_dir_and_optional_run_dir(
     )
 
     assert seen == [(None, str(tmp_path))]
+
+
+def test_external_component_may_expose_v2_control_capabilities() -> None:
+    """before_substep/before_reset/after_reset are open to external components."""
+
+    class _Capable(_Component):
+        def before_substep(self, ctx):
+            return None
+
+        def before_reset(self, ctx):
+            return None
+
+    _register(lambda context: _Capable())
+
+    components = _build(ValueStore(num_envs=1, device="cpu"))
+
+    assert len(components) == 1

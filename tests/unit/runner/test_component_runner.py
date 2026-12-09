@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 import numpy as np
 import pytest
@@ -11,7 +11,6 @@ from unigym.backend_contract import BackendClosedError
 from unigym.components import RESET_DUE_VALUE, RunnerContext
 from unigym.components.reset import ResetComponent
 from unigym.runner.base import ComponentStepResult
-from unigym.runtime.actions import NamedAction
 from unigym.runner.sync import ComponentRunner
 
 from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
@@ -160,27 +159,6 @@ class _ReentrantProbe(_Probe):
         if self.runner is None:
             raise AssertionError("runner not bound")
         self.runner.tick()
-
-
-class _OverrideProbe(_Probe):
-    """The action owner that accepts caller-supplied tick actions."""
-
-    def __init__(self, actions: list[tuple[NamedAction, ...]]) -> None:
-        super().__init__("override")
-        self.actions = actions
-
-    def before_substep(self, ctx: RunnerContext) -> None:
-        del ctx
-
-    def on_tick_override(
-        self,
-        ctx: RunnerContext,
-        actions: Sequence[NamedAction],
-        command=None,
-    ) -> None:
-        del command
-        self.ticks.append(ctx.tick)
-        self.actions.append(tuple(actions))
 
 
 class _DueProbe(_Probe):
@@ -456,21 +434,6 @@ def test_reentrant_tick_is_rejected() -> None:
         runner.tick()
 
     assert runner.ticks_done == 0
-
-
-def test_tick_actions_override_replaces_the_action_owner_hook() -> None:
-    """An explicit action sequence goes through the action owner's override hook."""
-    backend = FakeSceneBackend(num_envs=1)
-    actions: list[tuple[NamedAction, ...]] = []
-    owner = _OverrideProbe(actions)
-    runner = ComponentRunner(backend, [owner], total_steps=1)
-    supplied = (NamedAction.zeros(1, ARTICULATION_NAME, JOINT_NAMES, "torque"),)
-
-    result = runner.tick(actions_override=supplied)
-
-    assert result.t == 0
-    assert owner.ticks == [0]
-    assert actions == [supplied]
 
 
 def test_terminal_requests_merge_into_the_tick_reset_selection() -> None:
