@@ -386,6 +386,7 @@ markers = [
     "domain_backends: framework-level backend registry tests",
     "domain_backend_contract: neutral backend contract tests",
     "domain_contact_contract: neutral contact contract tests",
+    "domain_components: phase-ordered runner component tests",
     "domain_initializers: reset initializer and primitive tests",
     "domain_evaluation: read-only live evaluation-context tests",
     "domain_packs: stored pack model and pack-set index tests",

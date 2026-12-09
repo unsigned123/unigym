@@ -17,32 +17,88 @@ This contract replaces the retired flat signal API.  There is no `SignalBus`,
 ## Surface
 
 ```python
-Value: TypeAlias = torch.Tensor | JsonValue
+ValuePayload: TypeAlias = torch.Tensor | JsonValue
+ValueKind: TypeAlias = Literal["level", "event"]
+ValueContent: TypeAlias = Literal["tensor", "json"]
+
+@dataclass(frozen=True, slots=True)
+class ValueMetadata:
+    owner: str
+    kind: ValueKind
+    tick: int
+    sequence: int
+    env_ids: tuple[int, ...] | None
+    content: ValueContent
+
+@dataclass(frozen=True, slots=True)
+class ValueEnvelope:
+    name: str
+    payload: ValuePayload
+    metadata: ValueMetadata
 
 class ValueView(Protocol):
-    def get(self, name: str) -> Value | None: ...
-    def snapshot(self) -> Mapping[str, Value]: ...
+    def get(self, name: str) -> ValuePayload | None: ...
+    def snapshot(self) -> Mapping[str, ValuePayload]: ...
     def __contains__(self, name: object) -> bool: ...
 
 class ValuePublisher(Protocol):
-    def publish(self, name: str, value: Value) -> None: ...
+    def publish(
+        self,
+        name: str,
+        payload: ValuePayload,
+        *,
+        kind: ValueKind = "level",
+        env_ids: Sequence[int] | None = None,
+    ) -> None: ...
     def clear(self, name: str) -> None: ...
 
-class StepValues(Mapping[str, Value]):
-    # immutable snapshot; every read returns an isolated copy
-    def snapshot(self) -> Mapping[str, Value]: ...
+class StepValues(Mapping[str, ValuePayload]):
+    # transitional immutable payload snapshot; every read returns an isolated copy
+    def snapshot(self) -> Mapping[str, ValuePayload]: ...
+
+class ValueSnapshot(Mapping[str, ValueEnvelope]):
+    # immutable envelope snapshot; every read returns an isolated copy
+    def events(self) -> tuple[ValueEnvelope, ...]: ...
+    def payloads(self) -> Mapping[str, ValuePayload]: ...
 
 class ValueStore:
     name = "values"
 
     def __init__(self, num_envs: int, device: str | torch.device): ...
+    def begin_tick(self, tick: int) -> None: ...
+    def end_tick(self) -> None: ...
     def publisher(self, owner: str) -> ValuePublisher: ...
-    def publish(self, owner: str, name: str, value: Value) -> None: ...
-    def get(self, name: str) -> Value | None: ...
+    def publish(
+        self,
+        owner: str,
+        name: str,
+        payload: ValuePayload,
+        *,
+        kind: ValueKind = "level",
+        env_ids: Sequence[int] | None = None,
+    ) -> None: ...
+    def emit(
+        self,
+        owner: str,
+        name: str,
+        payload: ValuePayload,
+        *,
+        env_ids: Sequence[int] | None = None,
+    ) -> None: ...
+    def latest(self, name: str) -> ValueEnvelope | None: ...
+    def get(self, name: str) -> ValuePayload | None: ...
     def snapshot(self) -> StepValues: ...
+    def snapshot_envelopes(self) -> ValueSnapshot: ...
+    def events(self) -> tuple[ValueEnvelope, ...]: ...
     def subscribe(
         self,
-        callback: Callable[[str, Value | None], None],
+        callback: Callable[[str, ValuePayload | None], None],
+        *,
+        names: frozenset[str] | None = None,
+    ) -> Callable[[], None]: ...
+    def subscribe_envelopes(
+        self,
+        callback: Callable[[str, ValueEnvelope | None], None],
         *,
         names: frozenset[str] | None = None,
     ) -> Callable[[], None]: ...
@@ -53,8 +109,44 @@ class ValueStore:
 owner; it exposes no `get` or `snapshot` method.  The store satisfies
 `ValueView`, and `publisher(owner)` returns the bound write-only face.  One
 store is behind every publisher, the sampler view and the step snapshot.
-`StepValues` is the immutable boundary snapshot: it supports mapping reads only
-and never aliases live store state.
+The concrete bound publisher returned by `publisher(owner)` also exposes
+`emit(name, payload, *, env_ids=None)` as a shorthand for
+`publish(..., kind="event")`.  `StepValues` is the transitional immutable
+payload snapshot; `ValueSnapshot`
+is the immutable envelope snapshot.  Both support mapping reads only and never
+alias live store state.  `get`/`snapshot` remain the payload read face while
+consumers migrate; `latest`/`snapshot_envelopes`/`events` are the envelope
+read face.  The payload surface is transitional and has no alias after the
+migration.
+
+## Typed envelopes and the event channel
+
+Every publish creates one frozen `ValueEnvelope` with a frozen
+`ValueMetadata`.  Metadata is derived by the store and is not accepted from a
+publisher:
+
+- `owner` is the publishing owner;
+- `kind` is `"level"` (persists across ticks) or `"event"` (lives for the
+  current tick only);
+- `tick` is the current `begin_tick` tick (0 before the first tick);
+- `sequence` increments by one on every successful publication and every clear
+  notification, giving deterministic ordering;
+- `env_ids` is `None` (whole vector) or a sorted, duplicate-free, in-range
+  `tuple[int, ...]` selection; tensor payloads remain full-vector;
+- `content` is `"tensor"` or `"json"` and must match the payload.
+
+An envelope validates its name, metadata fields, `content`/payload match and
+the payload boundary (dense tensor or JSON-safe tree) at construction.  The
+store additionally validates the tensor's leading `num_envs` dimension and
+device.  Envelopes are copied on construction, on store publication and on
+every read, so a retained envelope never aliases live state.
+
+`begin_tick(tick)` starts one policy tick and silently evicts the previous
+tick's events (already delivered synchronously, so there is no duplicate clear
+notification).  `end_tick()` evicts the current tick's events.  Level values
+are untouched.  Events are not a queue: there is no history, drain, async
+delivery, wildcard matching or event bus, and one current envelope per name
+wins (last emit wins).
 
 `ValueOwnershipError` (a `ValueError`) reports an ownership conflict and names
 the value, the requesting owner and the claiming owner.
@@ -184,7 +276,8 @@ waits for the next `update` return and the polling path's two-tick latency.
 ## Out of scope
 
 - automatic value-to-command or value-to-observation mapping;
-- phase/task/event vocabulary, typed value schemas or value registries;
+- phase/task/event vocabulary beyond `kind`, typed value schemas or value
+  registries;
 - per-env vectorized triggers;
 - an event bus, asynchronous delivery, delivery history, persisted
   subscriptions or wildcard/pattern name matching.

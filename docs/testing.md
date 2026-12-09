@@ -250,6 +250,7 @@ Applied once by `tests/_support/markers.py`, called from the root
 | `domain_backends` | `tests/unit/backends/**` |
 | `domain_backend_contract` | `tests/unit/backend_contract/**` |
 | `domain_contact_contract` | `tests/unit/contact_contract/**` |
+| `domain_components` | `tests/unit/components/**` |
 | `domain_initializers` | `tests/unit/initializers/**` |
 | `domain_evaluation` | `tests/unit/evaluation/**` |
 | `domain_packs` | `tests/unit/packs/**` (stored pack model and pack-set index) |
