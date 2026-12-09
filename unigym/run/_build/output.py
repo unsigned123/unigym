@@ -19,9 +19,9 @@ from unigym.runner.sinks.selection import (
 from unigym.sink import Sink
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
-    from unigym.adapters.base import Adapter
+    from unigym.adapters.base import Adapter, AdapterEnv
     from unigym.core.identity import RunIdentity
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
@@ -29,9 +29,8 @@ if TYPE_CHECKING:
     from unigym.run.spec import RunConfig
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import MetricsSource
+    from unigym.runtime.controllers import ResolvedControl
     from unigym.values import ValuePublisher
-
-    from ._shared import RunEnv
 
 
 class _SinkBundle(TypedDict):
@@ -43,8 +42,10 @@ class _SinkBundle(TypedDict):
 def _build_sinks(
     spec: RunConfig,
     cfg: dict[str, JsonValue],
-    env: RunEnv,
+    controls: Sequence[ResolvedControl],
+    articulation_facts: Mapping[str, Mapping[str, JsonValue]],
     adapter: Adapter,
+    adapter_env: AdapterEnv | None,
     writer: ShardWriter,
     logger: DataCollectLogger,
     language_gen: LanguageGenerator | None,
@@ -73,7 +74,8 @@ def _build_sinks(
         if isinstance(declaration, CollectSinkConfig):
             built_sinks.append(
                 build_collect_sink(
-                    env=env,
+                    controls=controls,
+                    articulation_facts=articulation_facts,
                     writer=writer,
                     logger=logger,
                     language_gen=language_gen,
@@ -122,8 +124,9 @@ def _build_sinks(
     for child in built_sinks:
         stop_when = combine_stop(stop_when, sink_stop_when(child))
     sink = primary_sink
-    for extra_sink in adapter.extra_sinks(env, out_dir):
-        sink = FanOutSink(extra_sink, sink)
+    if adapter_env is not None:
+        for extra_sink in adapter.extra_sinks(adapter_env, out_dir):
+            sink = FanOutSink(extra_sink, sink)
     return {
         "sink": sink,
         "metrics_source": next(

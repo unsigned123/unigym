@@ -22,9 +22,11 @@ Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
 
 The live and static surfaces are deliberately separate:
 
-* ``run.env`` -- the live backend (profiles, controls, articulations);
+* ``run.env`` -- the live engine owner (sync: the neutral ``Backend``;
+  external: the legacy env adapter until that cutover);
+* ``run.backend`` -- the neutral ``Backend`` for a sync run;
 * ``run.runner`` -- the active runner object for the construction kind
-  (sync: adapter/outputs/stop; external: caller-driven clock only);
+  (sync: component pipeline; external: caller-driven clock only);
 """
 
 from __future__ import annotations
@@ -61,12 +63,13 @@ from unigym.run.spec import (
 if TYPE_CHECKING:
     import torch
 
+    from unigym.backend_contract import Backend
     from unigym.core.identity import RunIdentity
     from unigym.env.backends.base import EnvBackend
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
     from unigym.run._spec.inputs import _FromConfigKwargs
-    from unigym.runner.base import Runner, StepResult
+    from unigym.runner.base import ComponentStepResult, Runner, StepResult
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.actions import NamedAction, OrderedActionConfig, PolicyBinding
     from unigym.runtime.bridge import Bridge
@@ -300,11 +303,12 @@ class Run:
         )
         self._spec: RunConfig | None = None
         self._sync_config: SyncConfig | None = None
-        self._env: EnvBackend | None = None
+        self._env: Backend | EnvBackend | None = None
         self._runner: Runner | None = None
         self._identity: RunIdentity | None = None
         self._bridge: Bridge | None = None
         self._out_dir: str | None = None
+        self._env_owned_by_runner = False
         self._closed = False
 
     @classmethod
@@ -435,6 +439,7 @@ class Run:
         run._identity = None
         run._bridge = None
         run._out_dir = None
+        run._env_owned_by_runner = False
         run._closed = False
         return run
 
@@ -492,6 +497,7 @@ class Run:
         self._identity = live.identity
         self._bridge = live.bridge
         self._out_dir = live.out_dir
+        self._env_owned_by_runner = live.env_owned_by_runner
         self._sync_config = None
 
     def close(self) -> None:
@@ -513,7 +519,7 @@ class Run:
                 if self._bridge is not None:
                     self._bridge.close()
             finally:
-                if self._env is not None:
+                if self._env is not None and not self._env_owned_by_runner:
                     self._env.close()
 
     def __enter__(self) -> Run:
@@ -608,13 +614,31 @@ class Run:
         return spec
 
     @property
-    def env(self) -> EnvBackend:
-        """The live backend env (builds on first access)."""
+    def env(self) -> Backend | EnvBackend:
+        """The live engine owner (builds on first access).
+
+        A sync run exposes the neutral :class:`Backend`; the legacy external
+        path still exposes its ``EnvBackend`` adapter until the external
+        runner cutover.
+        """
         if self._env is None:
             self.build()
         env = self._env
         if env is None:
             raise RuntimeError("Run has no live env; build the run first")
+        return env
+
+    @property
+    def backend(self) -> Backend:
+        """The neutral backend of a sync run (builds on first access)."""
+        from unigym.backend_contract import Backend
+
+        env = self.env
+        if not isinstance(env, Backend):
+            raise RuntimeError(
+                "the external runner still owns the legacy env adapter; "
+                "runner='sync' exposes Run.backend"
+            )
         return env
 
     @property
@@ -645,7 +669,7 @@ class Run:
     # ------------------------------------------------------------------ #
     # live faces
     # ------------------------------------------------------------------ #
-    def reset(self, env_ids: Sequence[int] | None = None) -> StepResult:
+    def reset(self, env_ids: Sequence[int] | None = None) -> StepResult | ComponentStepResult:
         """Reset the named envs (all when *None*) via the active runner.
 
         Returns:
@@ -657,8 +681,8 @@ class Run:
         self,
         actions: Sequence[NamedAction] | None = None,
         command: torch.Tensor | None = None,
-    ) -> StepResult:
-        """Advance one tick and return its ``StepResult``.
+    ) -> StepResult | ComponentStepResult:
+        """Advance one tick and return its step result.
 
         The external driver requires ``actions`` and forwards ``command`` to
         ``env.step``; the sync runner reads its command from the adapter and
@@ -694,7 +718,7 @@ class Run:
             return runner.tick()
         return runner.tick(actions_override=actions)
 
-    def steps(self, n: int | None = None) -> Iterator[StepResult]:
+    def steps(self, n: int | None = None) -> Iterator[StepResult | ComponentStepResult]:
         """Yield ``StepResult`` objects for *n* ticks (remaining by default).
 
         Args:

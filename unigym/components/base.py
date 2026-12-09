@@ -26,12 +26,16 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, TypeAlias, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, runtime_checkable
 
 from unigym.backend_contract import Backend
 from unigym.values import ValueStore
 
+if TYPE_CHECKING:
+    from unigym.runtime.actions import NamedAction
+
 __all__ = [
+    "ActionOverride",
     "BeforeReset",
     "Component",
     "ComponentHook",
@@ -40,10 +44,12 @@ __all__ = [
     "ComponentResult",
     "ComponentStamp",
     "ComponentTrace",
+    "DueRequest",
     "RESET_DUE_VALUE",
     "RunnerContext",
     "StopRequest",
     "SubstepControl",
+    "TerminateNotice",
 ]
 
 #: The runner-owned one-tick reset-due event name read by output components.
@@ -273,6 +279,49 @@ class BeforeReset(Protocol):
 
     def before_reset(self, ctx: RunnerContext) -> None:
         """Write episode state before the runner's backend reset."""
+        ...
+
+
+@runtime_checkable
+class ActionOverride(Protocol):
+    """Optional external-driver capability on the action owner.
+
+    The runner calls this instead of the owner's ``on_tick`` when a caller
+    supplies the tick's joint-addressed actions directly.  It is an internal
+    driver seam (the legacy ``SyncRunner.tick(actions_override=...)`` shape),
+    not a public fifth phase.
+    """
+
+    def on_tick_override(
+        self,
+        ctx: RunnerContext,
+        actions: Sequence["NamedAction"],
+    ) -> None:
+        """Lower and write caller-supplied actions for this tick."""
+        ...
+
+
+@runtime_checkable
+class TerminateNotice(Protocol):
+    """Optional output capability: observe an explicit terminate boundary."""
+
+    def on_terminate(self, ctx: RunnerContext) -> None:
+        """Finalize the named envs from the last observed tick before reset."""
+        ...
+
+
+@runtime_checkable
+class DueRequest(Protocol):
+    """Optional component capability: extra episode-end ids for this tick.
+
+    Transitional output components (legacy sink wrappers) discover due ids
+    after the sink's step callback (for example a terminal request).  The
+    runner polls this capability after ``after_step`` and merges the result
+    into the tick's due set before the reset phase.
+    """
+
+    def due_requests(self) -> Sequence[int]:
+        """Return extra env ids that must end this tick, then clear them."""
         ...
 
 

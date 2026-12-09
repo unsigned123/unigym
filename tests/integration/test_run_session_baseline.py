@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
-import torch
 
 from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
-from unigym.env.neutral import NeutralEnv
+from unigym.backend_contract import Backend
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
 from unigym.runtime.actions import OrderedActionConfig, PolicyBinding
+from unigym.runner.sync import ComponentRunner
 from unigym.world import World
 
 _JOINTS = ("shoulder", "elbow")
@@ -95,9 +96,13 @@ def test_built_run_exposes_its_resolved_build_path(run: Run) -> None:
     assert Path(built.out_dir).is_dir()
 
 
-def test_built_env_is_the_neutral_adapter(run: Run) -> None:
-    """The MuJoCo build returns NeutralEnv, not the retired legacy env."""
-    assert isinstance(run.build(inspect=True).env, NeutralEnv)
+def test_built_env_is_the_neutral_backend(run: Run) -> None:
+    """The MuJoCo sync build returns the neutral backend and component runner."""
+    built = run.build(inspect=True)
+
+    assert isinstance(built.env, Backend)
+    assert built.backend is built.env
+    assert isinstance(built.runner, ComponentRunner)
 
 
 def test_run_identity_is_one_owned_object_and_survives_close(run: Run) -> None:
@@ -159,36 +164,36 @@ def test_run_has_no_manager_output_or_plan_passthrough_attributes(run: Run) -> N
         assert not hasattr(run, name), name
 
 
-def test_env_owns_the_control_plan(run: Run) -> None:
-    """The control plan lives on the env, one stable object."""
-    run.build(inspect=True)
+def test_runner_owns_the_component_pipeline(run: Run) -> None:
+    """The component runner owns action, observation and output components."""
+    runner = run.build(inspect=True).runner
+    assert isinstance(runner, ComponentRunner)
+    names = {component.name for component in runner.components.lifecycle()}
 
-    assert run.env.control_plan is not None
-    assert run.env.control_plan is run.env.control_plan
-
-
-def test_env_action_groups_are_stable(run: Run) -> None:
-    """The stamped action groups are exposed as one immutable tuple."""
-    env = run.build(inspect=True).env
-
-    assert isinstance(env.action_groups, tuple)
-    assert env.action_groups is env.action_groups
+    assert {"action", "observation", "output:legacy"} <= names
 
 
-def test_env_owns_state_writes(run: Run) -> None:
-    """State writes are env-owned; the Run has no state-write facade."""
-    env = run.build(inspect=True).env
-    zero3 = torch.zeros(1, 3)
-    ids = env.set_root_state(
+def test_action_spec_is_frozen_on_the_spec(run: Run) -> None:
+    """The authored action groups are immutable spec facts, not env surface."""
+    spec = run.build(inspect=True).spec
+
+    assert spec.action_spec is spec.action_spec
+    assert tuple(group.name for group in spec.action_spec.groups) == ("tiny",)
+
+
+def test_backend_owns_state_writes(run: Run) -> None:
+    """State writes are backend-owned; the Run has no state-write facade."""
+    backend = run.build(inspect=True).backend
+    zero3 = np.zeros((1, 3), dtype=np.float64)
+    backend.write_root_state(
         None,
-        name="tiny",
-        pos_w=torch.tensor([[0.0, 0.0, 0.8]]),
-        quat_wxyz=torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
-        lin_vel_w=zero3,
-        ang_vel_w=zero3,
+        "tiny",
+        np.array([[0.0, 0.0, 0.8]], dtype=np.float64),
+        np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float64),
+        zero3,
+        zero3,
     )
-    assert ids.tolist() == [0]
-    assert env.settle(None).tolist() == [0]
+    backend.on_reset(np.array([0], dtype=np.int64))
     for name in ("set_root_state", "set_joint_state", "settle"):
         assert not hasattr(run, name), name
 

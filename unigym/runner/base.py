@@ -66,7 +66,7 @@ class Runner(Protocol):
     def tick(
         self,
         actions_override: Sequence[NamedAction] | None = None,
-    ) -> StepResult:
+    ) -> StepResult | ComponentStepResult:
         """Advance exactly one policy tick.
 
         Args:
@@ -77,11 +77,13 @@ class Runner(Protocol):
         """
         ...
 
-    def run(self, stop_when: Callable[[], bool] | None = None) -> dict:
+    def run(self, stop_when: Callable[[], bool] | None = None) -> dict | None:
         """Drive ticks until the run ends; return the sink summary."""
         ...
 
-    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> StepResult:
+    def reset(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> StepResult | ComponentStepResult:
         """Reset the named envs (all when None); ids may be a 1-D int tensor."""
         ...
 

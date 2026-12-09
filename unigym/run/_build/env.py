@@ -18,9 +18,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from unigym.adapters.base import Adapter
-    from unigym.backends.compose import BackendRuntime
+    from unigym.backends.compose import BackendRuntime, BuiltBackend
     from unigym.commands.base import CommandSampler
-    from unigym.env.obs import ObservationConfig
+    from unigym.env.obs import ObservationConfig, ObservationSchema
     from unigym.language.base import LanguageGenerator
     from unigym.robots.base import RobotProfile
     from unigym.actuators.ir import ResolvedActuationGroup
@@ -33,6 +33,25 @@ if TYPE_CHECKING:
 
 class _EnvBundle(TypedDict):
     env: RunEnv
+    sampler: CommandSampler | None
+    command_dim: int
+    policy_dt: float
+    language_gen: LanguageGenerator | None
+    lang_interval: int
+
+
+class _ComponentEnvBundle(TypedDict):
+    built: BuiltBackend
+    observations: ObservationConfig
+    schema: ObservationSchema
+    sampler: CommandSampler | None
+    command_dim: int
+    policy_dt: float
+    language_gen: LanguageGenerator | None
+    lang_interval: int
+
+
+class _SamplerBundle(TypedDict):
     sampler: CommandSampler | None
     command_dim: int
     policy_dt: float
@@ -222,16 +241,15 @@ def _build_neutral_mujoco(
     )
 
 
-def _build_sampler_bundle(
+def _build_sampler_parts(
     spec: RunConfig,
     cfg: dict[str, JsonValue],
-    env: RunEnv,
     num_envs: int,
     device: str,
     policy_dt: float | None,
     adapter: Adapter,
-) -> _EnvBundle:
-    """Build the command sampler + language generator around a live env."""
+) -> _SamplerBundle:
+    """Build the command sampler + language generator for one run."""
     from unigym.commands import build_sampler
     from unigym.language import build_generator
 
@@ -265,7 +283,6 @@ def _build_sampler_bundle(
             flush=True,
         )
     return {
-        "env": env,
         "sampler": sampler,
         "command_dim": command_dim,
         "policy_dt": policy_dt,
@@ -273,6 +290,116 @@ def _build_sampler_bundle(
         "lang_interval": lang_interval,
     }
 
+
+def _build_sampler_bundle(
+    spec: RunConfig,
+    cfg: dict[str, JsonValue],
+    env: RunEnv,
+    num_envs: int,
+    device: str,
+    policy_dt: float | None,
+    adapter: Adapter,
+) -> _EnvBundle:
+    """Build the command sampler + language generator around a live env."""
+    parts = _build_sampler_parts(spec, cfg, num_envs, device, policy_dt, adapter)
+    return {"env": env, **parts}
+
+
+def _reject_component_unsupported(cfg: dict[str, JsonValue], *, spec: RunConfig) -> None:
+    """Fail fast for features the neutral component path does not serve in N1."""
+    _reject_neutral_unsupported(cfg, spec=spec)
+
+
+def _build_component_env(
+    spec: RunConfig,
+    cfg: dict[str, JsonValue],
+    env_cfg: dict[str, JsonValue],
+    *,
+    device: str,
+    num_envs: int,
+    profiles: Mapping[str, RobotProfile],
+    observations: ObservationConfig | None,
+    controls: Sequence[ControlRuntime] | None,
+    adapter: Adapter,
+    policy_dt: float | None,
+    action_groups: Sequence[OrderedActionGroup] = (),
+) -> _ComponentEnvBundle:
+    """Compose the neutral backend and the observation/reset build facts."""
+    from unigym.backends.compose import build_backend
+    from unigym.env.obs import ObservationConfig as _ObservationConfig
+    from unigym.env.obs import build_observation_schema
+    from unigym.scenes.providers import build_scene_from_provider
+
+    del device
+    if controls is None or not controls:
+        raise NotImplementedError(
+            "the mujoco component path requires explicit control runtimes"
+        )
+    _reject_component_unsupported(cfg, spec=spec)
+    if observations is None:
+        observations = _ObservationConfig.from_mapping(cfg.get("observations"))
+    params = env_cfg.get("params")
+    if not isinstance(params, dict):
+        params = {}
+    provider = params.get("scene_provider")
+    if not isinstance(provider, str) or not provider:
+        raise NotImplementedError(
+            "the mujoco component path requires a scene provider "
+            "(scene_preset); arbitrary world_base MJCF composition was removed "
+            "in N1"
+        )
+    raw_provider_params = params.get("scene_provider_params")
+    provider_params = _config_dict(raw_provider_params) or {}
+    raw_preset = params.get("scene_provider_preset")
+    preset = str(raw_preset) if raw_preset is not None else None
+    scene = build_scene_from_provider(
+        provider,
+        provider_params,
+        preset=preset,
+    )
+    declared = tuple(config.name for config in spec.articulations)
+    if tuple(observations.robot) != declared:
+        raise NotImplementedError(
+            "the mujoco component path requires observations.robot to name "
+            f"exactly the declared articulation(s) {declared}; got "
+            f"{observations.robot!r}"
+        )
+    built = build_backend(
+        scene=scene,
+        articulations=spec.articulations,
+        profiles=profiles,
+        sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
+        num_envs=num_envs,
+    )
+    full_joint_names = {
+        name: tuple(descriptor.joint_names)
+        for name, descriptor in built.backend.articulations.items()
+    }
+    policy_joint_names = {
+        control.articulation: tuple(control.joint_names)
+        for control in controls
+        if control.role == "body"
+    }
+    schema = build_observation_schema(
+        observations,
+        full_joint_names=full_joint_names,
+        policy_joint_names=policy_joint_names,
+        include_applied_torque=False,
+    )
+    parts = _build_sampler_parts(
+        spec,
+        cfg,
+        num_envs,
+        "cpu",
+        policy_dt,
+        adapter,
+    )
+    return {
+        "built": built,
+        "observations": observations,
+        "schema": schema,
+        **parts,
+    }
 
 def _build_env_and_sampler(
     spec: RunConfig,

@@ -23,7 +23,7 @@ from dataclasses import replace
 import torch
 
 from unigym.backend_contract import BackendArticulation
-from unigym.components.base import RunnerContext
+from unigym.components.base import ComponentPhase, RunnerContext
 from unigym.core import quat
 from unigym.env.obs import (
     ObservationConfig,
@@ -82,7 +82,7 @@ class BackendObservationComponent:
     """Typed backend reads -> canonical ``obs/<key>`` value envelopes."""
 
     name = "observation"
-    phase = "after_step"
+    phase: ComponentPhase = "after_step"
     priority = 1000
 
     def __init__(
@@ -140,6 +140,10 @@ class BackendObservationComponent:
         """Refresh post-reset observations after reset writers have run."""
         self._refresh(ctx)
         self._registry.publish_values(ctx.value_store.publisher("observation"))
+
+    def on_close(self, ctx: RunnerContext) -> None:
+        """Release no external resources; the registry is run-owned state."""
+        del ctx
 
     def _refresh(self, ctx: RunnerContext) -> None:
         num_envs = ctx.backend.settings.num_envs

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, TypedDict
 
@@ -33,7 +33,6 @@ from unigym.runtime.action_plan import (
 from unigym.runtime.bridge_config import parse_bridge_config
 from unigym.runtime.controllers import (
     articulation_facts,
-    body_control_for,
     build_control_plan,
     build_control_runtimes,
     control_key,
@@ -41,16 +40,19 @@ from unigym.runtime.controllers import (
 from unigym.terminations.config import build_core_termination_group
 
 from .bridge import _build_bridge_and_wiring
-from .env import _build_env_and_sampler
+from .env import _build_component_env, _build_env_and_sampler, _pd_gains_for_controls
 from .output import _build_sinks
 from .robot import build_robot_setup
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
+    from unigym.backend_contract import Backend
     from unigym.backends.compose import BackendRuntime
     from unigym.commands.base import CommandSampler
     from unigym.core.identity import RunIdentity
+    from unigym.env.obs import ObservationConfig, ObservationSchema
     from unigym.io.writer import ShardWriter
+    from unigym.language.base import LanguageGenerator
     from unigym.packs.loader import PackLoader
     from unigym.run.spec import RunConfig
     from unigym.runner.base import Runner
@@ -59,13 +61,13 @@ if TYPE_CHECKING:
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import Bridge
     from unigym.runtime.bridge_config import BridgeConfig
+    from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime, ControlSet
     from unigym.terminations import TerminationGroup
     from unigym.values import ValueStore
 
     from ..api import Run
     from ._shared import RunEnv
     from .bridge import _WiringBundle
-    from .env import _EnvBundle
 
 
 @dataclass(frozen=True)
@@ -76,11 +78,12 @@ class _LiveRun:
     collect bridge, sink chain or output stack.
     """
 
-    env: RunEnv
+    env: Backend | RunEnv
     runner: Runner
     bridge: Bridge | None
     out_dir: str | None
     identity: RunIdentity
+    env_owned_by_runner: bool = False
 
 
 class _RunMeta(TypedDict, total=False):
@@ -142,11 +145,21 @@ class _PrimaryBuild:
     total_steps: int
     seed: int
     out_dir: str
-    env: RunEnv
+    env: RunEnv | None
+    backend: Backend | None
+    articulations: Mapping[str, ArticulationRuntime]
+    observation_config: ObservationConfig | None
+    observation_schema: ObservationSchema | None
     sampler: CommandSampler | None
     adapter: Adapter
     policy_dt: float
-    built: _EnvBundle
+    command_dim: int
+    language_gen: LanguageGenerator | None
+    lang_interval: int
+    controls: tuple[ControlRuntime, ...]
+    control_plan: ControlSet
+    pd_gains: dict[tuple[str, str], tuple[float, float]]
+    decimation: int
     effective_groups: tuple[OrderedActionGroup, ...]
     identity: RunIdentity
     adapter_groups: dict[str, tuple[tuple[str, str], ...]]
@@ -224,30 +237,32 @@ def _scene_identity(env_cfg: dict[str, JsonValue]) -> str | None:
 def _build_identity(
     spec: RunConfig,
     *,
-    env: RunEnv,
+    articulations: Mapping[str, ArticulationRuntime],
+    device: str,
     env_cfg: dict[str, JsonValue],
     num_envs: int,
     seed: int,
     policy_dt: float,
+    schema: ObservationSchema,
+    model_revision: int = 0,
 ) -> RunIdentity:
     """Compute the run's immutable identity facts once, from the built env."""
-    schema = getattr(getattr(env, "obs", None), "schema", None)
-    articulations = tuple(
+    identities = tuple(
         (str(name), str(runtime.profile.name if runtime.profile is not None else name))
-        for name, runtime in (env.articulations or {}).items()
+        for name, runtime in articulations.items()
     )
     return build_run_identity(
         backend=str(spec.backend),
-        device=str(env.device),
+        device=str(device),
         num_envs=num_envs,
         seed=seed,
         policy_dt=policy_dt,
         sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
         reset_seed=initializer_reset_seed(env_cfg),
         world_id=_scene_identity(env_cfg),
-        articulations=articulations,
+        articulations=identities,
         observation_schema_version=int(getattr(schema, "version", 1) or 1),
-        model_revision=int(getattr(env, "model_revision", 0) or 0),
+        model_revision=int(model_revision),
     )
 
 
@@ -318,30 +333,68 @@ def _build_primary(
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
     effective_groups = build_effective_action_groups(spec.action_spec, control_runtimes)
-    built = _build_env_and_sampler(
-        spec,
-        cfg,
-        env_cfg,
-        runtime,
-        device,
-        num_envs,
-        profile,
-        adapter,
-        policy_dt=policy_dt,
-        controls=control_runtimes,
-        profiles=profiles,
-        actuation_plans=actuation_plans,
-        observations=spec.observations,
-        action_groups=effective_groups,
-        control_plan=control_plan,
-    )
-    env = built["env"]
+    env: RunEnv | None
+    backend: Backend | None = None
+    articulations: Mapping[str, ArticulationRuntime]
+    observation_config: ObservationConfig
+    observation_schema: ObservationSchema
+    if sections.output_enabled:
+        component_built = _build_component_env(
+            spec,
+            cfg,
+            env_cfg,
+            device=device,
+            num_envs=num_envs,
+            profiles=profiles,
+            observations=spec.observations,
+            controls=control_runtimes,
+            adapter=adapter,
+            policy_dt=policy_dt,
+            action_groups=effective_groups,
+        )
+        env = None
+        backend = component_built["built"].backend
+        articulations = component_built["built"].articulations
+        observation_config = component_built["observations"]
+        observation_schema = component_built["schema"]
+        sampler = component_built["sampler"]
+        command_dim = component_built["command_dim"]
+        resolved_policy_dt = component_built["policy_dt"]
+        language_gen = component_built["language_gen"]
+        lang_interval = component_built["lang_interval"]
+    else:
+        built = _build_env_and_sampler(
+            spec,
+            cfg,
+            env_cfg,
+            runtime,
+            device,
+            num_envs,
+            profile,
+            adapter,
+            policy_dt=policy_dt,
+            controls=control_runtimes,
+            profiles=profiles,
+            actuation_plans=actuation_plans,
+            observations=spec.observations,
+            action_groups=effective_groups,
+            control_plan=control_plan,
+        )
+        env = built["env"]
+        articulations = env.articulations
+        observation_config = env.observations
+        observation_schema = env.obs.schema
+        sampler = built["sampler"]
+        command_dim = built["command_dim"]
+        resolved_policy_dt = built["policy_dt"]
+        language_gen = built["language_gen"]
+        lang_interval = built["lang_interval"]
     adapter_groups = build_adapter_groups(spec.policies)
     adapter_joint_targets = build_adapter_joint_targets(
         spec.action_spec,
         spec.policies,
         adapter_name=spec.adapter_name,
-        controls=env.controls,
+        controls=control_runtimes,
     )
     if spec.adapter_name:
         adapter._unigym_name = spec.adapter_name
@@ -350,19 +403,23 @@ def _build_primary(
         # adapter owns them (the config's action_spec cannot name them).  This
         # policy-ownership table is introspection metadata, not routing input.
         prop_groups = tuple(
-            control_key(control) for control in (env.controls or {}).values() if control.prop
+            control_key(control) for control in control_runtimes if control.prop
         )
         if prop_groups:
             owned = tuple(adapter_groups.get(spec.adapter_name, ()))
             adapter_groups[spec.adapter_name] = owned + prop_groups
-    assert_run_env_ownership(env)
+    if env is not None:
+        assert_run_env_ownership(env)
     identity = _build_identity(
         spec,
-        env=env,
+        articulations=articulations,
+        device=device,
         env_cfg=env_cfg,
         num_envs=num_envs,
         seed=seed,
-        policy_dt=built["policy_dt"],
+        policy_dt=resolved_policy_dt,
+        schema=observation_schema,
+        model_revision=int(getattr(env, "model_revision", 0) or 0),
     )
     return _PrimaryBuild(
         spec=spec,
@@ -377,16 +434,25 @@ def _build_primary(
         seed=seed,
         out_dir=out_dir,
         env=env,
-        sampler=built["sampler"],
+        backend=backend,
+        articulations=articulations,
+        observation_config=observation_config,
+        observation_schema=observation_schema,
+        sampler=sampler,
         adapter=adapter,
-        policy_dt=built["policy_dt"],
-        built=built,
+        policy_dt=resolved_policy_dt,
+        command_dim=command_dim,
+        language_gen=language_gen,
+        lang_interval=lang_interval,
+        controls=tuple(control_runtimes),
+        control_plan=control_plan,
+        pd_gains=_pd_gains_for_controls(control_runtimes, actuation_plans),
+        decimation=_config_int(env_cfg.get("decimation", 4)),
         effective_groups=effective_groups,
         identity=identity,
         adapter_groups=adapter_groups,
         adapter_joint_targets=adapter_joint_targets,
     )
-
 
 def _build_sync_stack(
     primary: _PrimaryBuild,
@@ -396,7 +462,6 @@ def _build_sync_stack(
     """Build the terminations/meta/writer/logger/values/sink/bridge stack."""
     spec = primary.spec
     cfg = primary.cfg
-    env = primary.env
     env_cfg = primary.env_cfg
     col_cfg = primary.col_cfg
     out_dir = primary.out_dir
@@ -426,19 +491,25 @@ def _build_sync_stack(
         "schema_version": DATA_SCHEMA_VERSION,
         "articulations": {
             name: articulation_facts(art, control)
-            for name, art in (env.articulations or {}).items()
-            for control in [body_control_for(env, name)]
+            for name, art in primary.articulations.items()
+            for control in [
+                next(
+                    row
+                    for row in primary.controls
+                    if row.articulation == name and row.role == "body"
+                )
+            ]
         },
-        "command_dim": primary.built["command_dim"],
+        "command_dim": primary.command_dim,
         "obs_collect_overridden": (
             type(primary.adapter).compute_obs_collect is not Adapter.compute_obs_collect
         ),
         "language_generator": (
-            type(primary.built["language_gen"]).__name__
-            if primary.built["language_gen"] is not None
+            type(primary.language_gen).__name__
+            if primary.language_gen is not None
             else None
         ),
-        "language_interval_steps": primary.built["lang_interval"],
+        "language_interval_steps": primary.lang_interval,
     }
     meta["terminations"] = cfg.get("terminations")
     meta["init_pose"] = cfg.get("init_pose")
@@ -457,11 +528,9 @@ def _build_sync_stack(
         meta["adapter_params"] = spec.adapter_params
         meta["adapter_overrides"] = list(spec.adapter_overrides)
     # the run's observation schema snapshot (meta["observations"])
-    registry: object = getattr(env, "obs", None)
-    schema: object = getattr(registry, "schema", None)
-    to_meta: object = getattr(schema, "to_meta", None)
-    if isinstance(to_meta, Callable):
-        meta["observations"] = to_meta()
+    schema = primary.observation_schema
+    if schema is not None:
+        meta["observations"] = schema.to_meta()
     from unigym.io.writer import ShardWriter
 
     writer = ShardWriter(
@@ -488,12 +557,24 @@ def _build_sync_stack(
     sinks = _build_sinks(
         spec,
         cfg,
-        env,
+        primary.control_plan.controls,
+        {
+            name: articulation_facts(art, control)
+            for name, art in primary.articulations.items()
+            for control in [
+                next(
+                    row
+                    for row in primary.controls
+                    if row.articulation == name and row.role == "body"
+                )
+            ]
+        },
         primary.adapter,
+        primary.env,
         writer,
         logger,
-        primary.built["language_gen"],
-        primary.built["lang_interval"],
+        primary.language_gen,
+        primary.lang_interval,
         None,
         primary.num_envs,
         primary.total_steps,
@@ -501,7 +582,7 @@ def _build_sync_stack(
         primary.policy_dt,
         out_dir,
         primary.seed,
-        primary.built["command_dim"],
+        primary.command_dim,
         values.publisher("sink"),
         sections.sink_plan,
         action_groups=primary.effective_groups,
@@ -513,7 +594,7 @@ def _build_sync_stack(
         cfg,
         sections.bridge_config,
         primary.backend_label,
-        env,
+        primary.backend,
         primary.adapter,
         out_dir,
         sinks["metrics_source"],
@@ -521,6 +602,11 @@ def _build_sync_stack(
         sinks["stop_when"],
         primary.num_envs,
         sync=sync,
+        observation_keys=(
+            () if primary.observation_schema is None
+            else tuple(primary.observation_schema.record_keys())
+        ),
+        step_dt=primary.policy_dt,
     )
     return _SyncStack(
         term_group=term_group,
@@ -532,48 +618,59 @@ def _build_sync_stack(
 
 
 def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
-    """Bind the sampler and construct the one default SyncRunner."""
-    spec = primary.spec
-    env = primary.env
-    sampler = primary.sampler
-    # Command-sampler lifecycle: this is the one live-instance construction
-    # seam, so bind the env and the run's value store here exactly once per
-    # built run -- before the runner exists.  A run constructs exactly one
-    # runner kind, so there is no later selection that could rebind.
-    if sampler is not None:
-        sampler.bind_env(env)
-        sampler.bind_values(stack.values)
-    # The one default SyncRunner owns the policy output stack.  It receives
-    # every constructed resource exactly once; the returned _LiveRun adopts
-    # that same runner instead of storing a second copy.
-    from unigym.runner.sync import SyncRunner, _adapter_joint_targets_for
+    """Construct the one default component runner over the neutral backend."""
+    from unigym.components.observation import BackendObservationComponent
+    from unigym.runner.sync import ComponentRunner
 
-    runner_cfg = spec.runner
-    runner = SyncRunner.from_build(
-        env,
+    from .components import build_component_pipeline
+
+    backend = primary.backend
+    if backend is None:
+        raise RuntimeError("the sync component build has no backend")
+    if primary.observation_config is None or primary.observation_schema is None:
+        raise RuntimeError("the sync component build has no observation contract")
+    observation = BackendObservationComponent(
+        observations=primary.observation_config,
+        schema=primary.observation_schema,
+        num_envs=primary.num_envs,
+        device=primary.device,
+    )
+    sampler = primary.sampler
+    if sampler is not None:
+        sampler.bind_values(stack.values)
+    pipeline = build_component_pipeline(
+        backend=backend,
+        articulations=primary.articulations,
+        controls=primary.controls,
+        action_groups=primary.effective_groups,
+        observation_component=observation,
         adapter=primary.adapter,
         sampler=sampler,
-        termination=stack.term_group,
-        total_steps=primary.total_steps,
+        policy_dt=primary.policy_dt,
+        decimation=primary.decimation,
+        pd_gains=primary.pd_gains,
         sink=stack.wiring["sink"],
-        writer=stack.writer,
-        logger=stack.logger,
-        recorder=None,
+        term_group=stack.term_group,
+        reset_on_termination=bool(primary.spec.runner.get("reset_on_termination", False)),
+        auto_reset=bool(primary.spec.runner.get("auto_reset", True)),
+        run_identity=primary.identity,
+    )
+    runner_cfg = primary.spec.runner
+    reset_mask_fn = runner_cfg.get("reset_mask_fn")
+    if reset_mask_fn is not None and not callable(reset_mask_fn):
+        raise TypeError("runner.reset_mask_fn must be callable or absent")
+    return ComponentRunner(
+        backend,
+        pipeline.components,
+        total_steps=primary.total_steps,
+        decimation=primary.decimation,
         values=stack.values,
+        reset_mask_fn=reset_mask_fn,
+        auto_reset=bool(runner_cfg.get("auto_reset", True)),
         stop_when=stack.wiring["stop_when"],
         run_identity=primary.identity,
-        adapter_groups=primary.adapter_groups,
-        reset_on_termination=bool(spec.runner.get("reset_on_termination", False)),
-        reset_mask_fn=runner_cfg.get("reset_mask_fn"),
-        auto_reset=bool(runner_cfg.get("auto_reset", True)),
-        adapter_joint_targets=_adapter_joint_targets_for(
-            env,
-            spec.adapter_name or getattr(primary.adapter, "_unigym_name", None),
-            primary.adapter_joint_targets,
-        ),
-        control_dt=primary.policy_dt,
+        sink=stack.wiring["sink"],
     )
-    return runner
 
 
 def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
@@ -602,10 +699,13 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
         # standalone ExternalRunner is the whole run.
         from unigym.runner.external import ExternalRunner
 
+        env = primary.env
+        if env is None:
+            raise RuntimeError("the external build produced no legacy env")
         seal_runtime()
         return _LiveRun(
-            env=primary.env,
-            runner=ExternalRunner(primary.env),
+            env=env,
+            runner=ExternalRunner(env),
             bridge=None,
             out_dir=primary.out_dir,
             identity=primary.identity,
@@ -614,12 +714,16 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
     stack = _build_sync_stack(primary, sections, sync)
     seal_runtime()
     runner = _build_runner(primary, stack)
+    backend = primary.backend
+    if backend is None:
+        raise RuntimeError("the sync build produced no backend")
     return _LiveRun(
-        env=primary.env,
+        env=backend,
         runner=runner,
         bridge=stack.wiring["bridge"],
         out_dir=primary.out_dir,
         identity=primary.identity,
+        env_owned_by_runner=True,
     )
 
 

@@ -366,12 +366,14 @@ Core-neutral rule: the runner and core sinks never use Gymnasium
 `terminated/truncated` vocabulary.  An upper task layer maps core outcomes
 later.
 
-## Component phase loop (transitional)
+## Component phase loop (default sync build)
 
 `unigym.runner.ComponentRunner` is the phase-loop driver over the neutral
-`unigym.backend_contract.Backend`; it is not wired into `Run` yet and the
-legacy `SyncRunner`/`EnvBackend` path stays live until the composition
-cutover.
+`unigym.backend_contract.Backend`.  A `runner="sync"` build now composes the
+neutral backend, the built-in action/observation components and one output
+component, and `Run.env` exposes that backend.  `NeutralEnv`/`SyncRunner`
+remain importable but are no longer selected by the default sync build; the
+legacy external path keeps its `EnvBackend` face until the external cutover.
 
 One policy tick is:
 
@@ -390,7 +392,9 @@ The reset order is locked: the runner finalizes the due set, runs optional
 `before_reset` state writers, calls the canonical `backend.on_reset`, runs the
 components' `on_reset` hooks, then clears runner-owned per-episode values.  A
 component that needs derived state after its own pre-reset writes calls
-`backend.on_reset(ctx.env_ids)` itself.
+`backend.on_reset(ctx.env_ids)` itself.  The sync build's reset writer restores
+the declared spawn and q0 through the backend, preserving the world_base-removed
+N1 reset semantics.
 
 Every hook receives one `RunnerContext` whose closed field set is `backend`,
 `value_store`, `tick`, `env_ids`, `component_count` and an optional debug

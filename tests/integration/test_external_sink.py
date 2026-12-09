@@ -298,7 +298,7 @@ def test_custom_sink_terminal_ends_env_and_resets(tmp_path: Path) -> None:
         assert sink.drain_calls == 1
         assert sink.episode_end_calls == 1
         assert sink.episode_env_ids == [(0,)]
-        assert first.reset_env_ids.tolist() == [0]
+        assert list(first.reset_env_ids) == [0]
         assert sink.step_times[0] > 0.0
         first_episode_id = sink.step_episode_ids[0]
 
@@ -336,13 +336,13 @@ def test_manual_terminate_and_reset_on_the_output_runner(tmp_path: Path) -> None
         runner = run.runner
 
         first = runner.tick(actions_override=_zero_actions(0))
-        assert first.reset_env_ids.numel() == 0
+        assert first.reset_env_ids == ()
         terminated = Termination(
             EpisodeOutcome.MANUAL, "custom.manual_stop", TerminationSource.CUSTOM
         )
         ended = runner.terminate([0], {0: terminated}, reset=False)
 
-        assert ended.reset_env_ids.tolist() == [0]
+        assert list(ended.reset_env_ids) == [0]
         assert sink.episode_end_calls == 1
         assert sink.reset_calls == []
         assert runner.ticks_done == 1
@@ -350,7 +350,7 @@ def test_manual_terminate_and_reset_on_the_output_runner(tmp_path: Path) -> None
             runner.tick(actions_override=_zero_actions(1))
 
         reopened = runner.reset([0])
-        assert reopened.reset_env_ids.tolist() == [0]
+        assert list(reopened.reset_env_ids) == [0]
         assert sink.reset_calls == [[0]]
         runner.tick(actions_override=_zero_actions(1))
         assert runner.ticks_done == 2

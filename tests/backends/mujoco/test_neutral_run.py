@@ -5,9 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from unigym.actuators.ir import ActuationGroup
-from unigym.env.neutral import NeutralEnv
+from unigym.backend_contract import Backend
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
+from unigym.runner.sync import ComponentRunner
 from unigym.scenes.scene_ir import Scene
 from unigym.world import World
 
@@ -66,7 +67,7 @@ def _config() -> dict[str, object]:
     }
 
 
-def test_mujoco_run_builds_a_neutral_env() -> None:
+def test_mujoco_run_builds_a_component_backend() -> None:
     run = Run(
         _config(),
         world=World.inline(Scene(name="empty")),
@@ -75,11 +76,14 @@ def test_mujoco_run_builds_a_neutral_env() -> None:
         inspect=True,
     )
     try:
-        env = run.build().env
-        assert isinstance(env, NeutralEnv)
-        assert env.num_envs == 1
-        assert env.step_dt == 0.02
-        assert dict(env.articulations) == {"tiny": env.articulations["tiny"]}
+        built = run.build()
+        backend = built.env
+        assert isinstance(backend, Backend)
+        assert built.backend is backend
+        assert backend.settings.num_envs == 1
+        assert backend.settings.physics_dt == 0.005
+        assert tuple(backend.articulations) == ("tiny",)
+        assert isinstance(built.runner, ComponentRunner)
     finally:
         run.close()
 

@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import pytest
 
 from unigym.backend_contract import BackendClosedError
 from unigym.components import RESET_DUE_VALUE, RunnerContext
 from unigym.runner.base import ComponentStepResult
+from unigym.runtime.actions import NamedAction
 from unigym.runner.sync import ComponentRunner
 
-from tests._support.fakes.backend_contract import FakeSceneBackend
+from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
 
 _ResetLogEntry = tuple[str, int | tuple[int, ...] | None]
 
@@ -144,6 +145,36 @@ class _ReentrantProbe(_Probe):
         if self.runner is None:
             raise AssertionError("runner not bound")
         self.runner.tick()
+
+
+class _OverrideProbe(_Probe):
+    """The action owner that accepts caller-supplied tick actions."""
+
+    def __init__(self, actions: list[tuple[NamedAction, ...]]) -> None:
+        super().__init__("override")
+        self.actions = actions
+
+    def before_substep(self, ctx: RunnerContext) -> None:
+        del ctx
+
+    def on_tick_override(self, ctx: RunnerContext, actions: Sequence[NamedAction]) -> None:
+        self.ticks.append(ctx.tick)
+        self.actions.append(tuple(actions))
+
+
+class _DueProbe(_Probe):
+    """A component that requests one extra due id after after_step."""
+
+    def __init__(self) -> None:
+        super().__init__("due", phase="after_step")
+        self.requests = 0
+
+    def on_tick(self, ctx: RunnerContext) -> None:
+        super().on_tick(ctx)
+        self.requests += 1
+
+    def due_requests(self) -> tuple[int, ...]:
+        return (1,) if self.requests else ()
 
 
 def test_tick_runs_before_step_then_backend_then_after_step_by_priority() -> None:
@@ -353,3 +384,30 @@ def test_reentrant_tick_is_rejected() -> None:
         runner.tick()
 
     assert runner.ticks_done == 0
+
+
+def test_tick_actions_override_replaces_the_action_owner_hook() -> None:
+    """An explicit action sequence goes through the action owner's override hook."""
+    backend = FakeSceneBackend(num_envs=1)
+    actions: list[tuple[NamedAction, ...]] = []
+    owner = _OverrideProbe(actions)
+    runner = ComponentRunner(backend, [owner], total_steps=1)
+    supplied = (NamedAction.zeros(1, ARTICULATION_NAME, JOINT_NAMES, "torque"),)
+
+    result = runner.tick(actions_override=supplied)
+
+    assert result.t == 0
+    assert owner.ticks == [0]
+    assert actions == [supplied]
+
+
+def test_due_requests_merge_into_the_tick_reset_selection() -> None:
+    """A component's post-step due request resets the named envs this tick."""
+    backend = FakeSceneBackend(num_envs=2)
+    probe = _DueProbe()
+    runner = ComponentRunner(backend, [probe], total_steps=1)
+
+    result = runner.tick()
+
+    assert result.reset_env_ids == (1,)
+    assert backend.contact_cache_epoch == 0

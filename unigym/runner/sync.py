@@ -40,14 +40,17 @@ import torch
 from unigym.backend_contract import Backend
 from unigym.components.base import (
     RESET_DUE_VALUE,
+    ActionOverride,
     BeforeReset,
     Component,
     ComponentHook,
     ComponentRegistry,
     ComponentTrace,
+    DueRequest,
     RunnerContext,
     StopRequest,
     SubstepControl,
+    TerminateNotice,
 )
 from unigym.core.episode_termination import (
     EpisodeOutcome,
@@ -1309,6 +1312,8 @@ class ComponentRunner:
         reset_mask_fn: Callable[[], Sequence[int]] | None = None,
         auto_reset: bool = True,
         stop_when: Callable[[], bool] | None = None,
+        run_identity: RunIdentity | None = None,
+        sink: Sink | None = None,
         trace_limit: int | None = None,
     ) -> None:
         if not isinstance(backend, Backend):
@@ -1353,11 +1358,14 @@ class ComponentRunner:
         self.reset_mask_fn = reset_mask_fn
         self.auto_reset = auto_reset
         self.stop_when = stop_when
+        self.run_identity = run_identity
+        self.sink = sink
         self._trace = None if trace_limit is None else ComponentTrace(trace_limit)
         self._tick = 0
         self._started = False
         self._closed = False
         self._busy = False
+        self._closed_envs: set[int] = set()
 
     @property
     def ticks_done(self) -> int:
@@ -1377,19 +1385,53 @@ class ComponentRunner:
         finally:
             self._busy = False
 
-    def tick(self) -> ComponentStepResult:
-        """Advance exactly one policy tick and return its values-centric result."""
+    def tick(
+        self,
+        actions_override: Sequence[NamedAction] | None = None,
+    ) -> ComponentStepResult:
+        """Advance exactly one policy tick and return its values-centric result.
+
+        ``actions_override`` is the transitional external-driver seam: when
+        supplied, the single action-owning component lowers and writes those
+        actions instead of pulling them from its configured source.  Every
+        other phase keeps its normal order.
+        """
         self._enter("tick")
         try:
             self._start_initial_reset()
+            closed_ids = sorted(self._closed_envs)
+            if closed_ids:
+                raise RuntimeError(
+                    f"cannot tick: env ids {closed_ids} are closed; call "
+                    f"reset({closed_ids}) to start a new episode before stepping"
+                )
             t = self._tick
             self.values.begin_tick(t)
             try:
                 all_ids = tuple(range(self.backend.settings.num_envs))
                 ctx = self._make_context(t, all_ids)
-                for component in self.components.phase("before_step"):
-                    self._run_hook(component, "on_tick", component.on_tick, ctx)
                 substep = self.components.before_substep()
+                if actions_override is not None and substep is None:
+                    raise RuntimeError(
+                        "actions_override requires the single action component that "
+                        "owns before_substep"
+                    )
+                for component in self.components.phase("before_step"):
+                    if actions_override is not None and component is substep:
+                        override_owner = (
+                            component if isinstance(component, ActionOverride) else None
+                        )
+                        if override_owner is None:
+                            raise TypeError("the substep owner does not implement ActionOverride")
+                        override_call = override_owner.on_tick_override
+                        self._run_hook(
+                            component,
+                            "on_tick",
+                            lambda hook_ctx: override_call(hook_ctx, actions_override),
+                            ctx,
+                        )
+                    else:
+                        self._run_hook(component, "on_tick", component.on_tick, ctx)
                 for _ in range(self.decimation):
                     if substep is not None:
                         if not isinstance(substep, SubstepControl):
@@ -1404,15 +1446,13 @@ class ComponentRunner:
                         )
                     self.backend.step(1)
                 due = self._decide_due()
-                if due:
-                    self.values.emit(
-                        _RESET_DUE_OWNER,
-                        RESET_DUE_VALUE,
-                        {"env_ids": list(due), "tick": t},
-                        env_ids=due,
-                    )
+                self._emit_due(due, t)
                 for component in self.components.phase("after_step"):
                     self._run_hook(component, "on_tick", component.on_tick, ctx)
+                merged = self._merge_due(due)
+                if merged != due:
+                    due = merged
+                    self._emit_due(due, t)
                 if due and self.auto_reset:
                     self._run_reset(due, t)
                 self._tick = t + 1
@@ -1455,11 +1495,67 @@ class ComponentRunner:
             self.values.begin_tick(self._tick)
             try:
                 if ids:
+                    self._closed_envs.difference_update(ids)
                     self._run_reset(ids, self._tick)
             finally:
                 self.values.end_tick()
             return ComponentStepResult(
                 t=self._tick,
+                values=self.values.snapshot_envelopes(),
+                reset_env_ids=ids,
+            )
+        finally:
+            self._busy = False
+
+    def terminate(
+        self,
+        env_ids: int | Sequence[int] | torch.Tensor,
+        terminations: Mapping[int, Termination],
+        *,
+        reset: bool,
+    ) -> ComponentStepResult:
+        """End the named episodes through the transitional explicit boundary."""
+        if not isinstance(reset, bool):
+            raise TypeError(f"terminate reset must be a bool, got {reset!r}")
+        ids = self._normalize_ids(env_ids, none_means_all=False)
+        if not ids:
+            raise ValueError("terminate env_ids must name at least one env")
+        closed_ids = sorted(self._closed_envs.intersection(ids))
+        if closed_ids:
+            raise ValueError(
+                f"terminate env ids {closed_ids} are already closed; "
+                f"call reset({closed_ids}) before terminating them again"
+            )
+        requested = set(ids)
+        if set(terminations) != requested:
+            raise ValueError(
+                "terminate terminations keys must match env_ids exactly: "
+                f"missing {sorted(requested - set(terminations))}, "
+                f"unexpected {sorted(set(terminations) - requested)}"
+            )
+        self._enter("terminate")
+        try:
+            self._start_initial_reset()
+            t = self._tick
+            self.values.begin_tick(t)
+            try:
+                ctx = self._make_context(t, ids)
+                for component in self.components.lifecycle():
+                    if isinstance(component, TerminateNotice):
+                        self._run_hook(
+                            component,
+                            "on_reset",
+                            component.on_terminate,
+                            ctx,
+                        )
+                if reset:
+                    self._run_reset(ids, t)
+                else:
+                    self._closed_envs.update(ids)
+            finally:
+                self.values.end_tick()
+            return ComponentStepResult(
+                t=t,
                 values=self.values.snapshot_envelopes(),
                 reset_env_ids=ids,
             )
@@ -1568,11 +1664,36 @@ class ComponentRunner:
             self._run_hook(component, "on_reset", component.on_reset, ctx)
         self.values.clear(_RESET_DUE_OWNER)
 
+    def _emit_due(self, due: tuple[int, ...], tick: int) -> None:
+        """Publish the current reset-due event selection for this tick."""
+        if not due:
+            return
+        self.values.emit(
+            _RESET_DUE_OWNER,
+            RESET_DUE_VALUE,
+            {"env_ids": list(due), "tick": tick},
+            env_ids=due,
+        )
+
+    def _merge_due(self, due: tuple[int, ...]) -> tuple[int, ...]:
+        """Merge component due requests into the tick's due selection."""
+        extra: list[int] = []
+        for component in self.components.lifecycle():
+            if isinstance(component, DueRequest):
+                extra.extend(component.due_requests())
+        if not extra:
+            return due
+        return self._normalize_ids(
+            tuple(sorted(set(due) | set(extra))),
+            none_means_all=False,
+        )
+
     def _decide_due(self) -> tuple[int, ...]:
         """Apply the temporary runner-owned reset policy.
 
-        The reset mask is the only due source in this slice; conditions and
-        reset components replace it in C9.
+        The reset mask is the only runner-owned due source in this slice;
+        transitional output components may add due ids after their hook.
+        Conditions and reset components replace this in C9.
         """
         if self.reset_mask_fn is None:
             return ()

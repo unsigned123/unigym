@@ -11,12 +11,11 @@ if TYPE_CHECKING:
 
     from unigym._typing import JsonValue
     from unigym.adapters.base import Adapter
+    from unigym.backend_contract import Backend
     from unigym.sink import Sink
     from unigym.run.spec import RunConfig
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.bridge import Bridge, MetricsSource
-
-    from ._shared import RunEnv
 
 
 class _WiringBundle(TypedDict):
@@ -25,40 +24,48 @@ class _WiringBundle(TypedDict):
     stop_when: Callable[[], bool]
 
 
+class _BackendStepClock:
+    """The narrow metrics step clock over a neutral backend."""
+
+    def __init__(self, step_dt: float) -> None:
+        self.step_dt = float(step_dt)
+
+
 def _build_bridge_and_wiring(
     spec: RunConfig,
     cfg: dict[str, JsonValue],
     bridge_config: BridgeConfig,
     backend_label: str,
-    env: RunEnv,
+    backend: Backend | None,
     adapter: Adapter,
     out_dir: str,
     metrics_source: MetricsSource | None,
     sink: Sink,
     stop_when: Callable[[], bool] | None,
     num_envs: int,
+    *,
     sync: SyncConfig,
+    observation_keys: tuple[str, ...] = (),
+    step_dt: float | None = None,
 ) -> _WiringBundle:
     """Step 6: bridge + runtime attach."""
     del backend_label, sync, num_envs
     from unigym.runner.sinks import FanOutSink
 
-    from unigym.runtime.metrics import StepClock
-
-    step_clock = env if isinstance(env, StepClock) else None
+    step_clock = None if step_dt is None else _BackendStepClock(step_dt=step_dt)
     bridge = build_bridge(
         bridge_config,
         run_name=spec.run_name,
         config_path=spec.config_path,
         out_dir=out_dir,
-        observation_keys=env.obs.schema.record_keys(),
+        observation_keys=observation_keys,
         config_doc=cfg,
         metrics_source=metrics_source,
         env=step_clock,
     )
     from unigym.console import attach as attach_console
 
-    attach_console(bridge, env=env, adapter=adapter, out_dir=out_dir)
+    attach_console(bridge, env=backend, adapter=adapter, out_dir=out_dir)
     from unigym.runtime.freeze import attach as attach_freeze
 
     attach_freeze(bridge, adapter)

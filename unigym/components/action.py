@@ -30,7 +30,7 @@ import numpy as np
 import torch
 
 from unigym.backend_contract import Backend, CapabilityNotSupported, EnvIds
-from unigym.components.base import RunnerContext
+from unigym.components.base import ComponentPhase, RunnerContext
 from unigym.runtime.action_routing import JointActionIndex
 from unigym.runtime.actions import (
     NamedAction,
@@ -209,7 +209,7 @@ class ControlActionComponent:
     """
 
     name = "action"
-    phase = "before_step"
+    phase: ComponentPhase = "before_step"
     priority = 0
 
     def __init__(
@@ -265,6 +265,17 @@ class ControlActionComponent:
                     f"for joints {missing}"
                 )
         self._targets: dict[ControlKey, np.ndarray] | None = None
+        self._actions: Sequence[NamedAction] | None = None
+
+    @property
+    def last_targets(self) -> Mapping[ControlKey, np.ndarray] | None:
+        """The lowered native targets of the most recent tick, if any."""
+        return self._targets
+
+    @property
+    def last_actions(self) -> Sequence[NamedAction] | None:
+        """The joint-addressed actions of the most recent tick, if any."""
+        return self._actions
 
     def on_tick(self, ctx: RunnerContext) -> None:
         """Lower this tick's actions, write targets and publish action values."""
@@ -283,8 +294,44 @@ class ControlActionComponent:
                 num_envs=num_envs,
             )
         actions = self._source.postprocess(raw, ctx)
+        self._apply(ctx, raw, command, actions)
+
+    def on_tick_override(
+        self,
+        ctx: RunnerContext,
+        actions: Sequence[NamedAction],
+    ) -> None:
+        """Lower and write caller-supplied actions for this tick.
+
+        This is the transitional external-driver seam: no action source is
+        consulted, ``action/raw`` is cleared, and the authoring projection is
+        still published for output consumers.
+        """
+        if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
+            raise TypeError(
+                "ActionComponent override actions must be a Sequence[NamedAction], "
+                f"got {type(actions).__name__}"
+            )
+        for entry in actions:
+            if not isinstance(entry, NamedAction):
+                raise TypeError(
+                    "ActionComponent override entries must be NamedAction, "
+                    f"got {type(entry).__name__}"
+                )
+        self._require_capabilities(ctx.backend)
+        self._apply(ctx, None, None, actions)
+
+    def _apply(
+        self,
+        ctx: RunnerContext,
+        raw: torch.Tensor | None,
+        command: torch.Tensor | None,
+        actions: Sequence[NamedAction],
+    ) -> None:
+        """Lower, write and publish one tick's already-selected actions."""
         targets = self._lower(ctx, actions)
         self._targets = targets
+        self._actions = tuple(actions)
         self._write_native_targets(ctx, targets)
         if self._has_software_pd:
             self._write_software_pd(ctx, targets)
@@ -305,6 +352,7 @@ class ControlActionComponent:
     def on_reset(self, ctx: RunnerContext) -> None:
         """Clear the source's per-episode action state."""
         self._targets = None
+        self._actions = None
         self._source.on_reset(ctx)
 
     def on_close(self, ctx: RunnerContext) -> None:

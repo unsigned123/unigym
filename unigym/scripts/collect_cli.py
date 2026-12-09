@@ -319,12 +319,14 @@ def main():
 
     # the only construction point: spec -> live session
     from unigym.run._build import build_run
-    from unigym.runner.sync import SyncRunner
+    from unigym.runner.sync import ComponentRunner
 
     run = build_run(spec, sync)
     engine = run.runner
-    if not isinstance(engine, SyncRunner):
-        raise RuntimeError(f"collect_cli built {type(engine).__name__}, expected the sync runner")
+    if not isinstance(engine, ComponentRunner):
+        raise RuntimeError(
+            f"collect_cli built {type(engine).__name__}, expected the component runner"
+        )
     try:
         engine.run(stop_when=engine.stop_when)
     finally:
