@@ -164,6 +164,14 @@ def test_registry_without_a_substep_component_reports_an_empty_tuple() -> None:
     assert registry.before_substep_components() == ()
 
 
+def test_before_substep_on_after_step_component_is_rejected() -> None:
+    """A substep hook on an after_step component is never silently ignored."""
+    misfit = _SubstepComponent("misfit", phase="after_step")
+
+    with pytest.raises(ValueError, match="before_substep"):
+        ComponentRegistry([misfit])
+
+
 def test_empty_registry_is_valid() -> None:
     """A registry with no components is empty, not an error."""
     registry = ComponentRegistry([])
