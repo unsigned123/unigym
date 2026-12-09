@@ -653,7 +653,7 @@ def _build_external_runner(primary: _PrimaryBuild) -> Runner:
         output_dir=None,
         run_dir=None,
     )
-    pipeline, feed = build_external_pipeline(
+    pipeline, action = build_external_pipeline(
         articulations=primary.articulations,
         controls=primary.controls,
         action_groups=primary.effective_groups,
@@ -662,7 +662,7 @@ def _build_external_runner(primary: _PrimaryBuild) -> Runner:
         pd_gains=primary.pd_gains,
         external_components=external_components,
     )
-    return ExternalRunner(primary.backend, pipeline, action_feed=feed, values=values)
+    return ExternalRunner(primary.backend, pipeline, action_component=action, values=values)
 
 
 def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:

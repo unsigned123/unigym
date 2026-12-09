@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from unigym.backend_contract import Backend
-from unigym.components.action import CallerActionFeed, ControlActionComponent
+from unigym.components.action import CallerActionComponent
 from unigym.components.adapter import AdapterComponent, AdapterObservationComponent
 from unigym.components.base import Component, ComponentPhase, RunnerContext
 from unigym.components.condition import ConditionComponent
@@ -322,16 +322,13 @@ def build_external_pipeline(
     decimation: int,
     pd_gains: Mapping[tuple[str, str], tuple[float, float]],
     external_components: Sequence[Component] = (),
-) -> tuple[tuple[Component, ...], CallerActionFeed]:
-    """Build the no-output stack and its caller action feed."""
-    feed = CallerActionFeed()
-    action = ControlActionComponent(
+) -> tuple[tuple[Component, ...], CallerActionComponent]:
+    """Build the no-output stack and its caller action component."""
+    action = CallerActionComponent(
         controls={(control.articulation, control.name): control for control in controls},
         action_groups=action_groups,
-        source=feed,
-        command_source=feed,
         decimation=decimation,
         pd_gains=pd_gains,
     )
     reset = ResetComponent(articulations=articulations)
-    return (reset, action, observation_component, *external_components), feed
+    return (reset, action, observation_component, *external_components), action

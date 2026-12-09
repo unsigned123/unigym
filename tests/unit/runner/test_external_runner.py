@@ -43,7 +43,7 @@ def _runner(backend: FakeSceneBackend | None = None, **kwargs) -> ExternalRunner
         full_joint_names={ARTICULATION_NAME: JOINT_NAMES},
         policy_joint_names={ARTICULATION_NAME: JOINT_NAMES},
     )
-    components, feed = build_external_pipeline(
+    components, action = build_external_pipeline(
         articulations={ARTICULATION_NAME: runtime},
         controls=(control,),
         action_groups=(),
@@ -56,7 +56,7 @@ def _runner(backend: FakeSceneBackend | None = None, **kwargs) -> ExternalRunner
         decimation=1,
         pd_gains={},
     )
-    return ExternalRunner(backend, components, action_feed=feed, **kwargs)
+    return ExternalRunner(backend, components, action_component=action, **kwargs)
 
 
 def _actions(value: float = 0.0, num_envs: int = 1) -> tuple[NamedAction, ...]:
@@ -98,6 +98,13 @@ def test_external_runner_has_no_policy_or_output_stack() -> None:
             assert not hasattr(runner, forbidden), forbidden
     finally:
         runner.close()
+
+
+def test_external_runner_requires_the_caller_action_component() -> None:
+    """The constructor rejects any other component type for action_component."""
+    backend = FakeSceneBackend()
+    with pytest.raises(TypeError, match="action_component"):
+        ExternalRunner(backend, (), action_component=backend)
 
 
 def test_step_publishes_the_caller_command() -> None:
@@ -232,7 +239,7 @@ def test_run_drives_action_fn_until_stop_and_has_no_output_summary() -> None:
         runner.close()
 
 
-def test_tick_sets_and_clears_the_caller_feed() -> None:
+def test_tick_sets_and_clears_the_caller_component() -> None:
     """A one-shot tick action does not leak into a later tick."""
     runner = _runner()
     try:
@@ -274,7 +281,7 @@ class _CapabilityProbe:
         del ctx
 
 
-def test_external_v2_control_capabilities_run_through_the_feed() -> None:
+def test_external_v2_control_capabilities_run_through_the_caller_component() -> None:
     """Substep/reset hooks and typed requests are available to external v2 code."""
     backend = FakeSceneBackend()
     control = ControlRuntime(
@@ -302,7 +309,7 @@ def test_external_v2_control_capabilities_run_through_the_feed() -> None:
         policy_joint_names={ARTICULATION_NAME: JOINT_NAMES},
     )
     probe = _CapabilityProbe()
-    components, feed = build_external_pipeline(
+    components, action = build_external_pipeline(
         articulations={ARTICULATION_NAME: runtime},
         controls=(control,),
         action_groups=(),
@@ -316,7 +323,7 @@ def test_external_v2_control_capabilities_run_through_the_feed() -> None:
         pd_gains={},
         external_components=(probe,),
     )
-    runner = ExternalRunner(backend, components, action_feed=feed)
+    runner = ExternalRunner(backend, components, action_component=action)
     try:
         result = runner.step(_actions(0.1))
         assert result.reset_env_ids == (0,)

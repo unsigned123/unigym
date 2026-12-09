@@ -7,7 +7,7 @@ output directory: the caller owns the command, the reset decision and every
 output.
 
 :meth:`step` supplies a ``Sequence[NamedAction]`` (and an optional command) to
-the action owner's override hook, then advances exactly one component tick.  It
+the caller action component, then advances exactly one component tick.  It
 never auto-resets due rows and never evaluates termination.
 """
 
@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, TypeAlias
 import torch
 
 from unigym.backend_contract import Backend
-from unigym.components.action import CallerActionFeed
+from unigym.components.action import CallerActionComponent
 from unigym.components.base import Component
 from unigym.runner.base import ComponentStepResult
 from unigym.runner.sync import ComponentRunner
@@ -44,17 +44,17 @@ class ExternalRunner:
         backend: Backend,
         components: Sequence[Component],
         *,
-        action_feed: CallerActionFeed,
+        action_component: CallerActionComponent,
         action_fn: ActionFn | None = None,
         values: ValueStore | None = None,
         run_dir: str | None = None,
     ) -> None:
-        if not isinstance(action_feed, CallerActionFeed):
+        if not isinstance(action_component, CallerActionComponent):
             raise TypeError(
-                "ExternalRunner action_feed must be a CallerActionFeed, got "
-                f"{type(action_feed).__name__}"
+                "ExternalRunner action_component must be a CallerActionComponent, got "
+                f"{type(action_component).__name__}"
             )
-        self._feed = action_feed
+        self._action_component = action_component
         self._runner = ComponentRunner(
             backend,
             components,
@@ -83,11 +83,11 @@ class ExternalRunner:
         command: torch.Tensor | None = None,
     ) -> ComponentStepResult:
         """Advance one policy tick with caller-supplied named actions."""
-        self._feed.set(actions, command)
+        self._action_component.set(actions, command)
         try:
             return self._runner.tick()
         finally:
-            self._feed.clear()
+            self._action_component.clear()
 
     def tick(
         self,
