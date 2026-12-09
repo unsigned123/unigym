@@ -9,6 +9,11 @@ imported here.
 
 from __future__ import annotations
 
+from .action_write import (
+    ActionTrace,
+    ActionWriteMethod,
+    ActionWriteStamp,
+)
 from .base import (
     ActionOverride,
     BeforeReset,
@@ -42,6 +47,9 @@ from .spec import (
 
 __all__ = [
     "ActionOverride",
+    "ActionTrace",
+    "ActionWriteMethod",
+    "ActionWriteStamp",
     "BeforeReset",
     "COMPONENT_API",
     "CORE_COMPONENT_NAMES",
