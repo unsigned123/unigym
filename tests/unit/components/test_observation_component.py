@@ -25,6 +25,7 @@ from unigym.observation import (
 from unigym.values import ValueStore
 
 from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
+from tests._support.action_writer import bound_action_writer
 
 ROBOT = (ARTICULATION_NAME,)
 
@@ -48,6 +49,7 @@ def _context(backend: FakeSceneBackend, store: ValueStore, tick: int = 0) -> Run
     return RunnerContext(
         backend=backend,
         value_store=store,
+        action_writer=bound_action_writer(backend),
         tick=tick,
         env_ids=tuple(range(backend.settings.num_envs)),
         component_count=2,

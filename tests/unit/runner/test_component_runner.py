@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+import numpy as np
 import pytest
 
 from unigym.backend_contract import BackendClosedError
@@ -75,7 +76,20 @@ class _SubstepProbe(_Probe):
 
     def before_substep(self, ctx: RunnerContext) -> None:
         self.substeps += 1
-        self._log.append("before_substep")
+        self._log.append(f"before_substep:{self.name}")
+
+
+class _WritingProbe(_Probe):
+    """A before_step component that writes one guarded action target."""
+
+    def on_tick(self, ctx: RunnerContext) -> None:
+        super().on_tick(ctx)
+        ctx.action_writer.write_native_joint_position_target(
+            None,
+            ARTICULATION_NAME,
+            JOINT_NAMES,
+            np.zeros((ctx.backend.settings.num_envs, len(JOINT_NAMES)), dtype=np.float64),
+        )
 
 
 class _BoomProbe(_Probe):
@@ -243,11 +257,11 @@ def test_before_substep_runs_before_each_decimation_step() -> None:
 
     assert log == [
         "before_step:control",
-        "before_substep",
+        "before_substep:control",
         "backend.step",
-        "before_substep",
+        "before_substep:control",
         "backend.step",
-        "before_substep",
+        "before_substep:control",
         "backend.step",
     ]
     assert control.substeps == 3
@@ -474,3 +488,43 @@ def test_due_requests_merge_into_the_tick_reset_selection() -> None:
 
     assert result.reset_env_ids == (1,)
     assert backend.contact_cache_epoch == 0
+
+
+def test_runner_binds_the_action_writer_and_records_the_trace() -> None:
+    """A component write goes through the runner-bound guarded writer."""
+    backend = FakeSceneBackend(num_envs=1)
+    probe = _WritingProbe("writer")
+    runner = ComponentRunner(backend, [probe], total_steps=1, trace_limit=8)
+
+    runner.tick()
+
+    assert runner.action_trace is not None
+    stamps = runner.action_trace.stamps
+    assert len(stamps) == 1
+    assert stamps[0].component == "writer"
+    assert stamps[0].result == "ok"
+
+
+def test_multiple_substep_components_run_in_priority_order_before_each_step() -> None:
+    """Every substep writer runs in execution order before each engine step."""
+    log: list[str] = []
+    backend = FakeSceneBackend(num_envs=1, step_hook=lambda: log.append("backend.step"))
+    low = _SubstepProbe("low", log)
+    high = _SubstepProbe("high", log)
+    high.priority = 10
+    runner = ComponentRunner(backend, [low, high], total_steps=1, decimation=2)
+
+    runner.tick()
+
+    assert log == [
+        "before_step:high",
+        "before_step:low",
+        "before_substep:high",
+        "before_substep:low",
+        "backend.step",
+        "before_substep:high",
+        "before_substep:low",
+        "backend.step",
+    ]
+    assert low.substeps == 2
+    assert high.substeps == 2

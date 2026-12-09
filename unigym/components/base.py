@@ -37,6 +37,7 @@ from unigym.values import ValueStore
 if TYPE_CHECKING:
     import torch
 
+    from unigym.components.action_write import ActionTrace, ActionWriter
     from unigym.runtime.actions import NamedAction
 
 __all__ = [
@@ -191,10 +192,12 @@ class RunnerContext:
 
     backend: Backend
     value_store: ValueStore
+    action_writer: ActionWriter
     tick: int
     env_ids: tuple[int, ...]
     component_count: int
     debug_stamps: ComponentTrace | None = None
+    action_trace: ActionTrace | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.backend, Backend):
@@ -205,6 +208,13 @@ class RunnerContext:
             raise TypeError(
                 "RunnerContext.value_store must be a ValueStore, got "
                 f"{type(self.value_store).__name__}"
+            )
+        from unigym.components.action_write import ActionTrace, ActionWriter
+
+        if not isinstance(self.action_writer, ActionWriter):
+            raise TypeError(
+                "RunnerContext.action_writer must implement the ActionWriter protocol, got "
+                f"{type(self.action_writer).__name__}"
             )
         _require_int(self.tick, name="RunnerContext.tick", minimum=0)
         _require_int(self.component_count, name="RunnerContext.component_count", minimum=0)
@@ -227,6 +237,11 @@ class RunnerContext:
             raise TypeError(
                 "RunnerContext.debug_stamps must be a ComponentTrace or None, got "
                 f"{type(self.debug_stamps).__name__}"
+            )
+        if self.action_trace is not None and not isinstance(self.action_trace, ActionTrace):
+            raise TypeError(
+                "RunnerContext.action_trace must be an ActionTrace or None, got "
+                f"{type(self.action_trace).__name__}"
             )
 
 
@@ -521,8 +536,8 @@ class ComponentRegistry:
     order.  The same per-phase order drives the tick loop, ``lifecycle()`` is a
     stable total dependency order for reset, and ``close_order()`` closes
     dependents before dependencies while preserving the historical order when no
-    dependency edges exist.  At most one component may declare
-    ``before_substep``.
+    dependency edges exist.  Every component that declares ``before_substep``
+    is exposed in the same ``before_step`` execution order.
     """
 
     def __init__(self, components: Sequence[Component]) -> None:
@@ -533,7 +548,6 @@ class ComponentRegistry:
             )
         seen_names: set[str] = set()
         validated: list[_Entry] = []
-        substep_component: Component | None = None
         for registration_index, component in enumerate(components):
             _validate_component(component)
             if component.name in seen_names:
@@ -542,13 +556,6 @@ class ComponentRegistry:
                     f"index {registration_index}"
                 )
             seen_names.add(component.name)
-            if callable(getattr(component, "before_substep", None)):
-                if substep_component is not None:
-                    raise ValueError(
-                        "at most one component may declare before_substep; "
-                        f"got {substep_component.name!r} and {component.name!r}"
-                    )
-                substep_component = component
             validated.append((registration_index, component, _component_requires(component)))
 
         by_name = {entry[1].name: entry for entry in validated}
@@ -575,7 +582,11 @@ class ComponentRegistry:
         }
         self._ordered = _global_order(validated)
         self._closing = _closing_order(validated)
-        self._before_substep_component = substep_component
+        self._substeps = tuple(
+            component
+            for component in self._before
+            if callable(getattr(component, "before_substep", None))
+        )
 
     def phase(self, phase: ComponentPhase) -> tuple[Component, ...]:
         """Return the phase's components in stable dependency/priority order."""
@@ -598,9 +609,9 @@ class ComponentRegistry:
         """Return every component dependents-first for close."""
         return self._closing
 
-    def before_substep(self) -> Component | None:
-        """Return the single component that declares ``before_substep``, if any."""
-        return self._before_substep_component
+    def before_substep_components(self) -> tuple[Component, ...]:
+        """Return every ``before_substep`` component in execution order."""
+        return self._substeps
 
     def before_reset(self) -> tuple[Component, ...]:
         """Return the pre-reset writers in shared lifecycle order."""

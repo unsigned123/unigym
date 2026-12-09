@@ -25,6 +25,7 @@ from unigym.runtime.controllers import ControlRuntime, ResolvedControl
 from unigym.values import ValueStore
 
 from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
+from tests._support.action_writer import bound_action_writer
 
 OBS_JOINT = f"articulation/{ARTICULATION_NAME}/joint_pos"
 OBS_POS = f"articulation/{ARTICULATION_NAME}/base_pos_w"
@@ -73,6 +74,7 @@ def _context(backend: FakeSceneBackend, store: ValueStore, tick: int) -> RunnerC
     return RunnerContext(
         backend=backend,
         value_store=store,
+        action_writer=bound_action_writer(backend),
         tick=tick,
         env_ids=tuple(range(backend.settings.num_envs)),
         component_count=3,

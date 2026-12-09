@@ -27,6 +27,14 @@ import numpy as np
 import torch
 
 from unigym.backend_contract import Backend
+from unigym.components.action_write import (
+    ActionTrace,
+    ActionWriteHook,
+    ActionWritePolicy,
+    ActionWriteRecorder,
+    ActionWriter,
+    BoundActionWriter,
+)
 from unigym.components.base import (
     RESET_DUE_VALUE,
     ActionOverride,
@@ -85,6 +93,7 @@ class ComponentRunner:
         stop_when: Callable[[], bool] | None = None,
         run_identity: RunIdentity | None = None,
         trace_limit: int | None = None,
+        action_write_policy: ActionWritePolicy = "last_wins",
     ) -> None:
         if not isinstance(backend, Backend):
             raise TypeError(
@@ -127,6 +136,13 @@ class ComponentRunner:
         self.stop_when = stop_when
         self.run_identity = run_identity
         self._trace = None if trace_limit is None else ComponentTrace(trace_limit)
+        self._action_trace = None if trace_limit is None else ActionTrace(trace_limit)
+        self._action_recorder = ActionWriteRecorder(
+            backend,
+            policy=action_write_policy,
+            trace=self._action_trace,
+        )
+        self._action_writer: ActionWriter = BoundActionWriter(self._action_recorder)
         self._tick = 0
         self._started = False
         self._closed = False
@@ -142,6 +158,11 @@ class ComponentRunner:
     def trace(self) -> ComponentTrace | None:
         """The optional bounded debug trace, or ``None`` when disabled."""
         return self._trace
+
+    @property
+    def action_trace(self) -> ActionTrace | None:
+        """The optional bounded action-write trace, or ``None`` when disabled."""
+        return self._action_trace
 
     def start(self) -> None:
         """Run the initial reset for every env id exactly once."""
@@ -180,38 +201,40 @@ class ComponentRunner:
                 )
             t = self._tick
             self.values.begin_tick(t)
+            self._action_recorder.begin_tick()
             try:
                 all_ids = tuple(range(self.backend.settings.num_envs))
                 ctx = self._make_context(t, all_ids)
-                substep = self.components.before_substep()
-                if actions_override is not None and substep is None:
-                    raise RuntimeError(
-                        "actions_override requires the single action component that "
-                        "owns before_substep"
-                    )
+                substeps = self.components.before_substep_components()
+                override_owner: ActionOverride | None = None
+                if actions_override is not None:
+                    for candidate in self.components.phase("before_step"):
+                        if isinstance(candidate, ActionOverride):
+                            override_owner = candidate
+                            break
+                    if override_owner is None:
+                        raise RuntimeError(
+                            "actions_override requires an action component that "
+                            "implements ActionOverride"
+                        )
                 for component in self.components.phase("before_step"):
-                    if actions_override is not None and component is substep:
-                        override_owner = (
-                            component if isinstance(component, ActionOverride) else None
-                        )
-                        if override_owner is None:
-                            raise TypeError("the substep owner does not implement ActionOverride")
-                        override_call = override_owner.on_tick_override
-                        self._run_hook(
-                            component,
-                            "on_tick",
-                            lambda hook_ctx: override_call(
+                    if override_owner is not None and component is override_owner:
+
+                        def _run_override(hook_ctx: RunnerContext) -> None:
+                            if actions_override is None:  # pragma: no cover - checked above
+                                raise RuntimeError("actions_override is required")
+                            override_owner.on_tick_override(
                                 hook_ctx, actions_override, command_override
-                            ),
-                            ctx,
-                        )
+                            )
+
+                        self._run_hook(component, "on_tick", _run_override, ctx)
                     else:
                         self._run_hook(component, "on_tick", component.on_tick, ctx)
                 for _ in range(self.decimation):
-                    if substep is not None:
+                    for substep in substeps:
                         if not isinstance(substep, SubstepControl):
                             raise TypeError(
-                                "registered substep owner does not implement SubstepControl"
+                                "registered substep component does not implement SubstepControl"
                             )
                         self._run_hook(
                             substep,
@@ -267,6 +290,7 @@ class ComponentRunner:
             self._start_initial_reset()
             ids = self._normalize_ids(env_ids, none_means_all=True)
             self.values.begin_tick(self._tick)
+            self._action_recorder.begin_tick()
             try:
                 if ids:
                     self._closed_envs.difference_update(ids)
@@ -312,6 +336,7 @@ class ComponentRunner:
             self._start_initial_reset()
             t = self._tick
             self.values.begin_tick(t)
+            self._action_recorder.begin_tick()
             try:
                 ctx = self._make_context(t, ids)
                 for component in self.components.lifecycle():
@@ -381,6 +406,7 @@ class ComponentRunner:
             return
         ids = tuple(range(self.backend.settings.num_envs))
         self.values.begin_tick(self._tick)
+        self._action_recorder.begin_tick()
         try:
             self._run_reset(ids, self._tick)
         finally:
@@ -392,10 +418,12 @@ class ComponentRunner:
         return RunnerContext(
             backend=self.backend,
             value_store=self.values,
+            action_writer=self._action_writer,
             tick=tick,
             env_ids=env_ids,
             component_count=len(self.components),
             debug_stamps=self._trace,
+            action_trace=self._action_trace,
         )
 
     def _run_hook(
@@ -406,28 +434,38 @@ class ComponentRunner:
         ctx: RunnerContext,
     ) -> None:
         """Run one synchronous hook and record its debug stamp, if enabled."""
+        binding_hook: ActionWriteHook | None = None
+        if hook == "on_tick":
+            binding_hook = "on_tick"
+        elif hook == "before_substep":
+            binding_hook = "before_substep"
+        if binding_hook is not None:
+            self._action_recorder.bind(component.name, ctx.tick, binding_hook, component.phase)
         trace = self._trace
-        if trace is None:
-            callback(ctx)
-            return
         try:
             callback(ctx)
         except BaseException:
-            trace.record(
-                component=component.name,
-                phase=component.phase,
-                hook=hook,
-                tick=ctx.tick,
-                result="error",
-            )
+            if trace is not None:
+                trace.record(
+                    component=component.name,
+                    phase=component.phase,
+                    hook=hook,
+                    tick=ctx.tick,
+                    result="error",
+                )
             raise
-        trace.record(
-            component=component.name,
-            phase=component.phase,
-            hook=hook,
-            tick=ctx.tick,
-            result="ok",
-        )
+        else:
+            if trace is not None:
+                trace.record(
+                    component=component.name,
+                    phase=component.phase,
+                    hook=hook,
+                    tick=ctx.tick,
+                    result="ok",
+                )
+        finally:
+            if binding_hook is not None:
+                self._action_recorder.unbind()
 
     def _run_reset(self, env_ids: tuple[int, ...], tick: int) -> None:
         """Run the locked reset order for one final env-id selection."""

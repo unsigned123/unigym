@@ -10,6 +10,7 @@ from unigym.components.reset import ResetComponent
 from unigym.runtime.controllers import ArticulationRuntime
 from unigym.values import ValueStore
 
+from tests._support.action_writer import bound_action_writer
 from tests._support.fakes.backend_contract import (
     ARTICULATION_NAME,
     JOINT_NAMES,
@@ -61,6 +62,7 @@ def _context(
     return RunnerContext(
         backend=backend,
         value_store=store,
+        action_writer=bound_action_writer(backend),
         tick=0,
         env_ids=env_ids,
         component_count=1,

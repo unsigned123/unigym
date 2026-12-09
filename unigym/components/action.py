@@ -429,11 +429,11 @@ class ControlActionComponent:
         for key, control in self._controls.items():
             target, ids = self._scoped_rows(ctx, targets[key])
             if control.drive == "position_servo":
-                ctx.backend.write_native_joint_position_target(
+                ctx.action_writer.write_native_joint_position_target(
                     ids, control.articulation, control.joint_names, target
                 )
             elif control.drive == "torque":
-                ctx.backend.write_native_joint_torque_target(
+                ctx.action_writer.write_native_joint_torque_target(
                     ids, control.articulation, control.joint_names, target
                 )
 
@@ -460,7 +460,9 @@ class ControlActionComponent:
                 dtype=np.float64,
             )
             tau = kp[None, :] * (target - q) - kd[None, :] * qd
-            ctx.backend.write_soft_joint_torque(ids, control.articulation, control.joint_names, tau)
+            ctx.action_writer.write_soft_joint_torque(
+                ids, control.articulation, control.joint_names, tau
+            )
 
     def _publish(
         self,

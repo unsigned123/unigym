@@ -145,28 +145,23 @@ def test_non_callable_tick_hook_is_rejected() -> None:
         ComponentRegistry([_NonCallableTick()])
 
 
-def test_at_most_one_component_may_declare_before_substep() -> None:
-    """Only the single action/control owner may drive engine substeps."""
-    with pytest.raises(ValueError, match="before_substep"):
-        ComponentRegistry([_SubstepComponent("first"), _SubstepComponent("second")])
-
-
-def test_single_substep_component_is_exposed_and_counted() -> None:
-    """One substep owner is registered and discoverable."""
-    owner = _SubstepComponent("control")
+def test_multiple_before_substep_components_are_exposed_in_order() -> None:
+    """Every substep writer runs in the same priority/registration order."""
+    first = _SubstepComponent("first", priority=1)
+    second = _SubstepComponent("second", priority=10)
     other = _Component("observe")
 
-    registry = ComponentRegistry([owner, other])
+    registry = ComponentRegistry([first, other, second])
 
-    assert registry.before_substep() is owner
-    assert len(registry) == 2
+    assert _names(registry.before_substep_components()) == ["second", "first"]
+    assert len(registry) == 3
 
 
-def test_registry_without_a_substep_component_reports_none() -> None:
+def test_registry_without_a_substep_component_reports_an_empty_tuple() -> None:
     """The substep hook is optional."""
     registry = ComponentRegistry([_Component("plain")])
 
-    assert registry.before_substep() is None
+    assert registry.before_substep_components() == ()
 
 
 def test_empty_registry_is_valid() -> None:

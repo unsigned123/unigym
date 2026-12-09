@@ -6,9 +6,10 @@ import dataclasses
 
 import pytest
 
-from unigym.components import ComponentTrace, RunnerContext
+from unigym.components import ActionTrace, ComponentTrace, RunnerContext
 from unigym.values import ValueStore
 
+from tests._support.action_writer import bound_action_writer
 from tests._support.fakes.backend_contract import FakeSceneBackend
 
 
@@ -18,10 +19,12 @@ def _context(**overrides: object) -> RunnerContext:
     fields: dict[str, object] = {
         "backend": backend,
         "value_store": store,
+        "action_writer": bound_action_writer(backend),
         "tick": 3,
         "env_ids": (0, 1),
         "component_count": 2,
         "debug_stamps": None,
+        "action_trace": None,
     }
     fields.update(overrides)
     return RunnerContext(**fields)
@@ -29,15 +32,20 @@ def _context(**overrides: object) -> RunnerContext:
 
 def test_context_exposes_the_closed_runtime_field_set() -> None:
     """The context has exactly the documented fields and no smuggled surfaces."""
-    ctx = _context(debug_stamps=ComponentTrace(limit=8))
+    ctx = _context(
+        debug_stamps=ComponentTrace(limit=8),
+        action_trace=ActionTrace(limit=8),
+    )
 
     assert [field.name for field in dataclasses.fields(RunnerContext)] == [
         "backend",
         "value_store",
+        "action_writer",
         "tick",
         "env_ids",
         "component_count",
         "debug_stamps",
+        "action_trace",
     ]
     for forbidden in (
         "adapter",
@@ -116,3 +124,11 @@ def test_context_rejects_a_non_trace_debug_stamps() -> None:
     """The debug stamp channel is a ComponentTrace or None."""
     with pytest.raises(TypeError, match="debug_stamps"):
         _context(debug_stamps=object())
+
+
+def test_context_requires_an_action_writer_and_optional_action_trace() -> None:
+    """The writer facade is always present; the action trace is opt-in."""
+    with pytest.raises(TypeError, match="action_writer"):
+        _context(action_writer=object())
+    with pytest.raises(TypeError, match="action_trace"):
+        _context(action_trace=object())

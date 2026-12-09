@@ -17,6 +17,7 @@ from unigym.runtime.controllers import ControlRuntime
 from unigym.values import ValueStore
 
 from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
+from tests._support.action_writer import bound_action_writer
 
 
 class _RecordingBackend(FakeSceneBackend):
@@ -146,6 +147,7 @@ def _context(
     return RunnerContext(
         backend=backend,
         value_store=store,
+        action_writer=bound_action_writer(backend),
         tick=tick,
         env_ids=tuple(range(backend.settings.num_envs)) if env_ids is None else env_ids,
         component_count=2,
