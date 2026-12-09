@@ -8,7 +8,8 @@ from collections.abc import Sequence
 import numpy as np
 import torch
 
-from unigym.components.action import ControlActionComponent
+from unigym.adapters.base import Adapter
+from unigym.components.adapter import AdapterComponent
 from unigym.components.base import RunnerContext
 from unigym.components.observation import BackendObservationComponent
 from unigym.components.output import (
@@ -34,41 +35,57 @@ OBS_LIN = f"articulation/{ARTICULATION_NAME}/base_lin_vel_b"
 OBS_ANG = f"articulation/{ARTICULATION_NAME}/base_ang_vel_b"
 
 
-class _Source:
-    """A static action source for the pipeline."""
+class _StaticAdapter(Adapter):
+    """A static adapter that returns one scripted action every tick."""
 
-    def __init__(self, raw: torch.Tensor, actions: Sequence[NamedAction]) -> None:
+    def __init__(
+        self,
+        raw: torch.Tensor,
+        actions: Sequence[NamedAction],
+    ) -> None:
         self.raw = raw
         self.actions = tuple(actions)
 
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        del ctx
+    @property
+    def obs_dim(self) -> int:
+        return self.raw.shape[-1]
+
+    @property
+    def control_dt(self) -> float:
+        return 0.01
+
+    def compute_obs(self, obs, env) -> torch.Tensor:
+        del obs, env
         return self.raw
 
-    def postprocess(
-        self,
-        raw: torch.Tensor | None,
-        ctx: RunnerContext,
-    ) -> Sequence[NamedAction]:
-        del raw, ctx
+    def act(self, obs: torch.Tensor | None) -> torch.Tensor:
+        del obs
+        return self.raw
+
+    def postprocess_action(self, raw: torch.Tensor) -> Sequence[NamedAction]:
+        del raw
         return self.actions
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+
+class _CommandPublisher:
+    """Publish the action command value the output test records."""
+
+    name = "action:command"
+    phase = "after_step"
+    priority = 1100
+    requires: tuple[str, ...] = ()
+
+    def __init__(self, command: torch.Tensor) -> None:
+        self._command = command
+
+    def on_tick(self, ctx: RunnerContext) -> None:
+        ctx.value_store.publisher("action").publish(ACTION_COMMAND_VALUE, self._command)
+
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:
         del ctx
-
-
-class _CommandSource:
-    """A static command source for the pipeline."""
-
-    def __init__(self, command: torch.Tensor) -> None:
-        self.command_value = command
-
-    def command(self, ctx: RunnerContext) -> torch.Tensor | None:
-        del ctx
-        return self.command_value
 
 
 def _context(backend: FakeSceneBackend, store: ValueStore, tick: int) -> RunnerContext:
@@ -127,12 +144,13 @@ def test_collect_output_records_the_action_and_observation_pipeline(tmp_path) ->
         joint_names=JOINT_NAMES,
         kind="torque",
     )
-    action_component = ControlActionComponent(
+    adapter = _StaticAdapter(raw, (action,))
+    action_component = AdapterComponent(
+        adapter=adapter,
         controls={(ARTICULATION_NAME, "body"): control},
         action_groups=(group,),
-        source=_Source(raw, (action,)),
-        command_source=_CommandSource(command),
     )
+    command_component = _CommandPublisher(command)
     config = ObservationConfig(
         robot=(ARTICULATION_NAME,),
         command=True,
@@ -179,6 +197,7 @@ def test_collect_output_records_the_action_and_observation_pipeline(tmp_path) ->
         action_component.on_tick(ctx)
         backend.step(1)
         observation_component.on_tick(ctx)
+        command_component.on_tick(ctx)
         output_component.on_tick(ctx)
         store.end_tick()
 

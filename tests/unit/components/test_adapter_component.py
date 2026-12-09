@@ -45,7 +45,7 @@ class _RecordingBackend(FakeSceneBackend):
         self.native_torque.append(np.array(target, copy=True))
 
 
-class _FakeAdapter(Adapter):
+class _ScriptedAdapter(Adapter):
     """A deterministic adapter that records every call it receives."""
 
     def __init__(
@@ -101,7 +101,7 @@ class _FakeAdapter(Adapter):
         self.reset_ids.append(env_ids.clone())
 
 
-class _WrongTypeAdapter(_FakeAdapter):
+class _WrongTypeAdapter(_ScriptedAdapter):
     """An adapter that violates the tensor return contract."""
 
     def act(self, obs: torch.Tensor | None) -> torch.Tensor:
@@ -171,7 +171,7 @@ def test_on_tick_acts_on_the_latest_frame_and_writes_through_the_writer() -> Non
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
     raw = torch.tensor([[0.5, -0.25]], dtype=torch.float32)
-    adapter = _FakeAdapter(raw, (_action(raw),))
+    adapter = _ScriptedAdapter(raw, (_action(raw),))
     component = AdapterComponent(
         adapter=adapter,
         controls={(ARTICULATION_NAME, "body"): _control()},
@@ -193,7 +193,7 @@ def test_on_tick_passes_the_frame_refreshed_after_the_observation_phase() -> Non
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
     raw = torch.tensor([[0.5, -0.25]], dtype=torch.float32)
-    adapter = _FakeAdapter(raw, (_action(raw),))
+    adapter = _ScriptedAdapter(raw, (_action(raw),))
     component = AdapterComponent(
         adapter=adapter,
         controls={(ARTICULATION_NAME, "body"): _control()},
@@ -236,7 +236,7 @@ def test_on_tick_rejects_wrong_raw_shape_before_any_write() -> None:
     """An adapter action with the wrong row count fails before writing."""
     backend = _RecordingBackend(num_envs=2)
     store = ValueStore(num_envs=2, device="cpu")
-    adapter = _FakeAdapter(torch.zeros(1, len(JOINT_NAMES)))
+    adapter = _ScriptedAdapter(torch.zeros(1, len(JOINT_NAMES)))
     component = AdapterComponent(
         adapter=adapter,
         controls={(ARTICULATION_NAME, "body"): _control()},
@@ -251,7 +251,7 @@ def test_on_tick_rejects_wrong_raw_shape_before_any_write() -> None:
 def test_update_observation_computes_each_frame_exactly_once() -> None:
     """compute_obs and compute_obs_collect run once with the produced frame."""
     backend = _RecordingBackend()
-    adapter = _FakeAdapter(torch.zeros(1, len(JOINT_NAMES)))
+    adapter = _ScriptedAdapter(torch.zeros(1, len(JOINT_NAMES)))
     component = AdapterComponent(
         adapter=adapter,
         controls={(ARTICULATION_NAME, "body"): _control()},
@@ -293,7 +293,7 @@ def test_after_reset_clears_lowering_state_and_resets_the_adapter() -> None:
         joint_names=JOINT_NAMES,
         kind="position",
     )
-    adapter = _FakeAdapter(raw, (action,))
+    adapter = _ScriptedAdapter(raw, (action,))
     component = AdapterComponent(
         adapter=adapter,
         controls={(ARTICULATION_NAME, "body"): control},
@@ -315,7 +315,7 @@ def test_adapter_observation_component_publishes_collect_and_refreshes_frames() 
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
     raw = torch.tensor([[0.5, -0.25]], dtype=torch.float32)
-    adapter = _FakeAdapter(raw, (_action(raw),))
+    adapter = _ScriptedAdapter(raw, (_action(raw),))
     action = AdapterComponent(
         adapter=adapter,
         controls={(ARTICULATION_NAME, "body"): _control()},

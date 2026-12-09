@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Protocol, runtime_checkable
 
 import numpy as np
 import torch
@@ -38,58 +37,9 @@ from unigym.runtime.actions import (
 from unigym.runtime.controllers import ControlRuntime, ControlKey
 
 __all__ = [
-    "ActionComponent",
     "ActionLowering",
-    "ActionSource",
     "CallerActionComponent",
-    "CommandSource",
-    "ControlActionComponent",
 ]
-
-
-@runtime_checkable
-class ActionSource(Protocol):
-    """The build-time action source the component pulls actions from.
-
-    ``act`` produces the raw adapter tensor (``None`` before a policy has a
-    frame), ``postprocess`` turns it into joint-addressed actions, and the
-    lifecycle hooks mirror the component ``on_reset``/``on_close`` phases.
-    """
-
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        """Return the raw action tensor for this tick, or ``None``."""
-        ...
-
-    def postprocess(
-        self,
-        raw: torch.Tensor | None,
-        ctx: RunnerContext,
-    ) -> Sequence[NamedAction]:
-        """Turn the raw action into self-describing joint batches."""
-        ...
-
-    def on_reset(self, ctx: RunnerContext) -> None:
-        """Clear action-source history for the reset env selection."""
-        ...
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        """Release action-source resources exactly once."""
-        ...
-
-
-@runtime_checkable
-class CommandSource(Protocol):
-    """The explicit command producer for ``action/command``.
-
-    The action component owns the published name; this source owns the command
-    value (for example a sampler or an adapter's self-generated command).  A
-    ``None`` return means this tick has no command and the value must be
-    cleared.
-    """
-
-    def command(self, ctx: RunnerContext) -> torch.Tensor | None:
-        """Return the command tensor for this tick, or ``None``."""
-        ...
 
 
 def require_payload_tensor(
@@ -424,98 +374,6 @@ class ActionLowering:
             )
 
 
-class ControlActionComponent:
-    """Default action component: action values -> backend control writes.
-
-    ``on_tick`` runs in the ``before_step`` phase with ``priority = 0`` (low, so
-    other pre-step adjusters may run first) and is the last control word before
-    the runner's engine step.  ``before_substep`` is the structural software-PD
-    substep hook; it writes only when this build has a ``position_pd`` control.
-    """
-
-    name = "action"
-    phase: ComponentPhase = "before_step"
-    priority = 0
-    requires: tuple[str, ...] = ()
-
-    def __init__(
-        self,
-        *,
-        controls: Mapping[ControlKey, ControlRuntime],
-        action_groups: Sequence[OrderedActionGroup] = (),
-        source: ActionSource,
-        command_source: CommandSource | None = None,
-        decimation: int = 1,
-        pd_gains: Mapping[tuple[str, str], tuple[float, float]] | None = None,
-    ) -> None:
-        if not isinstance(source, ActionSource):
-            raise TypeError(
-                "ActionComponent source must expose act/postprocess/on_reset/on_close, "
-                f"got {type(source).__name__}"
-            )
-        if command_source is not None and not isinstance(command_source, CommandSource):
-            raise TypeError(
-                "ActionComponent command_source must expose command(ctx) or be None, "
-                f"got {type(command_source).__name__}"
-            )
-        self._source = source
-        self._command_source = command_source
-        self._lowering = ActionLowering(
-            controls=controls,
-            action_groups=action_groups,
-            decimation=decimation,
-            pd_gains=pd_gains,
-        )
-
-    @property
-    def last_targets(self) -> Mapping[ControlKey, np.ndarray] | None:
-        """The lowered native targets of the most recent tick, if any."""
-        return self._lowering.last_targets
-
-    @property
-    def last_actions(self) -> Sequence[NamedAction] | None:
-        """The joint-addressed actions of the most recent tick, if any."""
-        return self._lowering.last_actions
-
-    def on_tick(self, ctx: RunnerContext) -> None:
-        """Lower this tick's actions, write targets and publish action values."""
-        self._lowering.require_capabilities(ctx.backend)
-        num_envs = ctx.backend.settings.num_envs
-        raw = require_payload_tensor(
-            self._source.act(ctx),
-            field="ActionSource.act return",
-            num_envs=num_envs,
-        )
-        command = None
-        if self._command_source is not None:
-            command = require_payload_tensor(
-                self._command_source.command(ctx),
-                field="CommandSource.command return",
-                num_envs=num_envs,
-            )
-        actions = self._source.postprocess(raw, ctx)
-        self._lowering.apply(
-            ctx,
-            raw=raw,
-            command=command,
-            actions=actions,
-            publish_command=self._command_source is not None,
-        )
-
-    def before_substep(self, ctx: RunnerContext) -> None:
-        """Rewrite software-PD torque before one engine substep."""
-        self._lowering.before_substep(ctx)
-
-    def after_reset(self, ctx: RunnerContext) -> None:
-        """Clear the source's per-episode action state."""
-        self._lowering.reset()
-        self._source.on_reset(ctx)
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        """Release source-owned resources exactly once."""
-        self._source.on_close(ctx)
-
-
 class CallerActionComponent:
     """One-tick caller actions -> guarded backend control writes.
 
@@ -616,7 +474,3 @@ class CallerActionComponent:
         del ctx
         self._lowering.reset()
         self.clear()
-
-
-#: The short name used by the component architecture plan.
-ActionComponent = ControlActionComponent

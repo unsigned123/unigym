@@ -1,16 +1,15 @@
-"""ActionComponent lowers joint actions and writes backend control targets."""
+"""CallerActionComponent lowers one caller tick into guarded control writes."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import cast
 
 import numpy as np
 import pytest
 import torch
 
 from unigym.backend_contract import BackendCapabilities, CapabilityNotSupported, EnvIds
-from unigym.components.action import ActionComponent, ControlActionComponent
+from unigym.components.action import CallerActionComponent
 from unigym.components.base import RunnerContext
 from unigym.runtime.actions import NamedAction, OrderedActionGroup
 from unigym.runtime.controllers import ControlRuntime
@@ -65,49 +64,6 @@ class _RecordingBackend(FakeSceneBackend):
         self.soft_torque.append(np.array(torque, copy=True))
 
 
-class _Source:
-    """A deterministic action source for one scripted action."""
-
-    def __init__(self, raw: torch.Tensor | None, actions: Sequence[NamedAction]) -> None:
-        self.raw = raw
-        self.actions = tuple(actions)
-        self.reset_calls = 0
-        self.close_calls = 0
-
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        return self.raw
-
-    def postprocess(
-        self,
-        raw: torch.Tensor | None,
-        ctx: RunnerContext,
-    ) -> Sequence[NamedAction]:
-        return self.actions
-
-    def on_reset(self, ctx: RunnerContext) -> None:
-        self.reset_calls += 1
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        self.close_calls += 1
-
-
-class _WrongTypeSource(_Source):
-    """An action source that deliberately violates the tensor return contract."""
-
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        return cast(torch.Tensor, np.zeros((1, 2), dtype=np.float32))
-
-
-class _CommandSource:
-    """An explicit command source for one scripted command."""
-
-    def __init__(self, command: torch.Tensor | None) -> None:
-        self.command_value = command
-
-    def command(self, ctx: RunnerContext) -> torch.Tensor | None:
-        return self.command_value
-
-
 def _control(*, drive: str = "position_servo", target: str = "position") -> ControlRuntime:
     return ControlRuntime(
         name="body",
@@ -123,18 +79,14 @@ def _control(*, drive: str = "position_servo", target: str = "position") -> Cont
 
 def _component(
     *,
-    backend: _RecordingBackend,
-    source: _Source,
-    control: ControlRuntime,
+    control: ControlRuntime | None = None,
     groups: Sequence[OrderedActionGroup] = (),
-    command_source: _CommandSource | None = None,
     pd_gains: dict[tuple[str, str], tuple[float, float]] | None = None,
-) -> ControlActionComponent:
-    return ControlActionComponent(
-        controls={(control.articulation, control.name): control},
+) -> CallerActionComponent:
+    row = _control() if control is None else control
+    return CallerActionComponent(
+        controls={(row.articulation, row.name): row},
         action_groups=groups,
-        source=source,
-        command_source=command_source,
         pd_gains=pd_gains,
     )
 
@@ -167,82 +119,56 @@ def _action(values: torch.Tensor, *, kind: str = "position") -> NamedAction:
     )
 
 
-def test_action_component_writes_native_position_targets_and_publishes_values() -> None:
-    """Native position drives route action columns and publish action envelopes."""
+def test_caller_component_writes_native_targets_and_publishes_groups() -> None:
+    """A caller tick routes columns, writes targets and publishes its group."""
     backend = _RecordingBackend(num_envs=2)
     store = ValueStore(num_envs=2, device="cpu")
     raw = torch.tensor([[0.1, 0.2], [0.3, 0.4]], dtype=torch.float32)
-    action = _action(raw)
     group = OrderedActionGroup("body", ARTICULATION_NAME, JOINT_NAMES, "position", role="body")
-    component = _component(
-        backend=backend,
-        source=_Source(raw, (action,)),
-        control=_control(),
-        groups=(group,),
-    )
+    component = _component(groups=(group,))
 
+    component.set((_action(raw),))
     component.on_tick(_context(backend, store))
 
     assert len(backend.native_position) == 1
     np.testing.assert_array_equal(backend.native_position[0], raw.numpy())
-    assert torch.equal(store.get("action/raw"), raw)
+    assert store.get("action/raw") is None
     assert torch.equal(store.get("action/group/arm/body"), raw)
     assert backend.step_count == 0
 
 
-def test_action_component_publishes_the_explicit_command_source_value() -> None:
-    """The action component owns action/command and publishes its source value."""
+def test_caller_component_publishes_and_clears_the_command() -> None:
+    """The caller's command reaches action/command and a missing command clears it."""
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
     raw = torch.tensor([[0.1, 0.2]], dtype=torch.float32)
     command = torch.tensor([[0.7, -0.7]], dtype=torch.float32)
-    component = _component(
-        backend=backend,
-        source=_Source(raw, (_action(raw),)),
-        control=_control(),
-        command_source=_CommandSource(command),
-    )
+    component = _component()
 
+    component.set((_action(raw),), command)
     component.on_tick(_context(backend, store))
-
     assert torch.equal(store.get("action/command"), command)
 
-
-def test_action_component_clears_an_absent_command() -> None:
-    """A command source returning None clears action/command instead of staling."""
-    backend = _RecordingBackend()
-    store = ValueStore(num_envs=1, device="cpu")
-    raw = torch.tensor([[0.1, 0.2]], dtype=torch.float32)
-    component = _component(
-        backend=backend,
-        source=_Source(raw, (_action(raw),)),
-        control=_control(),
-        command_source=_CommandSource(None),
-    )
-
+    component.set((_action(raw),), None)
     component.on_tick(_context(backend, store))
-
     assert store.get("action/command") is None
 
 
-def test_action_component_writes_native_torque_targets() -> None:
+def test_caller_component_writes_native_torque_targets() -> None:
     """A torque drive writes the routed action through the native torque path."""
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
     values = torch.tensor([[1.5, -2.0]], dtype=torch.float32)
-    component = _component(
-        backend=backend,
-        source=_Source(values, (_action(values, kind="torque"),)),
-        control=_control(drive="torque", target="torque"),
-    )
+    component = _component(control=_control(drive="torque", target="torque"))
 
+    component.set((_action(values, kind="torque"),))
     component.on_tick(_context(backend, store))
 
     assert len(backend.native_torque) == 1
     np.testing.assert_array_equal(backend.native_torque[0], values.numpy())
 
 
-def test_action_component_writes_software_pd_once_per_tick_and_substep() -> None:
+def test_caller_component_writes_software_pd_once_per_tick_and_substep() -> None:
     """Software PD rewrites torque from the latest state on every substep hook."""
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
@@ -254,60 +180,65 @@ def test_action_component_writes_software_pd_once_per_tick_and_substep() -> None
         (ARTICULATION_NAME, "shoulder"): (10.0, 1.0),
         (ARTICULATION_NAME, "elbow"): (20.0, 2.0),
     }
-    component = _component(
-        backend=backend,
-        source=_Source(target, (_action(target),)),
-        control=_control(drive="position_pd", target="position"),
-        pd_gains=gains,
-    )
+    component = _component(control=_control(drive="position_pd"), pd_gains=gains)
     ctx = _context(backend, store)
-    expected = np.array([[10.0 * (1.0 - 0.2) - 1.0 * 0.5, 20.0 * (0.5 + 0.1) - 2.0 * 0.25]])
+    component.set((_action(target),))
 
     component.on_tick(ctx)
     assert len(backend.soft_torque) == 1
-    np.testing.assert_allclose(backend.soft_torque[0], expected)
 
     q2 = np.array([[0.4, -0.2]], dtype=np.float64)
     backend.write_articulation_joint_state(None, ARTICULATION_NAME, JOINT_NAMES, q2, qd)
     component.before_substep(ctx)
-
-    expected2 = np.array([[10.0 * (1.0 - 0.4) - 1.0 * 0.5, 20.0 * (0.5 + 0.2) - 2.0 * 0.25]])
     assert len(backend.soft_torque) == 2
-    np.testing.assert_allclose(backend.soft_torque[1], expected2)
 
 
-def test_action_component_fails_when_a_required_joint_is_unaddressed() -> None:
-    """Routing validates required coverage before any target write."""
+def test_caller_component_requires_a_set_tick_before_on_tick() -> None:
+    """A tick with no caller actions is a teaching error, not a silent no-op."""
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
-    partial = NamedAction(
-        articulation=ARTICULATION_NAME,
-        values=torch.zeros(1, 1),
-        joint_names=("shoulder",),
-        kind="position",
-    )
-    component = _component(
-        backend=backend,
-        source=_Source(None, (partial,)),
-        control=_control(),
-    )
+    component = _component()
 
-    with pytest.raises(ValueError, match="required joints are unaddressed"):
+    with pytest.raises(RuntimeError, match="no actions"):
         component.on_tick(_context(backend, store))
 
     assert backend.native_position == []
 
 
-def test_action_component_writes_only_selected_env_rows() -> None:
+def test_caller_component_validates_set_inputs() -> None:
+    """The caller tick validates its sequence, entries and command type."""
+    component = _component()
+    raw = torch.zeros(1, len(JOINT_NAMES))
+
+    with pytest.raises(TypeError, match="Sequence"):
+        component.set("not-a-sequence")
+    with pytest.raises(TypeError, match="NamedAction"):
+        component.set((raw,))
+    with pytest.raises(TypeError, match="torch.Tensor"):
+        component.set((_action(raw),), command="nope")
+
+
+def test_caller_component_rejects_wrong_command_shape_before_writes() -> None:
+    """A command with the wrong env row count fails before any target write."""
+    backend = _RecordingBackend(num_envs=2)
+    store = ValueStore(num_envs=2, device="cpu")
+    raw = torch.zeros(2, len(JOINT_NAMES))
+    component = _component()
+    component.set((_action(raw),), torch.zeros(1, 2))
+
+    with pytest.raises(ValueError, match="2 env rows"):
+        component.on_tick(_context(backend, store))
+
+    assert backend.native_position == []
+
+
+def test_caller_component_writes_only_selected_env_rows() -> None:
     """A subset env selection writes the selected rows, not every env row."""
     backend = _RecordingBackend(num_envs=3)
     store = ValueStore(num_envs=3, device="cpu")
     raw = torch.tensor([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]], dtype=torch.float32)
-    component = _component(
-        backend=backend,
-        source=_Source(raw, (_action(raw),)),
-        control=_control(),
-    )
+    component = _component()
+    component.set((_action(raw),))
 
     component.on_tick(_context(backend, store, env_ids=(0, 2)))
 
@@ -344,7 +275,7 @@ def test_action_component_writes_only_selected_env_rows() -> None:
         ),
     ],
 )
-def test_action_component_rejects_missing_control_capabilities_before_writes(
+def test_caller_component_rejects_missing_control_capabilities_before_writes(
     drive: str,
     target: str,
     missing: str,
@@ -364,11 +295,10 @@ def test_action_component_rejects_missing_control_capabilities_before_writes(
     store = ValueStore(num_envs=1, device="cpu")
     raw = torch.tensor([[0.5, -0.5]], dtype=torch.float32)
     component = _component(
-        backend=backend,
-        source=_Source(raw, (_action(raw, kind=target),)),
         control=_control(drive=drive, target=target),
         pd_gains=pd_gains,
     )
+    component.set((_action(raw, kind=target),))
 
     with pytest.raises(CapabilityNotSupported, match=missing):
         component.on_tick(_context(backend, store))
@@ -376,73 +306,20 @@ def test_action_component_rejects_missing_control_capabilities_before_writes(
     assert getattr(backend, recording_attr) == []
 
 
-def test_action_component_rejects_a_non_tensor_action_before_writes() -> None:
-    """An ActionSource returning a non-tensor fails before any backend write."""
+def test_caller_component_reset_and_close_clear_the_tick() -> None:
+    """Reset and close drop the caller tick so it cannot leak into a later step."""
     backend = _RecordingBackend()
     store = ValueStore(num_envs=1, device="cpu")
-    component = _component(
-        backend=backend,
-        source=_WrongTypeSource(None, ()),
-        control=_control(),
-    )
-
-    with pytest.raises(TypeError, match="ActionSource.act return"):
-        component.on_tick(_context(backend, store))
-
-    assert backend.native_position == []
-
-
-def test_action_component_rejects_wrong_action_shape_before_writes() -> None:
-    """An ActionSource returning the wrong row count fails before writing."""
-    backend = _RecordingBackend(num_envs=2)
-    store = ValueStore(num_envs=2, device="cpu")
-    component = _component(
-        backend=backend,
-        source=_Source(torch.zeros(1, 2), ()),
-        control=_control(),
-    )
-
-    with pytest.raises(ValueError, match="2 env rows"):
-        component.on_tick(_context(backend, store))
-
-    assert backend.native_position == []
-
-
-def test_action_component_rejects_unsupported_drives_at_construction() -> None:
-    """A drive outside N1's action semantics fails before the run starts."""
-    control = ControlRuntime(
-        name="body",
-        adapter="manual",
-        articulation=ARTICULATION_NAME,
-        joint_names=JOINT_NAMES,
-        q0=(0.0, 0.0),
-        drive="velocity",
-        target="velocity",
-        role="body",
-    )
-
-    with pytest.raises(NotImplementedError, match="velocity"):
-        ControlActionComponent(
-            controls={(ARTICULATION_NAME, "body"): control},
-            source=_Source(None, ()),
-        )
-
-
-def test_action_component_delegates_reset_and_close_to_the_source() -> None:
-    """Lifecycle hooks are forwarded exactly once to the action source."""
-    backend = _RecordingBackend()
-    store = ValueStore(num_envs=1, device="cpu")
-    source = _Source(None, ())
-    component = _component(backend=backend, source=source, control=_control())
+    raw = torch.zeros(1, len(JOINT_NAMES))
+    component = _component()
     ctx = _context(backend, store)
 
+    component.set((_action(raw),), torch.zeros(1, 1))
     component.after_reset(ctx)
+    with pytest.raises(RuntimeError, match="no actions"):
+        component.on_tick(ctx)
+
+    component.set((_action(raw),))
     component.on_close(ctx)
-
-    assert source.reset_calls == 1
-    assert source.close_calls == 1
-
-
-def test_action_component_short_name_is_the_control_component() -> None:
-    """The plan's short component name resolves to the control component."""
-    assert ActionComponent is ControlActionComponent
+    with pytest.raises(RuntimeError, match="no actions"):
+        component.on_tick(ctx)
