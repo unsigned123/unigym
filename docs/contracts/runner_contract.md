@@ -128,6 +128,15 @@ breaks before the next tick.  Every after-step component that can request
 `terminal`/`reset` must execute before the first output component
 (`ComponentOrderError`).
 
+For external components, the build is the authorization boundary: a callable
+`before_substep` is legal only on a `before_step` component, a callable
+`before_reset` is a state-only pre-reset writer, and the removed
+`on_tick_override`, `due_requests`, component-level `stop_when` and
+`on_terminate` hooks are rejected by name before the runner starts.  Component
+early stop is a typed `stop` request; caller stop stays on
+`ExternalRunner.run(stop_when=...)`.  See `external_components.md` for the full
+hook matrix.
+
 `ComponentStepResult` is values-centric: `t`, `values` (the tick's envelope
 snapshot), `reset_env_ids` and `stopped`.  Observations, actions and records
 are read from the value store.  There is no `obs`, `record` or `terminated`
