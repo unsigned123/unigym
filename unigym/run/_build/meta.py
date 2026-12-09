@@ -38,6 +38,7 @@ from unigym.runtime.controllers import (
 from unigym.terminations.config import build_core_termination_group
 
 from .bridge import _build_bridge_and_wiring
+from .backend_config import configure_component_backends
 from .env import _build_component_env, _pd_gains_for_controls
 from .output import build_collect_output
 from .robot import build_robot_setup
@@ -316,6 +317,13 @@ def _build_primary(
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
     effective_groups = build_effective_action_groups(spec.action_spec, control_runtimes)
+    contact = configure_component_backends(
+        selections=spec.components,
+        num_envs=num_envs,
+        device=torch.device(device),
+        policy_dt=policy_dt,
+        config_path=spec.config_path,
+    )
     component_built = _build_component_env(
         spec,
         cfg,
@@ -329,6 +337,7 @@ def _build_primary(
         adapter=adapter,
         policy_dt=policy_dt,
         action_groups=effective_groups,
+        contact=contact,
     )
     backend = component_built["built"].backend
     articulations = component_built["built"].articulations

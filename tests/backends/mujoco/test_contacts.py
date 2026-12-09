@@ -23,6 +23,7 @@ from unigym.backend_contract import (
     UnknownEntityError,
 )
 from unigym.backends.mujoco import MujocoBackend, MujocoScene
+from unigym.backends.compose import BuiltBackend, build_backend
 from unigym.contact_contract import BackendContactConfig
 from unigym.scenes.articulation import ArticulationConfig
 from unigym.scenes.scene_ir import AssetInstance, Pose, Scene
@@ -527,3 +528,62 @@ def test_max_points_truncation_marks_truncated_and_keeps_l0() -> None:
     finally:
         capped.close()
         full.close()
+
+
+def _build_with_contact(**config: bool | int | tuple[str, ...] | str) -> BuiltBackend:
+    scene = Scene(name="contacts")
+    articulation = ArticulationConfig(
+        name=BALL,
+        model=AssetRef(mjcf=str(PAIR_XML)),
+        root="free",
+    )
+    return build_backend(
+        scene=scene,
+        articulations=[articulation],
+        profiles={},
+        sim_dt=0.002,
+        num_envs=1,
+        contact=BackendContactConfig(**config),
+    )
+
+
+def test_build_backend_threads_the_contact_request_into_capabilities() -> None:
+    """A build-time contact request is visible on the constructed backend."""
+    built = _build_with_contact(body_info=True)
+    try:
+        capabilities = built.backend.capabilities
+        assert capabilities.contact_body_read is True
+        assert capabilities.contact_read is False
+        assert capabilities.contact_detail_read is False
+    finally:
+        built.backend.close()
+
+
+def test_build_backend_without_a_contact_request_captures_nothing() -> None:
+    """A default build exposes no contact capability."""
+    scene = Scene(name="contacts")
+    articulation = ArticulationConfig(
+        name=BALL,
+        model=AssetRef(mjcf=str(PAIR_XML)),
+        root="free",
+    )
+    built = build_backend(
+        scene=scene,
+        articulations=[articulation],
+        profiles={},
+        sim_dt=0.002,
+        num_envs=1,
+    )
+    try:
+        capabilities = built.backend.capabilities
+        assert capabilities.contact_body_read is False
+        assert capabilities.contact_read is False
+        assert capabilities.contact_detail_read is False
+    finally:
+        built.backend.close()
+
+
+def test_build_backend_rejects_a_requested_body_absent_from_the_scene() -> None:
+    """An unknown requested contact body fails at backend construction."""
+    with pytest.raises(UnknownEntityError, match="missing"):
+        _build_with_contact(body_info=True, bodies=("missing",))

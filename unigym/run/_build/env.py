@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from unigym.backends.compose import BuiltBackend
     from unigym.commands.base import CommandSampler
     from unigym.actuators.ir import ResolvedActuationGroup
+    from unigym.contact_contract import BackendContactConfig
     from unigym.language.base import LanguageGenerator
     from unigym.observation import ObservationConfig, ObservationSchema
     from unigym.robots.base import RobotProfile
@@ -223,6 +224,7 @@ def _build_component_env(
     adapter: Adapter,
     policy_dt: float | None,
     action_groups: Sequence[OrderedActionGroup] = (),
+    contact: BackendContactConfig | None = None,
 ) -> _ComponentEnvBundle:
     """Compose the neutral backend and the observation/reset build facts."""
     from unigym.backends.compose import build_backend
@@ -274,6 +276,7 @@ def _build_component_env(
         profiles=profiles,
         sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
         num_envs=num_envs,
+        contact=contact,
     )
     full_joint_names = {
         name: tuple(descriptor.joint_names)

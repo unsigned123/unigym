@@ -196,6 +196,11 @@ def _validate_external_component(component: object, spec: ComponentSpec) -> None
                 "ExternalRunner.run(stop_when=...) for caller stop, and the "
                 "caller action component for actions)"
             )
+    if getattr(component, "configure_backend", None) is not None:
+        raise ComponentRegistrationError(
+            f"external component {spec.name!r} may not expose configure_backend; "
+            "backend configuration is a ComponentSpec build-time callback"
+        )
     for hook in ("before_substep", "before_reset", "on_terminate"):
         callback = getattr(component, hook, None)
         if callback is not None and not callable(callback):

@@ -107,6 +107,19 @@ def test_removed_core_capabilities_are_rejected_by_name(capability: str) -> None
         _build(ValueStore(num_envs=1, device="cpu"))
 
 
+def test_factory_returned_configure_backend_is_rejected() -> None:
+    """A runtime component may not expose the build-time callback."""
+
+    class _Leaky(_Component):
+        def configure_backend(self, build):
+            return None
+
+    _register(lambda context: _Leaky())
+
+    with pytest.raises(ComponentRegistrationError, match="configure_backend"):
+        _build(ValueStore(num_envs=1, device="cpu"))
+
+
 def test_external_component_may_expose_the_terminate_notification() -> None:
     """on_terminate is an allowed read-only external notification hook."""
 

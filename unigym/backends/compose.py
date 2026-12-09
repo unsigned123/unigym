@@ -18,6 +18,7 @@ from unigym.capabilities.specs import BACKEND_SPECS, BackendSpec
 if TYPE_CHECKING:
     from unigym.backend_contract import Backend
     from unigym.backends.mujoco import MujocoScene
+    from unigym.contact_contract import BackendContactConfig
     from unigym.props.base import PropConfig
     from unigym.robots.base import RobotProfile
     from unigym.runtime.controllers import ArticulationRuntime
@@ -136,6 +137,7 @@ def build_backend(
     sim_dt: float,
     num_envs: int = 1,
     props: Sequence[PropConfig] = (),
+    contact: BackendContactConfig | None = None,
 ) -> BuiltBackend:
     """Compile the declared scene and return the sole engine owner.
 
@@ -150,7 +152,7 @@ def build_backend(
     hints["timestep"] = sim_dt
     timed_scene = replace(scene, engine_hints=hints)
     compiled = MujocoScene.from_descriptions(timed_scene, articulations, props)
-    backend = MujocoBackend(compiled, num_envs=num_envs)
+    backend = MujocoBackend(compiled, num_envs=num_envs, contact=contact)
     try:
         runtimes = build_articulation_runtimes(compiled, articulations, profiles, num_envs)
     except Exception:
