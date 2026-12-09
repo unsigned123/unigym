@@ -727,6 +727,8 @@ def test_public_pack_api_exports() -> None:
         "load_manifest_v1",
         "register_actuator_law",
         "register_adapter",
+        "register_component",
+        "register_component_profile",
         "register_prop_template",
         "register_robot",
         "register_scene_content_filler",

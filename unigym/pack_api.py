@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from unigym.adapters.base import Adapter
+    from unigym.components.spec import ComponentProfile, ComponentSpec
     from unigym.robots import RobotProfile
 
 
@@ -141,6 +142,24 @@ def register_actuator_law(descriptor):
     return register(descriptor)
 
 
+def register_component(spec: "ComponentSpec") -> "ComponentSpec":
+    """Register an external component spec through the component registry.
+
+    The component package imports torch, so this wrapper imports it lazily at
+    call time; importing :mod:`unigym.pack_api` stays torch-free.
+    """
+    from unigym.components.registry import register_component as register
+
+    return register(spec)
+
+
+def register_component_profile(profile: "ComponentProfile") -> "ComponentProfile":
+    """Register a named external component profile through its registry."""
+    from unigym.components.registry import register_component_profile as register
+
+    return register(profile)
+
+
 __all__ = [
     "BackendRegistrationPolicy",
     "PackFace",
@@ -173,6 +192,8 @@ __all__ = [
     "load_manifest_v1",
     "register_actuator_law",
     "register_adapter",
+    "register_component",
+    "register_component_profile",
     "register_prop_template",
     "register_robot",
     "register_scene_content_filler",

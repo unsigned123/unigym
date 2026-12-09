@@ -87,6 +87,7 @@ class PackFace(Enum):
     EXECUTOR = "executor"
     ACTUATOR_LAW = "actuator_law"
     ACTUATOR_IMPLEMENTATION = "actuator_implementation"
+    COMPONENT = "component"
 
 
 class RegistrationError(ValueError):
@@ -182,6 +183,7 @@ FACE_WINDOWS: Mapping[PackFace, PhaseWindow] = MappingProxyType(
         PackFace.ACTUATOR_IMPLEMENTATION: PhaseWindow(
             RegistrationPhase.ASSEMBLE, RegistrationPhase.BACKEND_BUILD
         ),
+        PackFace.COMPONENT: PhaseWindow(RegistrationPhase.ACTIVATE, RegistrationPhase.ACTIVATE),
     }
 )
 

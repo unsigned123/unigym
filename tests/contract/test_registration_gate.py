@@ -165,6 +165,32 @@ def test_implementation_requires_a_registered_law() -> None:
         register_actuator_implementation("acme.missing", "mujoco", _factory)
 
 
+def test_component_wrong_phase_and_sealed() -> None:
+    """External components register only during ACTIVATE; RUNTIME is sealed."""
+    from unigym.components import ComponentSpec
+    from unigym.components.registry import COMPONENT_FACTORY_REGISTRY, register_component
+
+    def factory(ctx):
+        return None
+
+    spec = ComponentSpec(
+        pack="acme",
+        name="acme.reward",
+        phase="after_step",
+        priority=0,
+        factory=factory,
+    )
+    enter_phase(RegistrationPhase.SPEC)
+    with pytest.raises(RegistrationError, match="component"):
+        register_component(spec)
+    assert "acme.reward" not in COMPONENT_FACTORY_REGISTRY
+
+    reset_registration()
+    seal_runtime()
+    with pytest.raises(RegistrationSealedError):
+        register_component(spec)
+
+
 def test_face_enum_covers_gate_message() -> None:
     enter_phase(RegistrationPhase.SPEC)
     with pytest.raises(RegistrationError) as excinfo:
