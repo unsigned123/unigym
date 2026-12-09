@@ -24,9 +24,10 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
 - Effective action-target writes go through the runner-bound
   `ctx.action_writer`: phase-guarded, traced in a bounded `ActionTrace`,
   last-write-wins by default, with an opt-in `strict_disjoint` policy.
-  `ControlActionComponent` keeps the canonical `action/raw`,
-  `action/command` and `action/group/...` publication but is no longer an
-  exclusive action owner; raw backend target writes are a contract violation.
+  `AdapterComponent` (sync) and `CallerActionComponent` (external) keep the
+  canonical `action/raw`, optional `action/command` and `action/group/...`
+  publication but are no longer exclusive action owners; raw backend target
+  writes are a contract violation.
 - Authorized components request `terminal`, `reset` or `stop` through the
   typed, tick-scoped `ctx.control_requests` channel backed by reserved
   `runtime/control/<kind>/<component>` events.  The runner drains requests at
@@ -38,9 +39,15 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
   `ResetComponent` is a baseline-first state writer and no longer calls
   `backend.on_reset`.
 - `ActionOverride`/`on_tick_override` and the `ComponentRunner.tick(...)`
-  override seam are removed.  `ExternalRunner` uses a build-owned
-  `CallerActionFeed`; external component API v2 code may implement
+  override seam are removed.  `ExternalRunner` drives a build-owned
+  `CallerActionComponent`; external component API v2 code may implement
   `before_substep`, `before_reset` and `after_reset`.
+- The action-source wrapper layer is deleted. `ActionSource`, `CommandSource`,
+  `ControlActionComponent`, `AdapterActionSource`, `CallerActionFeed` and
+  `build_adapter_env` no longer exist. Sync runs build `AdapterComponent`;
+  external runs build `CallerActionComponent`. Both share `ActionLowering`
+  routing, publication and guarded `ctx.action_writer` writes. `ExternalRunner`
+  now takes `action_component=` instead of `action_feed=`.
 - External component hook access is locked at the build boundary.  Component
   API v2 code may implement `before_substep` (only on a `before_step`
   component) and `before_reset` (state writes only); their authorization is the
@@ -62,8 +69,9 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
   are `latest`, `snapshot_envelopes`, `events` and `subscribe_envelopes`; the
   transitional payload reads (`get`, `snapshot`/`StepValues`, `subscribe`)
   remain for not-yet-migrated consumers. There is no event bus.
-- Built-in components: `ControlActionComponent` (`action`, `before_step`, 0),
-  `SamplerCommandComponent` (`action:command`, `after_step`, 1100),
+- Built-in components: `AdapterComponent` and `CallerActionComponent` (`action`,
+  `before_step`, 0), `SamplerCommandComponent` (`action:command`, `after_step`,
+  1100),
   `BackendObservationComponent` (`observation`, `after_step`, 1000),
   `AdapterObservationComponent` (`action:observation`, `after_step`, 900),
   `ConditionComponent` (`condition`, `after_step`, 500),

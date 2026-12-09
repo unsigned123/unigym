@@ -20,10 +20,12 @@ active runner object, not a selector method.
   replay with `runner="external"` fails fast with a teaching `ConfigError`
   instead of silently half-building.
 - `Run.step(actions=None, command=None)`: for `external`, `actions` is
-  required and is carried by the build-owned `CallerActionFeed`; no auto reset
-  or termination evaluation happens.  For `sync`, `command` and `actions` are
-  both rejected: the sync runner lowers its adapter/sampler actions.
-  `Run.steps` is sync-only.
+  required and is carried by the build-owned `CallerActionComponent`;
+  `ExternalRunner.step` sets one caller tick, advances one component tick and
+  clears it in a `finally`. No auto reset or termination evaluation happens.
+  For `sync`, `command` and `actions` are both rejected: the sync runner lowers
+  its adapter/sampler actions through `AdapterComponent`. `Run.steps` is
+  sync-only.
 
 ## Removed sink surface
 
