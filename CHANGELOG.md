@@ -61,6 +61,16 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
   boundary after output finalization and before any reset; `reason` is a
   read-only env-to-`Termination` mapping, and the action writer and control
   request channel are unbound, so it cannot mutate control or replace output.
+- `ComponentSpec` may declare one build-time `configure_backend(build)` callback.
+  The core runs it once per selected component at `ASSEMBLE`, before the neutral
+  backend is constructed, with a narrow `BackendConfigurator` face (identity,
+  clock, frozen options, `request_contact_capture`).  Contact requests merge into
+  one superset capture; the aggregate feeds `build_backend` and appears in the
+  backend's `contact_*` capabilities.  Callbacks return `None`; an exception,
+  non-`None` return, malformed request or aggregate failure is a `ConfigError`
+  before any backend allocation.  A callback face is sealed after return, a
+  factory-returned runtime attribute named `configure_backend` is rejected, and
+  the build closes the backend if a later construction step fails.
 - The runtime context is the closed
   `RunnerContext(backend, value_store, action_writer, control_requests, tick,
   env_ids, component_count, output_dir, run_dir, debug_stamps, action_trace)`.

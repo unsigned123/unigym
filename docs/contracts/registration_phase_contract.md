@@ -74,4 +74,10 @@ current phase, the global window, any backend narrowing and a migration hint.
 - Actuator law descriptors are pure data; implementation factories are
   imported only when materialized at the backend's legal phase.
 - External component specs/profiles register only during `ACTIVATE`; the runtime
-  build resolves names and calls factories at `ASSEMBLE`.
+  build resolves names at `SPEC`, runs build callbacks at `ASSEMBLE`, and calls
+  factories after the backend exists.
+- An external component's build-time `configure_backend` callback is an
+  `ASSEMBLE` step that runs before `BACKEND_BUILD`; it adds no registration
+  face and cannot reach a registry, backend or runtime handle.  The neutral
+  backend is constructed at `BACKEND_BUILD` from the aggregated requests, and
+  the selected factories run after the backend exists.

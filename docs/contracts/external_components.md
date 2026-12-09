@@ -13,6 +13,8 @@ In scope:
 - a process-global `ComponentSpec` factory registry gated by
   `PackFace.COMPONENT` during `ACTIVATE`;
 - a frozen build context and a namespaced value-write scope;
+- one build-time `configure_backend(build)` callback per spec, run before the
+  neutral backend is constructed;
 - dependency ordering through `requires`, with the historical priority/tie
   order preserved when no dependencies exist;
 - manifest `providers` items with `kind: component` and dynamic registration
@@ -41,6 +43,7 @@ class ComponentSpec:
     phase: ComponentPhase          # "before_step" | "after_step"
     priority: int                  # signed; higher runs earlier
     factory: ComponentFactory      # Callable[[ComponentBuildContext], Component]
+    configure_backend: ConfigureBackend | None = None
     requires: tuple[str, ...] = ()
     api: int = COMPONENT_API       # 2
     requires_unigym: str | None = None
@@ -50,10 +53,11 @@ class ComponentSpec:
 ```
 
 Construction fails fast with `ComponentRegistrationError` for a malformed pack,
-name, phase, priority, dependency tuple, non-callable factory or non-bool
-request capability.  `api` must equal `COMPONENT_API` (2); a v1 spec is
-rejected without an alias.  `requires_unigym` must use the restricted grammar
-below.  Both version mismatches raise `ComponentVersionError`.
+name, phase, priority, dependency tuple, non-callable factory, non-callable
+`configure_backend` or non-bool request capability.  `api` must equal
+`COMPONENT_API` (2); a v1 spec is rejected without an alias.  `requires_unigym`
+must use the restricted grammar below.  Both version mismatches raise
+`ComponentVersionError`.
 
 Names are always namespaced:
 
@@ -124,6 +128,72 @@ paths and may not claim the core `action`, `obs`, `runtime` or `condition`
 roots.  The scope has no read face; reads use the shared
 `RunnerContext.value_store`.  This is a correctness fence for trusted
 in-process code, not a sandbox.
+
+## Build-time backend configuration
+
+A spec may declare one build-time callback:
+
+```python
+ConfigureBackend = Callable[[BackendConfigurator], None]
+```
+
+The core resolves the selected specs, then runs each selected external
+component's `configure_backend` exactly once at `ASSEMBLE`, before
+`BACKEND_BUILD` and before any engine/scene allocation.  Selection order is the
+invocation order; runtime `priority`/`requires` do not reorder this
+configuration pass.  Core built-in names are skipped.  The callback must return
+`None`; a non-`None` return, an exception or a malformed request aborts the
+build with `ConfigError` naming the config path and component, and later
+callbacks do not run.
+
+`BackendConfigurator` is the complete and only face a callback receives:
+
+```python
+class BackendConfigurator(Protocol):
+    pack: str
+    name: str
+    num_envs: int
+    device: torch.device
+    policy_dt: float
+    options: Mapping[str, JsonValue]   # deep-frozen selection options
+
+    def request_contact_capture(
+        self,
+        *,
+        body_info: bool = False,
+        point_info: bool = False,
+        point_detail: bool = False,
+        bodies: Sequence[str] = (),
+        max_points: int | None = None,
+    ) -> None: ...
+```
+
+It exposes no backend, scene, value store, runner, writer, logger, action
+writer, control channel, env ids or output/run path.  The per-component face is
+sealed after its callback returns; a retained reference raises `RuntimeError`
+on any later request.  This is a correctness fence for trusted in-process pack
+code, not a sandbox.
+
+Delivered request family is contact capture.  Requests are merged into one
+superset (a component must consume the raw record defensively and filter
+locally; it may not assume it is the only consumer):
+
+| Knob | Merge rule |
+| --- | --- |
+| `body_info` | logical OR |
+| `point_info` | logical OR |
+| `point_detail` | logical OR (requires `point_info`) |
+| `bodies` | ordered union, duplicate-free; an empty `bodies` in any request means all scene bodies |
+| `max_points` | `None` if any point request is `None`, else the maximum |
+| `body_match` | fixed `"any"` in this slice; consumers filter both-sides locally |
+
+Each callback request is first validated as a standalone
+`BackendContactConfig` (`body_match="any"`), then the aggregate is validated
+again.  Requested contact body names are validated against the compiled scene at
+backend construction, so a typo fails the build before the runner starts.
+Camera/renderer knobs are deliberately deferred; a future non-monotone knob must
+use exact-match conflict semantics naming both components, never first/last
+wins.
 
 ## Factory registry
 
@@ -229,12 +299,16 @@ Rules:
 
 ## Build, ordering and lifecycle
 
-`SPEC` resolves names/profiles.  `ASSEMBLE` calls each selected factory once,
-validates the returned component against its spec (name, phase, priority,
-`requires` and the three request capabilities) and against the hook access
-matrix below.  `before_substep`, `before_reset`, `after_reset` and the
-read-only `on_terminate` notification are available to component API v2 code;
-`on_tick_override`, `due_requests` and `stop_when` are rejected by name.
+`SPEC` resolves names/profiles.  `ASSEMBLE` runs each selected component's
+`configure_backend` callback once, before `BACKEND_BUILD`.  The aggregated
+backend request then feeds `build_backend`, so the constructed backend reports
+the requested contact capabilities.  After the backend exists, the build calls
+each selected factory once, validates the returned component against its
+spec (name, phase, priority, `requires` and the three request capabilities) and
+against the hook access matrix below.  `before_substep`, `before_reset`,
+`after_reset` and the read-only `on_terminate` notification are available to
+component API v2 code; `on_tick_override`, `due_requests`, `stop_when` and a
+runtime component attribute named `configure_backend` are rejected by name.
 External components are appended to the built-in stack; the
 `ComponentRegistry` then orders and validates them.  An
 after-step component that can request `terminal`/`reset` must precede the first
@@ -324,6 +398,9 @@ Rules:
 | missing selected dependency | config `SPEC` | `ConfigError` |
 | unknown/duplicate/self/cycle/later-phase dependency | registry | `ComponentDependencyError` |
 | external exposed `on_tick_override`/`due_requests`/`stop_when` | build | `ComponentRegistrationError` |
+| runtime component exposes `configure_backend` | build | `ComponentRegistrationError` |
+| callback exception, non-`None` return or malformed contact request | configure pass | `ConfigError` |
+| selected callback component no longer registered | configure pass | `ConfigError` |
 | `before_substep`/`before_reset`/`on_terminate` present but not callable | build | `ComponentRegistrationError` |
 | action write or control request during an `on_terminate` notification | runtime | `ActionWriteContextError` / `ControlRequestError` |
 | `before_substep` on an `after_step` component | build / registry | `ComponentRegistrationError` / `ValueError` |
