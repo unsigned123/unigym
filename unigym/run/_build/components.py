@@ -16,6 +16,7 @@ import torch
 
 from unigym.backend_contract import Backend
 from unigym.components.action import CallerActionFeed, ControlActionComponent
+from unigym.components.adapter import AdapterComponent, AdapterObservationComponent
 from unigym.components.base import Component, ComponentPhase, RunnerContext
 from unigym.components.condition import ConditionComponent
 from unigym.components.control import (
@@ -26,7 +27,6 @@ from unigym.components.control import (
 )
 from unigym.components.errors import ComponentRegistrationError
 from unigym.components.observation import BackendObservationComponent
-from unigym.components.output import OBS_COLLECT_VALUE
 from unigym.components.registry import COMPONENT_FACTORY_REGISTRY
 from unigym.components.reset import ResetComponent
 from unigym.components.spec import (
@@ -36,131 +36,22 @@ from unigym.components.spec import (
     ComponentValueScope,
 )
 from unigym.errors import ConfigError
-from unigym.runtime.actions import NamedAction, OrderedActionGroup
+from unigym.runtime.actions import OrderedActionGroup
 from unigym.terminations import TerminationGroup
 from unigym.values import ValueStore
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.commands.base import CommandSampler
-    from unigym.observation import ObsSnapshot, ObservationRegistry
     from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
     from unigym.run.spec import ComponentSelection
 
 __all__ = [
-    "AdapterObservationComponent",
     "SamplerCommandComponent",
-    "build_adapter_env",
     "build_component_pipeline",
     "build_external_components",
     "build_external_pipeline",
 ]
-
-
-class AdapterActionSource:
-    """The build-owned adapter source with an after-step observation update."""
-
-    def __init__(self, adapter: Adapter) -> None:
-        self._adapter = adapter
-        self._obs_frame: torch.Tensor | None = None
-        self._collect_frame: torch.Tensor | None = None
-
-    @property
-    def obs_frame(self) -> torch.Tensor | None:
-        """The latest adapter input frame, or ``None`` before the first update."""
-        return self._obs_frame
-
-    @property
-    def collect_frame(self) -> torch.Tensor | None:
-        """The latest dataset-facing frame (``compute_obs_collect`` result)."""
-        return self._collect_frame
-
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        del ctx
-        return self._adapter.act(self._obs_frame)
-
-    def postprocess(
-        self,
-        raw: torch.Tensor | None,
-        ctx: RunnerContext,
-    ) -> Sequence[NamedAction]:
-        del ctx
-        if raw is None:
-            return ()
-        return self._adapter.postprocess_action(raw)
-
-    def on_reset(self, ctx: RunnerContext) -> None:
-        ids = torch.tensor(ctx.env_ids, dtype=torch.int64, device=ctx.value_store.device)
-        self._adapter.on_reset(ids)
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        del ctx
-
-    def update_observation(
-        self,
-        *,
-        snapshot: ObsSnapshot,
-        env: _AdapterEnv,
-    ) -> None:
-        """Recompute the adapter input/collect frames from one observation."""
-        self._obs_frame = self._adapter.compute_obs(snapshot, env)
-        self._collect_frame = self._adapter.compute_obs_collect(
-            self._obs_frame, snapshot, env
-        )
-
-
-class _AdapterEnv:
-    """The narrow adapter env face (num_envs/device/obs), never an Env layer."""
-
-    def __init__(self, backend: Backend, registry: ObservationRegistry) -> None:
-        self.num_envs = backend.settings.num_envs
-        self.device = "cpu"
-        self.obs = registry
-
-
-def build_adapter_env(
-    backend: Backend,
-    observation: BackendObservationComponent,
-) -> _AdapterEnv:
-    """The narrow adapter env face for one built observation component."""
-    return _AdapterEnv(backend, observation.obs)
-
-
-class AdapterObservationComponent:
-    """Recompute the adapter observation frames after the observation phase."""
-
-    name = "action:observation"
-    phase: ComponentPhase = "after_step"
-    priority = 900
-    requires: tuple[str, ...] = ()
-
-    def __init__(
-        self,
-        *,
-        source: AdapterActionSource,
-        observation: BackendObservationComponent,
-    ) -> None:
-        self._source = source
-        self._observation = observation
-
-    def on_tick(self, ctx: RunnerContext) -> None:
-        registry = self._observation.obs
-        self._source.update_observation(
-            snapshot=registry.snapshot(),
-            env=_AdapterEnv(ctx.backend, registry),
-        )
-        publisher = ctx.value_store.publisher(self.name)
-        collect_frame = self._source.collect_frame
-        if collect_frame is None:
-            publisher.clear(OBS_COLLECT_VALUE)
-        else:
-            publisher.publish(OBS_COLLECT_VALUE, collect_frame)
-
-    def after_reset(self, ctx: RunnerContext) -> None:
-        del ctx
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        del ctx
 
 
 class _SamplerCommandState:
@@ -384,16 +275,15 @@ def build_component_pipeline(
     num_envs = backend.settings.num_envs
     if adapter is None:
         raise RuntimeError("the component pipeline requires an adapter")
-    source = AdapterActionSource(adapter)
-    action = ControlActionComponent(
+    action = AdapterComponent(
+        adapter=adapter,
         controls={(control.articulation, control.name): control for control in controls},
         action_groups=action_groups,
-        source=source,
         decimation=decimation,
         pd_gains=pd_gains,
     )
     adapter_observation = AdapterObservationComponent(
-        source=source,
+        action=action,
         observation=observation_component,
     )
     command: SamplerCommandComponent | None = None
@@ -409,7 +299,7 @@ def build_component_pipeline(
         controls=controls,
         reset_on_termination=reset_on_termination,
         num_envs=num_envs,
-        frame_source=source,
+        frame_source=action,
     )
     reset = ResetComponent(articulations=articulations)
     components: list[Component] = [reset, action, observation_component]
