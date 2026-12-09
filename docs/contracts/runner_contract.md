@@ -74,13 +74,23 @@ should use `Run` or the build entry points, not the constructor directly.
 
 ```text
 value_store.begin_tick(t)
-before_step components (descending priority, registration tie order)
+before_step components (dependency order, then priority/registration order)
 [before_substep -> backend.step(1)] * decimation
-after_step components (descending priority, registration tie order)
+after_step components (dependency order, then priority/registration order)
 merge component due requests -> emit runtime/reset_due
 [auto reset: before_reset -> ResetComponent backend.on_reset -> on_reset -> clear]
 value_store.end_tick()
 ```
+
+Within a phase, a component's optional `requires` dependencies run before it,
+regardless of priority; unrelated components keep the historical
+`(-priority, registration_index)` order.  A `before_step` component may not
+require an `after_step` component.  A missing dependency, duplicate, self edge
+or cycle raises `ComponentDependencyError` at registry construction.
+`ComponentRegistry.lifecycle()` is a stable total dependency order for reset;
+`close_order()` closes dependents before dependencies and, with no dependency
+edges, is exactly the historical close order.  External components use the same
+ordering; they are built by `ComponentSpec` factories during `ASSEMBLE`.
 
 The reset order is locked: the runner finalizes the due set, runs optional
 `before_reset` state writers, and invokes `ResetComponent`, which writes the
@@ -100,8 +110,9 @@ results through the value store; hooks return `None`.  The runner owns
 `ResetComponent` owns the canonical `backend.on_reset`.  No other component may
 step or close the backend, and no other component owns the canonical reset; a
 reset state writer may call `backend.on_reset(ctx.env_ids)` for its own derived
-state.  `ComponentRunner.close` is idempotent and always attempts the backend
-close after component close hooks.
+state.  `ComponentRunner.close` is idempotent, runs `on_close` in
+`ComponentRegistry.close_order()` (dependents first) and always attempts the
+backend close after component close hooks.
 
 `ComponentStepResult` is values-centric: `t`, `values` (the tick's envelope
 snapshot), `reset_env_ids` and `stopped`.  Observations, actions and records

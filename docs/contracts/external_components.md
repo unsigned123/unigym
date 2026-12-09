@@ -1,0 +1,255 @@
+# External component contract
+
+External packs may register in-process component factories.  A component is a
+phase-ordered runtime unit driven by the one core `ComponentRunner`; a pack
+ships a `ComponentSpec`, not a second runner, backend, output stack or engine
+clock.  The authoritative implementation is `unigym.components` plus
+`unigym.packs.loader`.
+
+## Scope
+
+In scope:
+
+- a process-global `ComponentSpec` factory registry gated by
+  `PackFace.COMPONENT` during `ACTIVATE`;
+- a frozen build context and a namespaced value-write scope;
+- dependency ordering through `requires`, with the historical priority/tie
+  order preserved when no dependencies exist;
+- manifest `providers` items with `kind: component` and dynamic registration
+  through `unigym.pack_api.register_component`;
+- run-config selection by component name or registered component profile.
+
+Out of scope (v1):
+
+- dynamic unload, hot swap or process isolation;
+- custom tick phases or replacement of a core component;
+- external ownership of `before_substep`, `ActionOverride`, `DueRequest`,
+  `StopRequest`, `TerminateNotice` or `before_reset`;
+- external output resources; core collect output remains the only record
+  writer;
+- a general pack dependency resolver.
+
+## `ComponentSpec`
+
+```python
+@dataclass(frozen=True, slots=True)
+class ComponentSpec:
+    pack: str
+    name: str
+    phase: ComponentPhase          # "before_step" | "after_step"
+    priority: int                  # signed; higher runs earlier
+    factory: ComponentFactory      # Callable[[ComponentBuildContext], Component]
+    requires: tuple[str, ...] = ()
+    api: int = COMPONENT_API       # 1
+    requires_unigym: str | None = None
+```
+
+Construction fails fast with `ComponentRegistrationError` for a malformed pack,
+name, phase, priority, dependency tuple or non-callable factory.  `api` must
+equal `COMPONENT_API`; `requires_unigym` must use the restricted grammar below.
+Both version mismatches raise `ComponentVersionError`.
+
+Names are always namespaced:
+
+```text
+<pack>.<local>
+<local> = [a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*
+```
+
+The first segment is exactly the declaring pack.  External names may not use
+`:`, and core names (`action`, `observation`, `reset`, `condition`,
+`output:collect`, `output:bridge`, `action:command`, `action:observation`) are
+reserved.  One factory object owns exactly one name.
+
+## Restricted `requires.unigym`
+
+A manifest or spec may declare a dependency-free range:
+
+```text
+range      := clause ("," clause)*
+clause     := (">=" | ">" | "<=" | "<" | "==") dotted-int
+dotted-int := [0-9]+ ("." [0-9]+)*
+```
+
+Dotted integers compare numerically segment by segment; a missing segment is
+zero.  An unsupported operator, empty clause or malformed version is a
+`ComponentVersionError` (never a silent pass).  A failed check names the
+pack/component, required range, actual version and failing clause.  The running
+version comes from `importlib.metadata.version("unigym")`.
+
+A manifest `requires.unigym` is checked during activation before the pack
+entrypoint is imported.  A spec `requires_unigym` is checked immediately before
+registration.  The module is standard-library only; no `packaging` dependency
+is added.
+
+## `ComponentBuildContext` and value scope
+
+The factory is called exactly once per selected component per build with a
+frozen context:
+
+```python
+@dataclass(frozen=True, slots=True)
+class ComponentBuildContext:
+    pack: str
+    name: str
+    num_envs: int
+    device: torch.device
+    policy_dt: float
+    options: Mapping[str, JsonValue]   # deep-frozen JSON
+    values: ComponentValueScope
+```
+
+It carries no live backend, run, writer, logger or metadata bag.  `options` is
+selected by the run config or component profile; component metadata never lives
+in YAML.
+
+`ComponentValueScope` is the only sanctioned external write face.  It exposes
+`publish`, `emit` and `clear` over local names and prefixes every write with
+`component/<component-name>/`.  Local names are slash-separated lowercase snake
+paths and may not claim the core `action`, `obs`, `runtime` or `condition`
+roots.  The scope has no read face; reads use the shared
+`RunnerContext.value_store`.  This is a correctness fence for trusted
+in-process code, not a sandbox.
+
+## Factory registry
+
+`unigym.components.registry` owns two name tables plus provenance side tables:
+
+```python
+COMPONENT_FACTORY_REGISTRY: dict[str, ComponentSpec]
+
+register_component(spec, *, origin=None) -> ComponentSpec
+component_origin(name) -> ProviderOrigin
+component_providers(kind=None) -> tuple[ProviderRef, ...]
+snapshot_component_registry() / restore_component_registry(snapshot)
+register_component_profile(profile, *, origin=None) -> ComponentProfile
+component_profile(name) -> ComponentProfile
+snapshot_component_profiles() / restore_component_profiles(snapshot)
+```
+
+`ComponentProfile(pack, name, components, options)` declares a named selection;
+its component names are core names or external components from the same pack,
+and option keys must be a subset of the selected components.
+
+Registration checks, in order: the `PackFace.COMPONENT` window, the spec's
+`requires_unigym`, reserved names, duplicate names (naming both origins) and the
+one-factory-one-name alias rule.  A failed check mutates nothing.
+`unigym.pack_api.register_component` and `register_component_profile` are lazy
+wrappers; importing `unigym.pack_api` stays torch-free.
+
+## Manifest and activation
+
+`kind: component` is one provider kind on the existing `providers` face; there
+is no `unigym.pack/2` bump.  A pack that declares one must declare
+`api == 1`.
+
+```yaml
+schema: unigym.pack/1
+name: acme
+version: 1.2.0
+api: 1
+trust: code
+entrypoint: acme_pack:register
+requires:
+  unigym: ">=0.111,<0.112"
+provides:
+  providers:
+    - id: acme.reward_shaper
+      kind: component
+      entrypoint: acme_pack:reward_shaper_spec
+```
+
+- The item is entrypoint-only; `resource` and `params` are rejected.
+- The entrypoint resolves to a `ComponentSpec` value (not a class, instance or
+  bare factory).
+- The spec `pack` must equal the manifest name and `spec.name` must equal the
+  item id.
+- Manifest items register as `ProviderOrigin(kind="manifest", ...)`; components
+  a pack registers itself during the activation window are `kind="pack-code"`.
+- Activation validates every item before registering any, snapshots component
+  specs, profiles and origins, and restores them on failure.
+- Repeated activation returns the cached pack snapshot.
+
+Dynamic registration uses the pack API:
+
+```python
+from unigym.pack_api import register_component, register_component_profile
+
+def register(context):
+    register_component(ComponentSpec(...))
+    register_component_profile(ComponentProfile(...))
+```
+
+Activated `kind: component` items report `ItemStatus.REGISTERED`.
+
+## Config selection
+
+A run config selects explicit names or one profile, never both:
+
+```yaml
+components:
+  - name: acme.reward_shaper
+    options:
+      weight: 0.5
+  - name: acme.curriculum
+```
+
+```yaml
+component_profile: acme.research_stack
+```
+
+Rules:
+
+- `name` must be a registered external name or a core built-in name.  Core
+  built-ins are always built and are legal only as dependency targets; they take
+  no options.
+- `options` is optional JSON passed to the factory context.
+- `components` and `component_profile` are mutually exclusive; a profile cannot
+  be overridden by an inline list.
+- Only `name` and `options` are legal selection fields.  `factory`,
+  `entrypoint`, `class`, `phase`, `priority`, `requires`, `api`, `template`,
+  `components` and unknown keys fail with `ConfigError`.
+- An unknown name, duplicate selection or missing `requires` target fails at
+  `SPEC`; dependencies are never auto-added.  Profile expansion is not
+  serialized into the config.
+
+## Build, ordering and lifecycle
+
+`SPEC` resolves names/profiles.  `ASSEMBLE` calls each selected factory once,
+validates the returned component against its spec (name, phase, priority,
+`requires`) and rejects any core capability (`before_substep`, `before_reset`,
+`on_tick_override`, `due_requests`, `stop_when`, `on_terminate`).  External
+components are appended to the built-in stack; the `ComponentRegistry` then
+orders and validates them.
+
+`requires` ordering:
+
+- dependencies always run before dependents, even at lower priority;
+- unrelated components keep the historical `(-priority, registration_index)`
+  order;
+- a `before_step` component may not require an `after_step` component;
+- missing dependencies, duplicates, self edges and cycles raise
+  `ComponentDependencyError` (cycles print the path).
+
+`lifecycle()`/reset uses a stable total dependency order.  `close_order()`
+closes dependents before dependencies; with no dependency edges it is exactly
+the historical close order.  The runner still owns `backend.step`, reset
+decisions, canonical reset through `ResetComponent`, and `backend.close`.
+
+## Failure modes
+
+| Failure | Boundary | Error |
+| --- | --- | --- |
+| malformed spec/name/phase/priority | `ComponentSpec` | `ComponentRegistrationError` |
+| core reserved / duplicate / alias name | registration | `ComponentRegistrationError` |
+| incompatible component or pack API | registration/activation | `ComponentVersionError` |
+| incompatible `requires.unigym` | activation/registration | `ComponentVersionError` |
+| unknown selected name | config `SPEC` | `ConfigError` |
+| missing selected dependency | config `SPEC` | `ConfigError` |
+| unknown/duplicate/self/cycle/later-phase dependency | registry | `ComponentDependencyError` |
+| external core capability | build | `ComponentRegistrationError` |
+| factory/component identity mismatch | build | `ComponentRegistrationError` |
+| raising factory | build | `ConfigError` |
+
+Pack activation wraps registry failures in `PackError` naming the pack, item id
+and entrypoint, with the original exception as cause.

@@ -43,6 +43,15 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
   `runtime/term_metrics`, `runtime/reset_state`, `condition/<name>` events and
   `runtime/termination_due`. The runner keeps the final reset decision and
   emits `runtime/reset_due`.
+- External packs can register in-process component factories through
+  `ComponentSpec` (`providers` item `kind: component`, or
+  `unigym.pack_api.register_component`).  Components declare a tick phase,
+  signed priority, restricted `requires` dependencies and an optional
+  `requires.unigym` range; run configs select registered names or a component
+  profile.  External value writes are namespaced under
+  `component/<name>/...`.  The runner keeps `backend.step`, reset decisions,
+  canonical reset and close; close runs dependents before dependencies.  See
+  `docs/contracts/external_components.md`.
 - Observation types live in `unigym.observation`. `EnvView`/`EvalContext` (used
   by `condition`) and the standalone `EnvStepContext` remain the read-only
   evaluation boundary.

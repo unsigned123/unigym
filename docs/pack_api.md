@@ -72,6 +72,8 @@ from unigym.pack_api import (
     load_manifest_v1,
     register_actuator_law,
     register_adapter,
+    register_component,
+    register_component_profile,
     register_prop_template,
     register_robot,
     register_scene_content_filler,
@@ -161,6 +163,9 @@ provides:
       params:
         style: {type: int, default: 1}
         seed: {type: int}
+    - id: acme.reward_shaper
+      kind: component
+      entrypoint: acme_pack:reward_shaper_spec
 ```
 
 ### Required fields
@@ -183,13 +188,16 @@ with the offending field and the expected form.
 | Field | Form |
 | --- | --- |
 | `entrypoint` | `module:attribute`, allowed only with `trust: code` |
-| `requires` | string to string mapping; stored, not evaluated |
+| `requires` | string to string mapping; the `unigym` key is checked as a restricted version range during activation, other keys are stored, not evaluated |
 
 There is no `shadow` key in `unigym.pack/1`. A manifest that declares it is
 rejected as an unknown top-level key; duplicate pack names are always an error.
 
-`requires` records the compatibility range a pack intends. Requirement
-resolution belongs to a later loader phase and is not part of the runtime.
+`requires` records the compatibility range a pack intends. The `unigym` key is
+evaluated during activation before the pack entrypoint is imported, using the
+restricted dotted-integer grammar in
+[`external_components.md`](contracts/external_components.md). Other keys stay
+stored; there is no general pack dependency resolver.
 
 ## Provided items
 
@@ -206,7 +214,7 @@ Each item is a mapping with:
 | `id` | required, non-empty string; namespaced by convention as `<pack>.<item>`; every `providers` id uses the adapter/robot grammar `[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*` |
 | `resource` | exactly one of `resource` / `entrypoint` |
 | `entrypoint` | exactly one of `resource` / `entrypoint`; `module:attribute` |
-| `kind` | optional non-empty string naming a provider kind, e.g. `asset_generator`, `adapter`, `robot` or `scene` |
+| `kind` | optional non-empty string naming a provider kind, e.g. `asset_generator`, `adapter`, `robot`, `scene` or `component` |
 | `params` | optional inline provider parameter schema; legal only on a `providers` item with `kind: scene` |
 
 An item with neither locator or with both locators is rejected. An
@@ -214,8 +222,12 @@ An item with neither locator or with both locators is rejected. An
 are rejected. A `kind: robot` provider is either entrypoint-backed (a factory)
 or resource-backed (one `unigym.robot/1` document); a `kind: adapter` provider
 is entrypoint-only. A `kind: scene` provider is entrypoint-only, may declare
-`params`, and requires `trust: code`. A `scene_presets` item is resource-only:
-`entrypoint`, `kind` and `params` are rejected on that face.
+`params`, and requires `trust: code`. A `kind: component` provider is
+entrypoint-only, must resolve to a `ComponentSpec` value, and rejects
+`resource`/`params`; component options are selected by the run config/profile.
+A pack declaring a `kind: component` provider must declare `api: 1`. A
+`scene_presets` item is resource-only: `entrypoint`, `kind` and `params` are
+rejected on that face.
 
 ### Provider parameter schema
 
@@ -867,6 +879,41 @@ declaration order; robots registered by the manifest-level entrypoint itself
 are pack-code names and have no `PackItem`. A failed activation restores the
 robot registry exactly on both failure branches, including entrypoint-registered
 robots.
+
+### Component registration
+
+External packs register in-process component factories.  The specification and
+full contract live in
+[`contracts/external_components.md`](contracts/external_components.md); the
+pack manifest form is:
+
+```yaml
+provides:
+  providers:
+    - id: acme.reward_shaper
+      kind: component
+      entrypoint: acme_pack:reward_shaper_spec
+```
+
+The entrypoint resolves to a `ComponentSpec` value (not a class, instance or
+bare factory).  Its `pack` must equal the manifest name and its `name` must
+equal the item id.  Manifest items register with `kind="manifest"` provenance;
+components registered by pack code during activation are `kind="pack-code"`.
+Activated items report `ItemStatus.REGISTERED`.
+
+Dynamic registration uses the lazy pack-API wrappers:
+
+```python
+from unigym.pack_api import register_component, register_component_profile
+
+def register(context):
+    register_component(ComponentSpec(...))
+    register_component_profile(ComponentProfile(...))
+```
+
+A failed activation restores component specs, profiles and origins together.
+Run configs select registered names or one profile; `phase`, `priority`,
+`requires`, `api`, entrypoint and factory never appear in YAML.
 
 ### Asset CLI and selection (Phase 7b-3)
 

@@ -22,6 +22,9 @@ Process documents:
   boundaries; there is no runtime query.
 - [Runner contract](contracts/runner_contract.md) - the component phase loop,
   runner kinds, built-in output components and removed sink surface.
+- [External component contract](contracts/external_components.md) - pack
+  `ComponentSpec` registration, dependency ordering, config selection and the
+  namespaced component value scope.
 - [Command sampler contract](contracts/command_sampler_contract.md) - sampler
   lifecycle hooks and custom factory authoring.
 - [Value store contract](contracts/value_store_contract.md) - the run-scoped

@@ -280,6 +280,20 @@ Reassigning a fresh tensor in the callback does not propagate to the runner; the
 new value then waits for the next `update` return and the polling path's
 two-tick latency.
 
+## External component namespace
+
+Components registered by an external pack receive one
+`ComponentValueScope` bound to the run's single `ValueStore`.  The scope is the
+only sanctioned write face: `publish`, `emit` and `clear` accept a local
+slash-separated lowercase snake path and internally prefix it with
+`component/<component-name>/`.  Local names may not claim the core `action`,
+`obs`, `runtime` or `condition` roots.  The scope exposes no read face; reads
+stay on `RunnerContext.value_store`.
+
+Namespacing is a correctness fence against accidental collision for trusted
+in-process code, not a security boundary.  `ValueStore` name grammar, ownership
+and copy semantics are unchanged.
+
 ## Out of scope
 
 - automatic value-to-command or value-to-observation mapping;

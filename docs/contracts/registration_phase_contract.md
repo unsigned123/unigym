@@ -36,6 +36,7 @@ MANIFEST -> ACTIVATE -> SPEC -> ASSEMBLE -> BACKEND_BUILD -> RUNTIME
 | `EXECUTOR` | `ACTIVATE` | `SPEC` |
 | `ACTUATOR_LAW` | `MANIFEST` | `SPEC` |
 | `ACTUATOR_IMPLEMENTATION` | `ASSEMBLE` | `BACKEND_BUILD` |
+| `COMPONENT` | `ACTIVATE` | `ACTIVATE` |
 
 `ACTUATOR_IMPLEMENTATION` is additionally narrowed by the backend policy:
 
@@ -72,3 +73,5 @@ current phase, the global window, any backend narrowing and a migration hint.
   and origins together; `RegistrySnapshot` is the shared helper.
 - Actuator law descriptors are pure data; implementation factories are
   imported only when materialized at the backend's legal phase.
+- External component specs/profiles register only during `ACTIVATE`; the runtime
+  build resolves names and calls factories at `ASSEMBLE`.

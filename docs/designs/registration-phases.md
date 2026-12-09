@@ -56,7 +56,7 @@ the descriptors; the hardcoded law/plant tables are retired.
 
 ## Pack manifest
 
-The `unigym.pack/1` schema is unchanged.  Two additive provider kinds are
+The `unigym.pack/1` schema is unchanged.  Three additive provider kinds are
 accepted on the `providers` face:
 
 ```yaml
@@ -72,6 +72,10 @@ providers:
       law: acme.compliant_pd
       backend: mujoco
       kind: mujoco_ctrl
+
+  - id: acme.reward_shaper
+    kind: component
+    entrypoint: acme_pack:reward_shaper_spec
 ```
 
 Rules:
@@ -83,18 +87,22 @@ Rules:
 - The implementation's law must be owned by the same pack.
 - The backend must be canonical and the pair is unique at materialization.
 - Implementation modules are not imported during `ACTIVATE` or `SPEC`.
+- `component` is entrypoint-only and must resolve to a `ComponentSpec` value;
+  the spec name equals the item id and a pack declaring one must use `api: 1`.
+  Component options are selected by the run config/profile, never the manifest.
 
 ## Provenance and rollback
 
 Pack activation snapshots and restores every registry it can mutate: adapters,
 robots, scene providers, content fillers, prop templates, terminations,
-actuator laws and initializers.  Values and origins are restored together
-through `RegistrySnapshot`.
+actuator laws, initializers, component specs and component profiles.  Values,
+profiles and origins are restored together through `RegistrySnapshot`.
 
 ## Non-goals
 
 - no `unigym.pack/2` schema bump;
 - no pack dependency graph or topological ordering;
-- no runtime actuator hot-swap;
+- no runtime actuator or component hot-swap; component factories stay in-process
+  with no dynamic unload or isolation;
 - no executor registry behaviour beyond its declared window;
 - no changes to the existing actuator formulas.
