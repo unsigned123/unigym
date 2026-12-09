@@ -57,6 +57,7 @@ selectors = [
 environment = "base"
 selectors = [
   "tests/integration/test_cli_smoke.py",
+  "tests/integration/test_external_component_pack.py",
   "tests/integration/test_pack_cli_provenance.py",
   "tests/integration/test_run_session_baseline.py",
   "tests/integration/test_run_runner_kind.py",

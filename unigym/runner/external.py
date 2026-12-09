@@ -22,6 +22,7 @@ from unigym.backend_contract import Backend
 from unigym.components.base import Component
 from unigym.runner.base import ComponentStepResult
 from unigym.runner.sync import ComponentRunner
+from unigym.values import ValueStore
 
 if TYPE_CHECKING:
     from unigym.runtime.actions import NamedAction
@@ -43,6 +44,7 @@ class ExternalRunner:
         components: Sequence[Component],
         *,
         action_fn: ActionFn | None = None,
+        values: ValueStore | None = None,
     ) -> None:
         self._runner = ComponentRunner(
             backend,
@@ -50,6 +52,7 @@ class ExternalRunner:
             total_steps=0,
             auto_reset=False,
             initial_reset=False,
+            values=values,
         )
         self.action_fn = action_fn
 

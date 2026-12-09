@@ -209,13 +209,18 @@ def _selection(
         )
     if options is None:
         raw_options: dict[str, JsonValue] = {}
-    elif isinstance(options, Mapping):
-        raw_options = dict(options)
     else:
-        raise ConfigError(
-            f"{config_path}: component selection {name!r} options must be a mapping, "
-            f"got {type(options).__name__}"
-        )
+        from unigym.components.errors import ComponentRegistrationError
+        from unigym.components.spec import freeze_component_options
+
+        try:
+            raw_options = dict(
+                freeze_component_options(
+                    options, field_name=f"component selection {name!r} options"
+                )
+            )
+        except ComponentRegistrationError as err:
+            raise ConfigError(f"{config_path}: {err}") from err
     if name in CORE_COMPONENT_NAMES:
         if raw_options:
             raise ConfigError(

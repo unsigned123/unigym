@@ -1,0 +1,13 @@
+schema: unigym.pack/1
+name: acme_component
+version: 1.0.0
+api: 1
+trust: code
+entrypoint: acme_component_pack:register
+requires:
+  unigym: ">=0.111"
+provides:
+  providers:
+    - id: acme_component.counter
+      kind: component
+      entrypoint: acme_component_pack:counter_spec

@@ -545,7 +545,7 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
     from unigym.components.bridge import BridgeOutputComponent
     from unigym.runner.sync import ComponentRunner
 
-    from .components import build_component_pipeline
+    from .components import build_component_pipeline, build_external_components
 
     backend = primary.backend
     observation = _observation_component(primary)
@@ -590,6 +590,16 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
     sampler = primary.sampler
     if sampler is not None:
         sampler.bind_values(stack.values)
+    import torch
+
+    external_components = build_external_components(
+        selections=primary.spec.components,
+        num_envs=primary.num_envs,
+        device=torch.device(primary.device),
+        policy_dt=primary.policy_dt,
+        values=stack.values,
+        config_path=primary.spec.config_path,
+    )
     pipeline = build_component_pipeline(
         backend=backend,
         articulations=primary.articulations,
@@ -604,6 +614,7 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         outputs=(collect, bridge_output),
         term_group=stack.term_group,
         reset_on_termination=bool(primary.spec.runner.get("reset_on_termination", False)),
+        external_components=external_components,
     )
     runner_cfg = primary.spec.runner
     return ComponentRunner(
@@ -620,10 +631,22 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
 
 def _build_external_runner(primary: _PrimaryBuild) -> Runner:
     """Construct the caller-driven component runner with no output stack."""
+    import torch
+
     from unigym.runner.external import ExternalRunner
+    from unigym.values import ValueStore
 
-    from .components import build_external_pipeline
+    from .components import build_external_components, build_external_pipeline
 
+    values = ValueStore(primary.num_envs, primary.device)
+    external_components = build_external_components(
+        selections=primary.spec.components,
+        num_envs=primary.num_envs,
+        device=torch.device(primary.device),
+        policy_dt=primary.policy_dt,
+        values=values,
+        config_path=primary.spec.config_path,
+    )
     pipeline = build_external_pipeline(
         articulations=primary.articulations,
         controls=primary.controls,
@@ -631,8 +654,9 @@ def _build_external_runner(primary: _PrimaryBuild) -> Runner:
         observation_component=_observation_component(primary),
         decimation=primary.decimation,
         pd_gains=primary.pd_gains,
+        external_components=external_components,
     )
-    return ExternalRunner(primary.backend, pipeline)
+    return ExternalRunner(primary.backend, pipeline, values=values)
 
 
 def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:

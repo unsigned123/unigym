@@ -29,6 +29,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, runtime_checkable
 
+from unigym._typing import is_object_sequence
 from unigym.backend_contract import Backend
 from unigym.components.errors import ComponentDependencyError
 from unigym.values import ValueStore
@@ -374,18 +375,20 @@ def _component_requires(component: Component) -> tuple[str, ...]:
     raw = getattr(component, "requires", ())
     if raw is None:
         return ()
-    if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
+    if isinstance(raw, (str, bytes)) or not is_object_sequence(raw):
         raise ComponentDependencyError(
             f"component {component.name!r}.requires must be a tuple of names, "
             f"got {type(raw).__name__}"
         )
-    requires = tuple(raw)
-    for dependency in requires:
+    normalized: list[str] = []
+    for dependency in raw:
         if not isinstance(dependency, str) or not dependency:
             raise ComponentDependencyError(
                 f"component {component.name!r}.requires contains a non-empty name "
                 f"violation: {dependency!r}"
             )
+        normalized.append(dependency)
+    requires = tuple(normalized)
     if len(set(requires)) != len(requires):
         raise ComponentDependencyError(
             f"component {component.name!r}.requires contains duplicates: {requires!r}"

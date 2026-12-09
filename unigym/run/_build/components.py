@@ -18,23 +18,35 @@ from unigym.backend_contract import Backend
 from unigym.components.action import ControlActionComponent
 from unigym.components.base import Component, ComponentPhase, RunnerContext
 from unigym.components.condition import ConditionComponent
+from unigym.components.errors import ComponentRegistrationError
 from unigym.components.observation import BackendObservationComponent
 from unigym.components.output import OBS_COLLECT_VALUE
+from unigym.components.registry import COMPONENT_FACTORY_REGISTRY
 from unigym.components.reset import ResetComponent
+from unigym.components.spec import (
+    CORE_COMPONENT_NAMES,
+    ComponentBuildContext,
+    ComponentSpec,
+    ComponentValueScope,
+)
+from unigym.errors import ConfigError
 from unigym.runtime.actions import NamedAction, OrderedActionGroup
 from unigym.terminations import TerminationGroup
+from unigym.values import ValueStore
 
 if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.commands.base import CommandSampler
     from unigym.observation import ObsSnapshot, ObservationRegistry
     from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
+    from unigym.run.spec import ComponentSelection
 
 __all__ = [
     "AdapterObservationComponent",
     "SamplerCommandComponent",
     "build_adapter_env",
     "build_component_pipeline",
+    "build_external_components",
     "build_external_pipeline",
 ]
 
@@ -240,6 +252,92 @@ class _Pipeline:
     outputs: tuple[Component, ...]
 
 
+_EXTERNAL_FORBIDDEN_CAPABILITIES = (
+    "before_substep",
+    "before_reset",
+    "on_tick_override",
+    "due_requests",
+    "stop_when",
+    "on_terminate",
+)
+
+
+def _validate_external_component(component: object, spec: ComponentSpec) -> None:
+    """Validate a factory result against its spec and v1 capability exclusion."""
+    name = getattr(component, "name", None)
+    phase = getattr(component, "phase", None)
+    priority = getattr(component, "priority", None)
+    requires = tuple(getattr(component, "requires", ()))
+    facts = (
+        ("name", name, spec.name),
+        ("phase", phase, spec.phase),
+        ("priority", priority, spec.priority),
+        ("requires", requires, spec.requires),
+    )
+    for field_name, actual, expected in facts:
+        if actual != expected:
+            raise ComponentRegistrationError(
+                f"component {spec.name!r} factory returned a component whose "
+                f"{field_name} is {actual!r}; the registered spec requires "
+                f"{expected!r}"
+            )
+    for capability in _EXTERNAL_FORBIDDEN_CAPABILITIES:
+        if callable(getattr(component, capability, None)):
+            raise ComponentRegistrationError(
+                f"external component {spec.name!r} may not expose the core "
+                f"capability {capability!r} in v1"
+            )
+
+
+def build_external_components(
+    *,
+    selections: Sequence["ComponentSelection"],
+    num_envs: int,
+    device: torch.device,
+    policy_dt: float,
+    values: ValueStore,
+    config_path: str,
+) -> tuple[Component, ...]:
+    """Call each selected external factory exactly once over one value store.
+
+    Every component receives a :class:`ComponentBuildContext` bound to its
+    ``component/<name>/`` value scope and no live backend.  A factory/identity
+    or forbidden-capability failure fails the build before the runner starts.
+    """
+    if not isinstance(values, ValueStore):
+        raise TypeError(
+            f"build_external_components values must be a ValueStore, got {type(values).__name__}"
+        )
+    built: list[Component] = []
+    for selection in selections:
+        if selection.name in CORE_COMPONENT_NAMES:
+            continue
+        spec = COMPONENT_FACTORY_REGISTRY.get(selection.name)
+        if spec is None:
+            raise ConfigError(
+                f"{config_path}: component {selection.name!r} is no longer registered"
+            )
+        scope = ComponentValueScope(values, spec.name)
+        context = ComponentBuildContext(
+            pack=spec.pack,
+            name=spec.name,
+            num_envs=num_envs,
+            device=device,
+            policy_dt=policy_dt,
+            options=selection.options,
+            values=scope,
+        )
+        try:
+            component = spec.factory(context)
+        except Exception as err:
+            raise ConfigError(
+                f"{config_path}: component {spec.name!r} factory failed: {err}"
+            ) from err
+        _validate_external_component(component, spec)
+        built.append(component)
+    return tuple(built)
+
+
 def build_component_pipeline(
     *,
     backend: Backend,
@@ -255,6 +353,7 @@ def build_component_pipeline(
     outputs: Sequence[Component],
     term_group: TerminationGroup | None,
     reset_on_termination: bool,
+    external_components: Sequence[Component] = (),
 ) -> _Pipeline:
     """Construct the built-in reset/condition/action/observation/output stack."""
     num_envs = backend.settings.num_envs
@@ -294,6 +393,7 @@ def build_component_pipeline(
     components.append(adapter_observation)
     components.append(condition)
     components.extend(outputs)
+    components.extend(external_components)
     return _Pipeline(components=tuple(components), outputs=tuple(outputs))
 
 
@@ -334,6 +434,7 @@ def build_external_pipeline(
     observation_component: BackendObservationComponent,
     decimation: int,
     pd_gains: Mapping[tuple[str, str], tuple[float, float]],
+    external_components: Sequence[Component] = (),
 ) -> tuple[Component, ...]:
     """Build the no-output component stack for a caller-driven external run."""
     action = ControlActionComponent(
@@ -344,4 +445,4 @@ def build_external_pipeline(
         pd_gains=pd_gains,
     )
     reset = ResetComponent(articulations=articulations)
-    return (reset, action, observation_component)
+    return (reset, action, observation_component, *external_components)
