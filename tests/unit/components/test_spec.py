@@ -177,12 +177,16 @@ def test_build_context_freezes_options_and_validates_fields() -> None:
         options={"weight": 0.5, "nested": {"enabled": True}},
         values=scope,
         requests=bound_control_requests(store, component="acme.reward"),
+        output_dir="/tmp/out",
+        run_dir="/tmp/run",
     )
 
     assert context.options == {"weight": 0.5, "nested": {"enabled": True}}
     with pytest.raises(TypeError):
         context.options["weight"] = 1.0  # type: ignore[index]
     assert context.values is scope
+    assert context.output_dir == "/tmp/out"
+    assert context.run_dir == "/tmp/run"
     assert store.num_envs == 2
 
 
@@ -198,6 +202,8 @@ def test_build_context_freezes_options_and_validates_fields() -> None:
         ("options", [], ComponentRegistrationError),
         ("values", object(), TypeError),
         ("requests", object(), TypeError),
+        ("output_dir", "", ValueError),
+        ("run_dir", 1, ValueError),
     ],
 )
 def test_build_context_rejects_invalid_fields(
@@ -214,6 +220,8 @@ def test_build_context_rejects_invalid_fields(
         "options": {"weight": 0.5},
         "values": scope,
         "requests": bound_control_requests(store, component="acme.reward"),
+        "output_dir": None,
+        "run_dir": None,
     }
     fields[field] = value
     with pytest.raises(error, match=field):

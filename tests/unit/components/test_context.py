@@ -25,6 +25,8 @@ def _context(**overrides: object) -> RunnerContext:
         "tick": 3,
         "env_ids": (0, 1),
         "component_count": 2,
+        "output_dir": None,
+        "run_dir": None,
         "debug_stamps": None,
         "action_trace": None,
     }
@@ -47,6 +49,8 @@ def test_context_exposes_the_closed_runtime_field_set() -> None:
         "tick",
         "env_ids",
         "component_count",
+        "output_dir",
+        "run_dir",
         "debug_stamps",
         "action_trace",
     ]
@@ -137,3 +141,12 @@ def test_context_requires_an_action_writer_and_optional_action_trace() -> None:
         _context(action_trace=object())
     with pytest.raises(TypeError, match="control_requests"):
         _context(control_requests=object())
+
+
+@pytest.mark.parametrize("path", ["", 1, True])
+def test_context_rejects_invalid_paths(path: object) -> None:
+    """A run/output path is None or a non-empty str."""
+    with pytest.raises(ValueError, match="output_dir"):
+        _context(output_dir=path)
+    with pytest.raises(ValueError, match="run_dir"):
+        _context(run_dir=path)

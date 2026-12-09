@@ -113,6 +113,8 @@ def _context(store: ValueStore, num_envs: int, tick: int, *, env_ids=None) -> Ru
         control_requests=bound_control_requests(store),
         tick=tick,
         env_ids=tuple(range(num_envs)) if env_ids is None else tuple(env_ids),
+        output_dir=None,
+        run_dir=None,
         component_count=1,
     )
 

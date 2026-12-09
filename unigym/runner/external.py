@@ -45,6 +45,7 @@ class ExternalRunner:
         *,
         action_fn: ActionFn | None = None,
         values: ValueStore | None = None,
+        run_dir: str | None = None,
     ) -> None:
         self._runner = ComponentRunner(
             backend,
@@ -53,6 +54,8 @@ class ExternalRunner:
             auto_reset=False,
             initial_reset=False,
             values=values,
+            output_dir=None,
+            run_dir=run_dir,
         )
         self.action_fn = action_fn
 

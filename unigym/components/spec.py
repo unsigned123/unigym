@@ -233,6 +233,8 @@ class ComponentBuildContext:
     options: Mapping[str, JsonValue]
     values: ComponentValueScope
     requests: ControlRequestChannel
+    output_dir: str | None
+    run_dir: str | None
 
     def __post_init__(self) -> None:
         pack = _require_pack(self.pack, field_name="ComponentBuildContext.pack")
@@ -276,6 +278,13 @@ class ComponentBuildContext:
                 "ComponentBuildContext.requests must implement the ControlRequestChannel "
                 f"protocol, got {type(self.requests).__name__}"
             )
+        for field_name in ("output_dir", "run_dir"):
+            value = getattr(self, field_name)
+            if value is not None and (not isinstance(value, str) or not value):
+                raise ValueError(
+                    f"ComponentBuildContext.{field_name} must be a non-empty str or None, "
+                    f"got {value!r}"
+                )
 
 
 @dataclass(frozen=True, slots=True)

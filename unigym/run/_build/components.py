@@ -315,6 +315,8 @@ def build_external_components(
     policy_dt: float,
     values: ValueStore,
     config_path: str,
+    output_dir: str | None = None,
+    run_dir: str | None = None,
 ) -> tuple[Component, ...]:
     """Call each selected external factory exactly once over one value store.
 
@@ -354,6 +356,8 @@ def build_external_components(
             options=selection.options,
             values=scope,
             requests=requests,
+            output_dir=output_dir,
+            run_dir=run_dir,
         )
         try:
             component = spec.factory(context)

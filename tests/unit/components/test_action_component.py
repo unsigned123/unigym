@@ -152,6 +152,8 @@ def _context(
         control_requests=bound_control_requests(store),
         tick=tick,
         env_ids=tuple(range(backend.settings.num_envs)) if env_ids is None else env_ids,
+        output_dir=None,
+        run_dir=None,
         component_count=2,
     )
 

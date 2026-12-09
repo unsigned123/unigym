@@ -79,6 +79,8 @@ def _context(backend: FakeSceneBackend, store: ValueStore, tick: int) -> RunnerC
         control_requests=bound_control_requests(store),
         tick=tick,
         env_ids=tuple(range(backend.settings.num_envs)),
+        output_dir=None,
+        run_dir=None,
         component_count=3,
     )
 

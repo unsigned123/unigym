@@ -67,6 +67,8 @@ def _context(
         control_requests=bound_control_requests(store),
         tick=0,
         env_ids=env_ids,
+        output_dir=None,
+        run_dir=None,
         component_count=1,
     )
 

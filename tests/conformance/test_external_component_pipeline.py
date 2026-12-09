@@ -102,6 +102,8 @@ def _build(names: tuple[str, ...], values: ValueStore) -> tuple[object, ...]:
             options={},
             values=scope,
             requests=bound_control_requests(values, component=spec.name),
+            output_dir=None,
+            run_dir=None,
         )
         built.append(spec.factory(context))
     return tuple(built)

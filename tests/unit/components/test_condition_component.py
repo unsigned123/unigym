@@ -55,6 +55,8 @@ def _context(backend: FakeSceneBackend, store: ValueStore) -> RunnerContext:
         ),
         tick=0,
         env_ids=tuple(range(backend.settings.num_envs)),
+        output_dir=None,
+        run_dir=None,
         component_count=1,
     )
 

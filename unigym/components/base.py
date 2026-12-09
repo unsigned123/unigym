@@ -90,6 +90,14 @@ _COMPONENT_HOOKS: frozenset[str] = frozenset(
 _COMPONENT_RESULTS: frozenset[str] = frozenset({"ok", "error"})
 
 
+def _require_optional_path(value: object, *, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{name} must be a non-empty str or None, got {value!r}")
+    return value
+
+
 def _require_int(value: object, *, name: str, minimum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise ValueError(f"{name} must be an int >= {minimum}, got {value!r}")
@@ -208,6 +216,8 @@ class RunnerContext:
     tick: int
     env_ids: tuple[int, ...]
     component_count: int
+    output_dir: str | None
+    run_dir: str | None
     debug_stamps: ComponentTrace | None = None
     action_trace: ActionTrace | None = None
 
@@ -237,6 +247,8 @@ class RunnerContext:
             )
         _require_int(self.tick, name="RunnerContext.tick", minimum=0)
         _require_int(self.component_count, name="RunnerContext.component_count", minimum=0)
+        _require_optional_path(self.output_dir, name="RunnerContext.output_dir")
+        _require_optional_path(self.run_dir, name="RunnerContext.run_dir")
         if not isinstance(self.env_ids, tuple):
             raise TypeError(
                 "RunnerContext.env_ids must be a tuple[int, ...], got "

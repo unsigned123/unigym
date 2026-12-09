@@ -161,3 +161,29 @@ def test_external_build_context_is_bound_to_the_spec_request_capabilities() -> N
     _build(ValueStore(num_envs=1, device="cpu"))
 
     assert seen == [frozenset({"reset"})]
+
+
+def test_external_build_context_receives_none_output_dir_and_optional_run_dir(
+    tmp_path,
+) -> None:
+    """External runs expose no output dir and pass an optional caller run dir."""
+    seen: list[tuple[str | None, str | None]] = []
+
+    def _factory(context: ComponentBuildContext):
+        seen.append((context.output_dir, context.run_dir))
+        return _Component()
+
+    _register(_factory)
+
+    build_external_components(
+        selections=(ComponentSelection("acme.reward"),),
+        num_envs=1,
+        device=torch.device("cpu"),
+        policy_dt=0.01,
+        values=ValueStore(num_envs=1, device="cpu"),
+        config_path="run.yaml",
+        output_dir=None,
+        run_dir=str(tmp_path),
+    )
+
+    assert seen == [(None, str(tmp_path))]

@@ -599,6 +599,8 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         policy_dt=primary.policy_dt,
         values=stack.values,
         config_path=primary.spec.config_path,
+        output_dir=primary.out_dir,
+        run_dir=primary.out_dir,
     )
     pipeline = build_component_pipeline(
         backend=backend,
@@ -626,6 +628,8 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         auto_reset=bool(runner_cfg.get("auto_reset", True)),
         stop_when=stack.wiring["stop_when"],
         run_identity=primary.identity,
+        output_dir=primary.out_dir,
+        run_dir=primary.out_dir,
     )
 
 
@@ -646,6 +650,8 @@ def _build_external_runner(primary: _PrimaryBuild) -> Runner:
         policy_dt=primary.policy_dt,
         values=values,
         config_path=primary.spec.config_path,
+        output_dir=None,
+        run_dir=None,
     )
     pipeline = build_external_pipeline(
         articulations=primary.articulations,

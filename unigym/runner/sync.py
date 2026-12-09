@@ -134,6 +134,8 @@ class ComponentRunner:
         run_identity: RunIdentity | None = None,
         trace_limit: int | None = None,
         action_write_policy: ActionWritePolicy = "last_wins",
+        output_dir: str | None = None,
+        run_dir: str | None = None,
     ) -> None:
         if not isinstance(backend, Backend):
             raise TypeError(
@@ -189,6 +191,14 @@ class ComponentRunner:
         self._stopped = False
         self._stop_reason: str | None = None
         self._pending_component_stop = False
+        for field_name, value in (("output_dir", output_dir), ("run_dir", run_dir)):
+            if value is not None and (not isinstance(value, str) or not value):
+                raise ValueError(
+                    f"ComponentRunner {field_name} must be a non-empty str or None, "
+                    f"got {value!r}"
+                )
+        self.output_dir = output_dir
+        self.run_dir = run_dir
         self.auto_reset = auto_reset
         self.initial_reset = initial_reset
         self.stop_when = stop_when
@@ -486,6 +496,8 @@ class ComponentRunner:
             tick=tick,
             env_ids=env_ids,
             component_count=len(self.components),
+            output_dir=self.output_dir,
+            run_dir=self.run_dir,
             debug_stamps=self._trace,
             action_trace=self._action_trace,
         )
