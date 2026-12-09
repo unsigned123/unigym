@@ -105,12 +105,20 @@ def runtime():
         restore_adapter_registry,
         snapshot_adapter_registry,
     )
+    from unigym.components.registry import (
+        restore_component_profiles,
+        restore_component_registry,
+        snapshot_component_profiles,
+        snapshot_component_registry,
+    )
     from unigym.registration import RegistrationPhase, enter_phase
 
     class ZeroAdapter(_ZeroAdapter, Adapter):
         pass
 
     snapshot = snapshot_adapter_registry()
+    components = snapshot_component_registry()
+    component_profiles = snapshot_component_profiles()
     enter_phase(RegistrationPhase.ACTIVATE)
     register_adapter("acme_zero", ZeroAdapter)
     loader = discover([_PACK_ROOT])
@@ -119,6 +127,8 @@ def runtime():
         yield loader
     finally:
         restore_adapter_registry(snapshot)
+        restore_component_registry(components)
+        restore_component_profiles(component_profiles)
 
 
 @pytest.fixture
