@@ -50,8 +50,9 @@ EnvStepContext(view, values, t, step_index, time_s, cmd, reset_state)
   facts; `reset_state` is a read-only JSON mapping.
 - The old runner step bundle is gone.  Runtime components receive the closed
   `unigym.components.base.RunnerContext`; `EnvStepContext` remains a standalone
-  evaluation boundary object for C9 condition/reset consumers and is not
-  carried by the component runner.
+  evaluation boundary object for external evaluation consumers and is not
+  carried by the component runner.  The built-in condition component builds its
+  `EnvView` from the value store's `runtime/record/*` envelopes.
 - The context publishes nothing: it has no value publisher and no recording
   value transport.
 

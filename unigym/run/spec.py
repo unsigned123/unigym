@@ -561,6 +561,27 @@ def _parse_termination_mode(
     return value
 
 
+def _reject_removed_runner_keys(
+    runner_cfg: dict[str, JsonValue],
+    config_path: str,
+) -> None:
+    """Reject removed runner keys at the config boundary.
+
+    The runner no longer accepts a backend-due injection callback.  Conditions
+    and the reset component own reset facts and state writes; a config that
+    still declares ``runner.reset_mask_fn`` is a stale contract.
+    """
+    from unigym.errors import ConfigError
+
+    if "reset_mask_fn" in runner_cfg:
+        raise ConfigError(
+            f"{config_path}: runner.reset_mask_fn was removed; conditions publish "
+            "reset facts and ResetComponent owns the canonical backend reset "
+            "| hint: delete runner.reset_mask_fn and use the condition/reset "
+            "components"
+        )
+
+
 def _reject_removed_episode_clock(
     env_cfg: dict[str, JsonValue],
     config_path: str,
@@ -778,11 +799,10 @@ def build_spec(
     action_spec, policies = _normalize_action_authoring(cfg, articulations, args.config)
     num_envs = _as_positive_int(env_cfg.get("num_envs"), "env.num_envs")
     total_steps = _as_positive_int(col_cfg.get("steps"), "collect.steps")
-    # reset policy (docs/contracts/runner_contract.md §5): a backend-owned due
-    # mask drives the reset; reset_on_termination merges terminated rows.
-    # runner.reset_mask_fn is a reserved key (not deserialized here; inject via
-    # component runner).
+    # reset policy (docs/contracts/runner_contract.md §5): condition due facts
+    # drive the reset; reset_on_termination merges terminated rows.
     runner_cfg = _require_config(cfg.get("runner") or {}, "runner")
+    _reject_removed_runner_keys(runner_cfg, args.config)
     termination_mode = _parse_termination_mode(cfg, runner_cfg, args.config)
     _reject_removed_episode_clock(env_cfg, args.config)
     run_name = _require_str(cfg.get("run_name"), "run_name")

@@ -5,10 +5,9 @@ Per policy tick the runner executes::
     value_store.begin_tick(t)
     before_step components (descending priority, registration tie order)
     [before_substep -> backend.step(1)] * decimation
-    due facts -> temporary runner reset policy
-    emit runtime/reset_due (event, due env ids)
     after_step components (descending priority, registration tie order)
-    [auto reset: before_reset -> backend.on_reset -> on_reset -> clear]
+    merge component due requests -> emit runtime/reset_due
+    [auto reset: before_reset -> ResetComponent backend.on_reset -> on_reset -> clear]
     value_store.end_tick()
 
 Every hook receives one :class:`~unigym.components.base.RunnerContext` with
@@ -61,10 +60,9 @@ class ComponentRunner:
         value_store.begin_tick(t)
         before_step components (priority order)
         [before_substep -> backend.step(1)] * decimation
-        due facts -> reset policy
-        emit runtime/reset_due
         after_step components (priority order)
-        [auto reset: before_reset -> backend.on_reset -> on_reset -> clear]
+        merge component due requests -> emit runtime/reset_due
+        [auto reset: before_reset -> ResetComponent backend.on_reset -> on_reset -> clear]
         value_store.end_tick()
 
     Every hook receives one :class:`~unigym.components.base.RunnerContext` with
@@ -82,7 +80,6 @@ class ComponentRunner:
         total_steps: int,
         decimation: int = 1,
         values: ValueStore | None = None,
-        reset_mask_fn: Callable[[], Sequence[int]] | None = None,
         auto_reset: bool = True,
         initial_reset: bool = True,
         stop_when: Callable[[], bool] | None = None,
@@ -97,11 +94,6 @@ class ComponentRunner:
             raise TypeError(f"ComponentRunner auto_reset must be a bool, got {auto_reset!r}")
         if not isinstance(initial_reset, bool):
             raise TypeError(f"ComponentRunner initial_reset must be a bool, got {initial_reset!r}")
-        if reset_mask_fn is not None and not callable(reset_mask_fn):
-            raise TypeError(
-                "ComponentRunner reset_mask_fn must be callable or None, got "
-                f"{type(reset_mask_fn).__name__}"
-            )
         if stop_when is not None and not callable(stop_when):
             raise TypeError(
                 "ComponentRunner stop_when must be callable or None, got "
@@ -130,7 +122,6 @@ class ComponentRunner:
                 f"{values.num_envs} != {backend.settings.num_envs}"
             )
         self.values = values
-        self.reset_mask_fn = reset_mask_fn
         self.auto_reset = auto_reset
         self.initial_reset = initial_reset
         self.stop_when = stop_when
@@ -229,14 +220,13 @@ class ComponentRunner:
                             ctx,
                         )
                     self.backend.step(1)
-                due = self._decide_due()
-                self._emit_due(due, t)
+                due: tuple[int, ...] = ()
                 for component in self.components.phase("after_step"):
                     self._run_hook(component, "on_tick", component.on_tick, ctx)
-                merged = self._merge_due(due)
-                if merged != due:
-                    due = merged
-                    self._emit_due(due, t)
+                    merged = self._merge_due(due)
+                    if merged != due:
+                        due = merged
+                        self._emit_due(due, t)
                 if due and self.auto_reset:
                     self._run_reset(due, t)
                 self._tick = t + 1
@@ -446,7 +436,6 @@ class ComponentRunner:
             if not isinstance(component, BeforeReset):
                 raise TypeError("registered before_reset writer does not implement BeforeReset")
             self._run_hook(component, "before_reset", component.before_reset, ctx)
-        self.backend.on_reset(np.asarray(env_ids, dtype=np.int64))
         for component in self.components.lifecycle():
             self._run_hook(component, "on_reset", component.on_reset, ctx)
         self.values.clear(_RESET_DUE_OWNER)
@@ -474,17 +463,6 @@ class ComponentRunner:
             tuple(sorted(set(due) | set(extra))),
             none_means_all=False,
         )
-
-    def _decide_due(self) -> tuple[int, ...]:
-        """Apply the temporary runner-owned reset policy.
-
-        The reset mask is the only runner-owned due source in this slice;
-        transitional output components may add due ids after their hook.
-        Conditions and reset components replace this in C9.
-        """
-        if self.reset_mask_fn is None:
-            return ()
-        return self._normalize_ids(self.reset_mask_fn(), none_means_all=False)
 
     def _normalize_ids(
         self,

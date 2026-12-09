@@ -12,21 +12,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 
 from unigym.backend_contract import Backend
 from unigym.components.action import ControlActionComponent
 from unigym.components.base import Component, ComponentPhase, RunnerContext
+from unigym.components.condition import ConditionComponent
 from unigym.components.observation import BackendObservationComponent
-from unigym.components.output import (
-    OBS_COLLECT_VALUE,
-    TERMINATION_DUE_VALUE,
-)
-from unigym._typing import JsonValue
-from unigym.evaluation import EnvView, EvalContext
+from unigym.components.output import OBS_COLLECT_VALUE
+from unigym.components.reset import ResetComponent
 from unigym.runtime.actions import NamedAction, OrderedActionGroup
-from unigym.scenes.articulation import resolve_spawn_quat
 from unigym.terminations import TerminationGroup
 
 if TYPE_CHECKING:
@@ -37,8 +32,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AdapterObservationComponent",
-    "BackendResetComponent",
-    "TerminationComponent",
     "SamplerCommandComponent",
     "build_adapter_env",
     "build_component_pipeline",
@@ -239,199 +232,6 @@ class SamplerCommandComponent:
             publisher.publish("action/command", command)
 
 
-class BackendResetComponent:
-    """Write the declared root/joint reset state before the backend reset.
-
-    This is the transitional reset writer for C6.  The runner still owns the
-    canonical ``backend.on_reset``; this component writes the spawn and q0
-    state first, preserving the neutral reset semantics without an ``Env``.
-    """
-
-    name = "reset"
-    phase: ComponentPhase = "before_step"
-    priority = 10000
-
-    def __init__(self, *, articulations: Mapping[str, ArticulationRuntime]) -> None:
-        self._articulations = dict(articulations)
-
-    def on_tick(self, ctx: RunnerContext) -> None:
-        del ctx
-
-    def before_reset(self, ctx: RunnerContext) -> None:
-        ids = np.asarray(ctx.env_ids, dtype=np.int64)
-        if ids.size == 0:
-            return
-        zeros = np.zeros((ids.size, 3), dtype=np.float64)
-        for name, articulation in self._articulations.items():
-            spawn = articulation.spawn or {}
-            raw_pos = spawn.get("pos", (0.0, 0.0, 0.0))
-            pos = np.asarray(raw_pos, dtype=np.float64)
-            if pos.shape != (3,):
-                raise ValueError(
-                    f"articulation {name!r} spawn.pos must be a 3-vector, got {pos!r}"
-                )
-            spawn_quat = np.asarray(
-                resolve_spawn_quat(spawn, default_yaw=0.0), dtype=np.float64
-            )
-            if articulation.root == "free":
-                ctx.backend.write_root_state(
-                    ids,
-                    name,
-                    np.repeat(pos[None, :], ids.size, axis=0),
-                    np.repeat(spawn_quat[None, :], ids.size, axis=0),
-                    zeros,
-                    zeros,
-                )
-            q0 = articulation.q0
-            if q0 is None:  # pragma: no cover - construction invariant
-                raise RuntimeError(f"articulation {name!r} has no q0")
-            q0_values = q0.detach().to("cpu", torch.float64).numpy()
-            ctx.backend.write_articulation_joint_state(
-                ids,
-                name,
-                articulation.joint_names,
-                np.repeat(q0_values[None, :], ids.size, axis=0),
-                np.zeros((ids.size, len(articulation.joint_names)), dtype=np.float64),
-            )
-
-    def on_reset(self, ctx: RunnerContext) -> None:
-        del ctx
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        del ctx
-
-
-class TerminationComponent:
-    """Evaluate the live termination group and publish runtime facts.
-
-    The component runs after the observation component (fresh values) and
-    before the output components, so output sees the tick's alive/term metrics
-    and any reset-on-termination due facts.  It is the transitional C8
-    termination owner: the future Condition/Reset slice replaces it with
-    condition events plus the runner's reset policy.
-    """
-
-    name = "termination"
-    phase: ComponentPhase = "after_step"
-    priority = 500
-
-    def __init__(
-        self,
-        *,
-        term_group: TerminationGroup | None,
-        observation: BackendObservationComponent,
-        adapter_source: AdapterActionSource,
-        controls: Sequence[ControlRuntime],
-        articulations: Mapping[str, ArticulationRuntime],
-        reset_on_termination: bool,
-        num_envs: int,
-        device: str,
-    ) -> None:
-        self._term_group = term_group
-        self._observation = observation
-        self._adapter_source = adapter_source
-        self._controls = {
-            (control.articulation, control.name): control for control in controls
-        }
-        self._articulations = dict(articulations)
-        self._reset_on_termination = bool(reset_on_termination)
-        self._num_envs = int(num_envs)
-        self._device = str(device)
-        self._pending_due: tuple[int, ...] = ()
-        self._view: EnvView | None = None
-
-    def on_tick(self, ctx: RunnerContext) -> None:
-        """Compute the term mask and publish runtime/output facts."""
-        self._close_view()
-        registry = self._observation.obs
-        snapshot = registry.snapshot()
-        record = dict(registry.record())
-        view = EnvView(
-            record=record,
-            obs=snapshot,
-            env_id=None,
-            num_envs=self._num_envs,
-            device=self._device,
-            backend=str(ctx.backend.settings.name),
-            articulations=self._articulations,
-            controls=self._controls,
-        )
-        detail: dict[str, torch.Tensor] = {}
-        terminated = torch.zeros(self._num_envs, dtype=torch.bool)
-        if self._term_group is not None:
-            eval_ctx = EvalContext(env=view, t=ctx.tick)
-            detail = self._term_group.check_detail(eval_ctx)
-            combined = self._term_group.combine(detail)
-            if combined is not None:
-                terminated = combined
-        obs_frame = self._observation_frame(snapshot)
-        alive = (~terminated) & torch.isfinite(obs_frame).all(dim=-1)
-        term_metrics: dict[str, JsonValue] = {
-            "terminated": float(terminated.float().mean()),
-            "fallen": float(terminated.float().mean()),
-        }
-        if len(detail) > 1:
-            for name, mask in detail.items():
-                term_metrics[f"term_{name}"] = float(mask.float().mean())
-        publisher = ctx.value_store.publisher("termination")
-        publisher.publish("runtime/alive", alive.to(torch.float32))
-        publisher.publish("runtime/term_metrics", term_metrics)
-        publisher.publish(
-            "runtime/reset_state",
-            [
-                {"reset_index": 0, "reset_valid": None, "reset_reason": None}
-                for _ in range(self._num_envs)
-            ],
-        )
-        due: tuple[int, ...] = ()
-        if self._reset_on_termination:
-            due = tuple(
-                env_id
-                for env_id in range(self._num_envs)
-                if bool(terminated[env_id])
-            )
-            if due:
-                ctx.value_store.emit(
-                    "termination",
-                    TERMINATION_DUE_VALUE,
-                    {"env_ids": list(due), "tick": int(ctx.tick)},
-                    env_ids=due,
-                )
-        self._pending_due = due
-        self._view = view
-
-    def due_requests(self) -> Sequence[int]:
-        """Return this tick's reset-on-termination ids once."""
-        due = self._pending_due
-        self._pending_due = ()
-        return due
-
-    def on_reset(self, ctx: RunnerContext) -> None:
-        """Close the per-tick evaluation view after the reset."""
-        del ctx
-        self._close_view()
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        """Close the last evaluation view."""
-        del ctx
-        self._close_view()
-
-    def _observation_frame(self, snapshot: ObsSnapshot) -> torch.Tensor:
-        frame = self._adapter_source.obs_frame
-        if frame is not None:
-            return frame
-        values = tuple(snapshot.values.values())
-        if values:
-            return values[0]
-        return torch.zeros(self._num_envs, 0)
-
-    def _close_view(self) -> None:
-        view = self._view
-        if view is not None:
-            view.close()
-            self._view = None
-
-
 @dataclass(frozen=True)
 class _Pipeline:
     components: tuple[Component, ...]
@@ -453,9 +253,8 @@ def build_component_pipeline(
     outputs: Sequence[Component],
     term_group: TerminationGroup | None,
     reset_on_termination: bool,
-    device: str = "cpu",
 ) -> _Pipeline:
-    """Construct the built-in action/observation/output component stack."""
+    """Construct the built-in reset/condition/action/observation/output stack."""
     num_envs = backend.settings.num_envs
     if adapter is None:
         raise RuntimeError("the component pipeline requires an adapter")
@@ -478,22 +277,20 @@ def build_component_pipeline(
         )
     elif bool(getattr(adapter, "generates_command", False)):
         command = SamplerCommandComponent(source=_AdapterCommandState(adapter))
-    termination = TerminationComponent(
+    condition = ConditionComponent(
         term_group=term_group,
-        observation=observation_component,
-        adapter_source=source,
-        controls=controls,
         articulations=articulations,
+        controls=controls,
         reset_on_termination=reset_on_termination,
         num_envs=num_envs,
-        device=device,
+        frame_source=source,
     )
-    reset = BackendResetComponent(articulations=articulations)
+    reset = ResetComponent(articulations=articulations)
     components: list[Component] = [reset, action, observation_component]
     if command is not None:
         components.append(command)
     components.append(adapter_observation)
-    components.append(termination)
+    components.append(condition)
     components.extend(outputs)
     return _Pipeline(components=tuple(components), outputs=tuple(outputs))
 
@@ -544,5 +341,5 @@ def build_external_pipeline(
         decimation=decimation,
         pd_gains=pd_gains,
     )
-    reset = BackendResetComponent(articulations=articulations)
+    reset = ResetComponent(articulations=articulations)
     return (reset, action, observation_component)

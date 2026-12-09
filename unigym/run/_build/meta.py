@@ -274,8 +274,7 @@ def _build_primary(
     num_envs = spec.num_envs
     total_steps = spec.total_steps
     # reset policy (docs/contracts/runner_contract.md §5): no clock due exists;
-    # reset_on_termination merges terminated rows.  runner.reset_mask_fn is
-    # a reserved key (not deserialized here; inject via the runner).
+    # reset_on_termination merges the condition component's terminated rows.
 
     env_params = env_cfg.get("params")
     scene_provider = isinstance(env_params, dict) and env_params.get("scene_provider") is not None
@@ -605,19 +604,14 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         outputs=(collect, bridge_output),
         term_group=stack.term_group,
         reset_on_termination=bool(primary.spec.runner.get("reset_on_termination", False)),
-        device=primary.device,
     )
     runner_cfg = primary.spec.runner
-    reset_mask_fn = runner_cfg.get("reset_mask_fn")
-    if reset_mask_fn is not None and not callable(reset_mask_fn):
-        raise TypeError("runner.reset_mask_fn must be callable or absent")
     return ComponentRunner(
         backend,
         pipeline.components,
         total_steps=primary.total_steps,
         decimation=primary.decimation,
         values=stack.values,
-        reset_mask_fn=reset_mask_fn,
         auto_reset=bool(runner_cfg.get("auto_reset", True)),
         stop_when=stack.wiring["stop_when"],
         run_identity=primary.identity,

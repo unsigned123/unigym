@@ -8,6 +8,7 @@ import pytest
 
 from unigym.backend_contract import BackendClosedError
 from unigym.components import RESET_DUE_VALUE, RunnerContext
+from unigym.components.reset import ResetComponent
 from unigym.runner.base import ComponentStepResult
 from unigym.runtime.actions import NamedAction
 from unigym.runner.sync import ComponentRunner
@@ -93,7 +94,7 @@ class _ResetOrderProbe(_Probe):
     """A probe that records the due event and the reset-phase backend state."""
 
     def __init__(self, log: list[_ResetLogEntry], backend: FakeSceneBackend) -> None:
-        super().__init__("reset-order", phase="after_step", priority=1000)
+        super().__init__("reset-order", phase="after_step", priority=-500)
         self._log = log
         self._backend = backend
 
@@ -183,6 +184,25 @@ class _DueProbe(_Probe):
         return (1,) if self.requests else ()
 
 
+class _MultiDueProbe(_Probe):
+    """A component that requests a multi-env due selection once per tick."""
+
+    def __init__(self, env_ids: tuple[int, ...]) -> None:
+        super().__init__("multi-due", phase="after_step")
+        self._env_ids = env_ids
+        self._pending = False
+
+    def on_tick(self, ctx: RunnerContext) -> None:
+        super().on_tick(ctx)
+        self._pending = True
+
+    def due_requests(self) -> tuple[int, ...]:
+        if not self._pending:
+            return ()
+        self._pending = False
+        return self._env_ids
+
+
 def test_tick_runs_before_step_then_backend_then_after_step_by_priority() -> None:
     """Higher priority runs first; the engine step sits between the phases."""
     log: list[str] = []
@@ -257,9 +277,8 @@ def test_after_step_error_propagates_before_the_reset_chain() -> None:
     reset_probe = _Probe("reset-probe", "before_step")
     runner = ComponentRunner(
         backend,
-        [reset_probe, boom],
+        [reset_probe, boom, _DueProbe(), ResetComponent()],
         total_steps=1,
-        reset_mask_fn=lambda: [0],
     )
     runner.start()
     reset_probe.resets.clear()
@@ -280,9 +299,8 @@ def test_due_reset_orders_before_reset_backend_reset_on_reset_then_clear() -> No
     probe = _ResetOrderProbe(log, backend)
     runner = ComponentRunner(
         backend,
-        [probe],
+        [probe, _DueProbe(), ResetComponent()],
         total_steps=1,
-        reset_mask_fn=lambda: [1],
     )
     runner.start()
     log.clear()
@@ -299,12 +317,36 @@ def test_due_reset_orders_before_reset_backend_reset_on_reset_then_clear() -> No
     assert runner.values.latest(RESET_DUE_VALUE) is None
 
 
+def test_due_reset_selection_is_sorted_multi_env_and_backend_scoped() -> None:
+    """A multi-env due request resets exactly those rows through ResetComponent."""
+    log: list[_ResetLogEntry] = []
+    backend = FakeSceneBackend(num_envs=3, step_hook=lambda: None)
+    probe = _ResetOrderProbe(log, backend)
+    runner = ComponentRunner(
+        backend,
+        [probe, _MultiDueProbe((2, 0)), ResetComponent()],
+        total_steps=1,
+    )
+    runner.start()
+    log.clear()
+
+    result = runner.tick()
+
+    assert result.reset_env_ids == (0, 2)
+    assert log == [
+        ("due", (0, 2)),
+        ("before_reset", 1),
+        ("on_reset", 0),
+    ]
+    assert backend.contact_cache_epoch == 0
+
+
 def test_explicit_reset_normalizes_ids_and_does_not_advance_ticks() -> None:
     """Explicit reset sorts ids, scopes hooks, and keeps the tick clock."""
     log: list[_ResetLogEntry] = []
     backend = FakeSceneBackend(num_envs=3)
     probe = _ResetOrderProbe(log, backend)
-    runner = ComponentRunner(backend, [probe], total_steps=1)
+    runner = ComponentRunner(backend, [probe, ResetComponent()], total_steps=1)
     runner.start()
     log.clear()
     probe.before_resets.clear()
@@ -411,7 +453,7 @@ def test_due_requests_merge_into_the_tick_reset_selection() -> None:
     """A component's post-step due request resets the named envs this tick."""
     backend = FakeSceneBackend(num_envs=2)
     probe = _DueProbe()
-    runner = ComponentRunner(backend, [probe], total_steps=1)
+    runner = ComponentRunner(backend, [probe, ResetComponent()], total_steps=1)
 
     result = runner.tick()
 

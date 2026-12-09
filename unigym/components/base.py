@@ -5,8 +5,9 @@ order.  It declares one tick ``phase`` (``before_step`` or ``after_step``), a
 signed ``priority`` (higher runs earlier) and exactly three required runtime
 hooks: ``on_tick``, ``on_reset`` and ``on_close``.  Software-PD / control
 components may additionally expose ``before_substep``; state-writer components
-may additionally expose ``before_reset`` to run before the runner's canonical
-``backend.on_reset``.  The optional hooks are capabilities, not tick phases.
+may additionally expose ``before_reset`` to run before the built-in
+``ResetComponent``'s canonical ``backend.on_reset``.  The optional hooks are
+capabilities, not tick phases.
 
 :class:`RunnerContext` is the complete per-hook runtime context: the engine
 owner :class:`~unigym.backend_contract.Backend`, the ``ValueStore`` transport,
@@ -274,8 +275,10 @@ class BeforeReset(Protocol):
 
     This is an internal reset capability, not a fifth public component phase.
     The runner calls it for every component that declares it after the due set
-    is final and before the canonical ``backend.on_reset``.  Components that
-    need derived state refreshed after their writes still call
+    is final and before the ``ResetComponent`` that owns the canonical
+    ``backend.on_reset``.  A state writer that sorts after the reset component
+    is responsible for refreshing derived state itself.  Components that need
+    derived state refreshed after their own writes call
     ``backend.on_reset(ctx.env_ids)`` themselves before reading it.
     """
 

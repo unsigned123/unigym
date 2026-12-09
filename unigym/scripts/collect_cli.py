@@ -18,9 +18,10 @@ collect output component plus the runtime bridge output component.  The removed
 
 Rollout order per policy step (engine):
     act -> postprocess -> env.step -> sampler.update -> compute_obs ->
-    observation component -> adapter observation -> termination/run facts ->
-    collect output -> bridge output -> [backend due/reset policy] ->
-    env.reset_envs -> adapter.on_reset -> sampler.reset -> output on_reset
+    observation component -> adapter observation -> condition facts ->
+    collect output -> bridge output -> [component due/reset decision] ->
+    ResetComponent state writes + backend.on_reset -> adapter.on_reset ->
+    sampler.reset -> output on_reset
 unless the adapter declares otherwise (see the adapter contract for the
 recorded-obs semantics of history-managing adapters).
 Episode resets are per-env: after recording the final step of an env's episode
@@ -30,8 +31,10 @@ adapter history / command sampler are reset for the same ids.
 Reset policy (yaml ``runner:`` section, optional):
     runner.reset_on_termination: false   # true -> terminated envs join the
                                          # due mask and reset the same step
-    runner.reset_mask_fn: (reserved)     # not deserialized yet; the engine
-                                         # accepts a callable injection seam
+
+The removed ``runner.reset_mask_fn`` injection key fails fast at config
+construction; conditions publish reset facts and ResetComponent owns the
+canonical backend reset.
 
 Backend dispatch: the yaml ``env.backend`` key selects the collection backend
 (required, canonical only; ``mujoco`` is the sole N1 backend); the env is

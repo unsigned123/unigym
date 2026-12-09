@@ -119,6 +119,12 @@ def test_build_spec_rejects_the_removed_mode_key(mode):
     assert "runner kind is fixed at construction" in str(info.value)
 
 
+def test_build_spec_rejects_the_removed_runner_reset_mask_fn():
+    """The removed backend-due injection key is a teaching config error."""
+    with pytest.raises(ConfigError, match="runner.reset_mask_fn was removed"):
+        build_spec(_cfg(runner={"reset_mask_fn": lambda: []}), _args())
+
+
 def test_build_spec_rejects_the_removed_mode_key_with_sinks():
     """The mode rejection still fires before the output/replay parser."""
     with pytest.raises(ConfigError, match="top-level `mode:` was removed"):
