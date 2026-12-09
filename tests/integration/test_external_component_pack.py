@@ -10,6 +10,7 @@ import torch
 
 from unigym.actuators.ir import ActuationGroup
 from unigym.assets.asset_ref import AssetRef
+from unigym.errors import ConfigError
 from unigym.pack_api import discover
 from unigym.robots.base import BodyBinding, RobotProfile
 from unigym.run.api import Run
@@ -137,10 +138,13 @@ def pack_module(runtime):
     module = importlib.import_module("acme_component_pack")
     module.TICK_COUNT = 0
     module.CLOSE_COUNT = 0
+    module.BUILD_ORDER.clear()
+    module.CONFIGURE_CALLS.clear()
+    module.FACTORY_CALLS.clear()
     return module
 
 
-def _run(runtime, **selector) -> Run:
+def _run(runtime, *, runner: str = "sync", inspect: bool = True, **selector) -> Run:
     return Run(
         world=World.flat(),
         robot=_profile(),
@@ -150,8 +154,8 @@ def _run(runtime, **selector) -> Run:
         policies=_POLICIES,
         adapter="acme_zero",
         steps=2,
-        inspect=True,
-        runner="sync",
+        inspect=inspect,
+        runner=runner,
         pack_runtime=runtime,
         **selector,
     )
@@ -200,3 +204,80 @@ def test_run_selects_the_component_by_profile(runtime, pack_module) -> None:
     assert out_dir is not None
     _assert_core_record(out_dir)
     assert pack_module.CLOSE_COUNT == 2
+
+
+def test_contact_option_configures_the_backend_before_the_factory(runtime, pack_module) -> None:
+    """A contact option runs the callback before the factory and enables capture."""
+    run = _run(
+        runtime,
+        components=[{"name": "acme_component.counter", "options": {"contact": True}}],
+    )
+    try:
+        run.build(inspect=True)
+        assert pack_module.CONFIGURE_CALLS == ["acme_component.counter"]
+        assert pack_module.BUILD_ORDER == ["configure", "factory"]
+        capabilities = run.backend.capabilities
+        assert capabilities.contact_body_read is True
+        assert capabilities.contact_read is False
+        assert capabilities.contact_detail_read is False
+    finally:
+        run.close()
+
+
+def test_callback_without_the_option_requests_nothing(runtime, pack_module) -> None:
+    """A selected callback with no contact option leaves every capability off."""
+    run = _run(runtime, components=[{"name": "acme_component.counter"}])
+    try:
+        run.build(inspect=True)
+        assert pack_module.CONFIGURE_CALLS == ["acme_component.counter"]
+        capabilities = run.backend.capabilities
+        assert capabilities.contact_body_read is False
+        assert capabilities.contact_read is False
+        assert capabilities.contact_detail_read is False
+    finally:
+        run.close()
+
+
+def test_external_runner_runs_the_callback_before_the_backend(runtime, pack_module) -> None:
+    """The caller-driven runner path runs the callback before backend construction."""
+    run = _run(
+        runtime,
+        runner="external",
+        inspect=False,
+        components=[{"name": "acme_component.counter", "options": {"contact": True}}],
+    )
+    try:
+        run.build()
+        assert pack_module.BUILD_ORDER == ["configure", "factory"]
+        assert run.backend.capabilities.contact_body_read is True
+    finally:
+        run.close()
+
+
+def test_raising_callback_fails_the_build_before_the_factory(runtime, pack_module) -> None:
+    """A raising callback fails the build before any factory call or component tick."""
+    run = _run(
+        runtime,
+        components=[{"name": "acme_component.counter", "options": {"raise_configure": True}}],
+    )
+    with pytest.raises(ConfigError, match="configure boom"):
+        run.build(inspect=True)
+
+    assert pack_module.CONFIGURE_CALLS == ["acme_component.counter"]
+    assert pack_module.FACTORY_CALLS == []
+    assert pack_module.TICK_COUNT == 0
+    run.close()
+
+
+def test_raising_factory_after_the_backend_fails_the_build(runtime, pack_module) -> None:
+    """A post-backend factory failure fails the build before any component tick."""
+    run = _run(
+        runtime,
+        components=[{"name": "acme_component.counter", "options": {"raise_factory": True}}],
+    )
+    with pytest.raises(ConfigError, match="factory boom"):
+        run.build(inspect=True)
+
+    assert pack_module.BUILD_ORDER == ["configure", "factory"]
+    assert pack_module.TICK_COUNT == 0
+    run.close()

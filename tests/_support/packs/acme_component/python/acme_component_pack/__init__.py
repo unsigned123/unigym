@@ -12,6 +12,9 @@ from unigym.pack_api import register_component, register_component_profile
 
 TICK_COUNT = 0
 CLOSE_COUNT = 0
+BUILD_ORDER: list[str] = []
+CONFIGURE_CALLS: list[str] = []
+FACTORY_CALLS: list[str] = []
 
 
 class _Counter:
@@ -60,11 +63,24 @@ class _Observer:
 
 
 def _counter_factory(context) -> _Counter:
+    FACTORY_CALLS.append(context.name)
+    BUILD_ORDER.append("factory")
+    if bool(context.options.get("raise_factory")):
+        raise RuntimeError("factory boom")
     return _Counter(context.values)
 
 
 def _observer_factory(context) -> _Observer:
     return _Observer(context.values)
+
+
+def _configure_counter(build) -> None:
+    CONFIGURE_CALLS.append(build.name)
+    BUILD_ORDER.append("configure")
+    if bool(build.options.get("raise_configure")):
+        raise RuntimeError("configure boom")
+    if bool(build.options.get("contact")):
+        build.request_contact_capture(body_info=True)
 
 
 counter_spec = ComponentSpec(
@@ -73,6 +89,7 @@ counter_spec = ComponentSpec(
     phase="after_step",
     priority=0,
     factory=_counter_factory,
+    configure_backend=_configure_counter,
 )
 
 observer_spec = ComponentSpec(

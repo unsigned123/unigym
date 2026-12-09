@@ -699,33 +699,39 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
         sections,
         out_dir=out_dir,
     )
+    try:
+        if not sections.output_enabled:
+            # External-only build: the caller owns the clock, command, termination
+            # and every output.  No writer/logger/values/bridge stack is
+            # allocated, and no collect output dir is created; the neutral backend
+            # plus one caller-driven component runner is the whole run.
+            seal_runtime()
+            return _LiveRun(
+                env=primary.backend,
+                runner=_build_external_runner(primary),
+                bridge=None,
+                out_dir=primary.out_dir,
+                identity=primary.identity,
+                env_owned_by_runner=True,
+            )
 
-    if not sections.output_enabled:
-        # External-only build: the caller owns the clock, command, termination
-        # and every output.  No writer/logger/values/bridge stack is
-        # allocated, and no collect output dir is created; the neutral backend
-        # plus one caller-driven component runner is the whole run.
+        stack = _build_sync_stack(primary, sections, sync)
         seal_runtime()
+        runner = _build_runner(primary, stack)
         return _LiveRun(
             env=primary.backend,
-            runner=_build_external_runner(primary),
-            bridge=None,
+            runner=runner,
+            bridge=stack.wiring["bridge"],
             out_dir=primary.out_dir,
             identity=primary.identity,
             env_owned_by_runner=True,
         )
-
-    stack = _build_sync_stack(primary, sections, sync)
-    seal_runtime()
-    runner = _build_runner(primary, stack)
-    return _LiveRun(
-        env=primary.backend,
-        runner=runner,
-        bridge=stack.wiring["bridge"],
-        out_dir=primary.out_dir,
-        identity=primary.identity,
-        env_owned_by_runner=True,
-    )
+    except BaseException:
+        # A failure after the backend exists but before a returned _LiveRun owns
+        # it must not leak a live engine.  Runner/bridge ownership takes over
+        # only once construction succeeds.
+        primary.backend.close()
+        raise
 
 
 def build_run(spec: RunConfig, sync: SyncConfig) -> Run:
