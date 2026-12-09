@@ -146,7 +146,7 @@ The sync build mounts these components in descending priority order:
 | `condition` | `after_step` | 500 | live condition evaluation, condition events and runtime facts |
 | `output:collect` | `after_step` | 0 | assemble and append the record, finalize due episodes |
 | `output:bridge` | `after_step` | -1000 | drive the runtime bridge after collect |
-| `reset` | `before_step` | very low | compose spawn/q0 writes and call the canonical backend reset |
+| `reset` | `before_step` | very high | write the baseline spawn/q0 state first |
 
 `unigym.components.output.CollectOutputComponent` is the only record writer.
 It reads the named `obs/<key>` values, `action/*`, `runtime/obs_collect`,
@@ -154,10 +154,10 @@ It reads the named `obs/<key>` values, `action/*`, `runtime/obs_collect`,
 events, then appends one deterministic shard record and logs per-step metrics.
 It finalizes an ending episode from `runtime/termination_due` (and any other
 component due event published before it) in the same after-step tick, before
-`ResetComponent` resets the backend; the record-before-reset invariant therefore
+the runner resets the backend; the record-before-reset invariant therefore
 holds.  The runner emits `runtime/reset_due` once the final selection is known
-for post-tick consumers.  Its `on_reset` clears only the per-episode clock after
-the backend reset.
+for post-tick consumers.  Its `after_reset` clears only the per-episode clock
+after the backend reset.
 
 `unigym.components.bridge.BridgeOutputComponent` drives the build-owned
 `unigym.runtime.bridge.Bridge` from the collect component's just-appended
@@ -177,15 +177,17 @@ The `condition` component is the live condition owner.  It:
 - publishes `runtime/alive`, `runtime/term_metrics` and the default
   `runtime/reset_state` rows;
 - emits one `condition/<name>` event per predicate that fired;
-- publishes `runtime/termination_due` and returns the same ids through the
-  `DueRequest` capability when `runner.reset_on_termination` is enabled.
+- requests `terminal` for the same ids through `ctx.control_requests` when
+  `runner.reset_on_termination` is enabled.
 
-The runner retains the reset decision and emits `runtime/reset_due` after the
-after-step phase, so the final reset set is the union of component due
-requests.  `runtime/termination_due` is a one-tick event consumed by output
-components in the same tick; it is not a second runner control flow.
-`ResetComponent` owns the reset state writes and the canonical backend reset;
-`runner.reset_mask_fn` was removed and fails fast at config construction.
+The runner retains the reset decision and emits `runtime/termination_due` and
+`runtime/reset_due` after draining requests at the documented safe points.  A
+terminal request contributes terminal-only ids; a reset-only request contributes
+reset ids; the final reset set is their union.  `runtime/termination_due` is a
+one-tick event consumed by output components in the same tick; it is not a
+second runner control flow.  `ResetComponent` writes the baseline state and the
+runner owns the canonical backend reset; `runner.reset_mask_fn` was removed and
+fails fast at config construction.
 
 Episode-local bookkeeping is owned by the collect component:
 `step_index`/`time_s`/`time_in_episode` advance once per policy tick and reset
