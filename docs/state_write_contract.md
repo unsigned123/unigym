@@ -65,10 +65,11 @@ The input order is preserved (a repeated id is a repeated write). Ids outside
 ## 4. Derived state
 
 `Backend.on_reset(env_ids)` recomputes derived state for the selected rows.
-The built-in `ResetComponent` writes the declared spawn/joint state and then
-calls `on_reset` once for the selected rows.  Another component that writes
-state before reading derived quantities calls it after its writes; the
-observation component refreshes its registry on the next observation phase.
+The runner calls it exactly once after every `before_reset` state writer and
+before every `after_reset` hook.  The built-in `ResetComponent` only writes the
+declared spawn/joint baseline; no component calls `on_reset`.  A component that
+needs derived state reads it in `after_reset`, which runs after the canonical
+reset.
 
 State writes do not change the policy tick or action targets.
 

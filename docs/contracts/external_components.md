@@ -19,14 +19,14 @@ In scope:
   through `unigym.pack_api.register_component`;
 - run-config selection by component name or registered component profile.
 
-Out of scope (v1):
+Out of scope:
 
 - dynamic unload, hot swap or process isolation;
 - custom tick phases or replacement of a core component;
-- external ownership of `before_substep`, `ActionOverride`, `DueRequest`,
-  `StopRequest`, `TerminateNotice` or `before_reset`;
 - external output resources; core collect output remains the only record
   writer;
+- external `TerminateNotice`/`on_terminate` (the explicit terminate boundary
+  stays output-only);
 - a general pack dependency resolver.
 
 ## `ComponentSpec`
@@ -40,14 +40,18 @@ class ComponentSpec:
     priority: int                  # signed; higher runs earlier
     factory: ComponentFactory      # Callable[[ComponentBuildContext], Component]
     requires: tuple[str, ...] = ()
-    api: int = COMPONENT_API       # 1
+    api: int = COMPONENT_API       # 2
     requires_unigym: str | None = None
+    may_request_terminal: bool = False
+    may_request_reset: bool = False
+    may_request_stop: bool = False
 ```
 
 Construction fails fast with `ComponentRegistrationError` for a malformed pack,
-name, phase, priority, dependency tuple or non-callable factory.  `api` must
-equal `COMPONENT_API`; `requires_unigym` must use the restricted grammar below.
-Both version mismatches raise `ComponentVersionError`.
+name, phase, priority, dependency tuple, non-callable factory or non-bool
+request capability.  `api` must equal `COMPONENT_API` (2); a v1 spec is
+rejected without an alias.  `requires_unigym` must use the restricted grammar
+below.  Both version mismatches raise `ComponentVersionError`.
 
 Names are always namespaced:
 
@@ -97,11 +101,19 @@ class ComponentBuildContext:
     policy_dt: float
     options: Mapping[str, JsonValue]   # deep-frozen JSON
     values: ComponentValueScope
+    requests: ControlRequestChannel    # permanently bound, spec-authorized
+    output_dir: str | None             # None for external runs
+    run_dir: str | None                # optional caller writable root
 ```
 
 It carries no live backend, run, writer, logger or metadata bag.  `options` is
 selected by the run config or component profile; component metadata never lives
-in YAML.
+in YAML.  `requests` is the component's typed request face.  `output_dir` is
+the core collect directory (always `None` for an external run); `run_dir` is an
+optional caller-provided writable root.  Components may write ordinary files
+under these paths, by convention under `run_dir/component/<name>/`; there is no
+artifact API or sandbox.  Components must not rewrite collect-owned files and
+must not write after `on_close`.
 
 `ComponentValueScope` is the only sanctioned external write face.  It exposes
 `publish`, `emit` and `clear` over local names and prefixes every write with
@@ -217,10 +229,12 @@ Rules:
 
 `SPEC` resolves names/profiles.  `ASSEMBLE` calls each selected factory once,
 validates the returned component against its spec (name, phase, priority,
-`requires`) and rejects any core capability (`before_substep`, `before_reset`,
-`on_tick_override`, `due_requests`, `stop_when`, `on_terminate`).  External
-components are appended to the built-in stack; the `ComponentRegistry` then
-orders and validates them.
+`requires` and the three request capabilities) and rejects the output-only
+`on_terminate` hook.  `before_substep`, `before_reset` and `after_reset` are
+available to component API v2 code.  External components are appended to the
+built-in stack; the `ComponentRegistry` then orders and validates them.  An
+after-step component that can request `terminal`/`reset` must precede the first
+output component; the build raises `ComponentOrderError` otherwise.
 
 `requires` ordering:
 
@@ -233,8 +247,11 @@ orders and validates them.
 
 `lifecycle()`/reset uses a stable total dependency order.  `close_order()`
 closes dependents before dependencies; with no dependency edges it is exactly
-the historical close order.  The runner still owns `backend.step`, reset
-decisions, canonical reset through `ResetComponent`, and `backend.close`.
+the historical close order.  The runner owns `backend.step`, reset decisions,
+the sole canonical `backend.on_reset` (after every `before_reset` writer), and
+`backend.close`.  `after_reset` replaces the removed `on_reset` hook; there is
+no alias.  A request-capable component declares its booleans on both the spec
+and the runtime instance; the build rejects a mismatch.
 
 ## Failure modes
 
@@ -247,7 +264,9 @@ decisions, canonical reset through `ResetComponent`, and `backend.close`.
 | unknown selected name | config `SPEC` | `ConfigError` |
 | missing selected dependency | config `SPEC` | `ConfigError` |
 | unknown/duplicate/self/cycle/later-phase dependency | registry | `ComponentDependencyError` |
-| external core capability | build | `ComponentRegistrationError` |
+| external output-only `on_terminate` | build | `ComponentRegistrationError` |
+| request capability mirror mismatch | build | `ComponentRegistrationError` |
+| requester ordered after output | build | `ComponentOrderError` |
 | factory/component identity mismatch | build | `ComponentRegistrationError` |
 | raising factory | build | `ConfigError` |
 

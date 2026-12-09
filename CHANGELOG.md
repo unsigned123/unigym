@@ -15,14 +15,38 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
   `EnvBackend`, `NeutralEnv`, step-adapter or `unigym.env` package.
 - Components run in two tick phases (`before_step`, `after_step`) ordered by a
   signed `priority` (higher first; registration order breaks ties) and expose
-  `on_tick`, `on_reset` and `on_close`. Optional `before_substep`,
-  `before_reset`, `ActionOverride`, `DueRequest`, `TerminateNotice` and
-  `StopRequest` capabilities cover software PD, pre-reset state writes, the
-  external driver, due requests and early stop without adding public phases.
+  `on_tick`, `after_reset` and `on_close`. Optional `before_substep` and
+  `before_reset` capabilities cover software PD and pre-reset state writes.
+  `after_reset` replaces `on_reset`; `COMPONENT_API` is `2`, and v1 specs are
+  rejected without an alias.
+- Multiple components may declare `before_substep`; they run in the same
+  ordered phase as `before_step` writers before every engine substep.
+- Effective action-target writes go through the runner-bound
+  `ctx.action_writer`: phase-guarded, traced in a bounded `ActionTrace`,
+  last-write-wins by default, with an opt-in `strict_disjoint` policy.
+  `ControlActionComponent` keeps the canonical `action/raw`,
+  `action/command` and `action/group/...` publication but is no longer an
+  exclusive action owner; raw backend target writes are a contract violation.
+- Authorized components request `terminal`, `reset` or `stop` through the
+  typed, tick-scoped `ctx.control_requests` channel backed by reserved
+  `runtime/control/<kind>/<component>` events.  The runner drains requests at
+  documented safe points, emits `runtime/termination_due` / `runtime/reset_due`,
+  and keeps the final reset/stop decision.  `DueRequest` and `StopRequest` are
+  removed.
+- Reset order is locked: due facts, reset policy, `before_reset` writers,
+  runner-owned `backend.on_reset` exactly once, `after_reset` hooks, clear.
+  `ResetComponent` is a baseline-first state writer and no longer calls
+  `backend.on_reset`.
+- `ActionOverride`/`on_tick_override` and the `ComponentRunner.tick(...)`
+  override seam are removed.  `ExternalRunner` uses a build-owned
+  `CallerActionFeed`; external component API v2 code may implement
+  `before_substep`, `before_reset` and `after_reset`.
 - The runtime context is the closed
-  `RunnerContext(backend, value_store, tick, env_ids, component_count,
-  debug_stamps)`. It carries no adapter, sink, env, term group, action plan,
-  observation plan or free-form metadata mapping.
+  `RunnerContext(backend, value_store, action_writer, control_requests, tick,
+  env_ids, component_count, output_dir, run_dir, debug_stamps, action_trace)`.
+  It carries no adapter, sink, env, term group, action plan, observation plan or
+  free-form metadata mapping.  `output_dir`/`run_dir` are the documented direct
+  file-write roots; there is no artifact API or sandbox.
 - `ValueStore` is the only inter-component value/event channel. It publishes
   frozen `ValueEnvelope`/`ValueMetadata` records with `level`/`event` lifetime,
   first-writer-wins ownership and copy-on-read isolation. The envelope reads
@@ -36,13 +60,15 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
   `ConditionComponent` (`condition`, `after_step`, 500),
   `CollectOutputComponent` (`output:collect`, `after_step`, 0),
   `BridgeOutputComponent` (`output:bridge`, `after_step`, -1000) and
-  `ResetComponent` (`reset`, `before_step`, very low priority; owns the
-  canonical `before_reset` -> `backend.on_reset`).
+  `ResetComponent` (`reset`, `before_step`, very high priority; writes the
+  declared baseline state first).  The runner owns the sole
+  `backend.on_reset` call.
 - `condition` evaluates the configured `TerminationGroup` from the
   `runtime/record/*` envelopes and publishes `runtime/alive`,
-  `runtime/term_metrics`, `runtime/reset_state`, `condition/<name>` events and
-  `runtime/termination_due`. The runner keeps the final reset decision and
-  emits `runtime/reset_due`.
+  `runtime/term_metrics`, `runtime/reset_state` and `condition/<name>` events.
+  When `reset_on_termination` is enabled it issues a typed terminal request; the
+  runner merges requests and emits `runtime/termination_due` /
+  `runtime/reset_due` and keeps the final reset decision.
 - External packs can register in-process component factories through
   `ComponentSpec` (`providers` item `kind: component`, or
   `unigym.pack_api.register_component`).  Components declare a tick phase,

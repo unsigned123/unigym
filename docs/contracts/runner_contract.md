@@ -20,9 +20,9 @@ active runner object, not a selector method.
   replay with `runner="external"` fails fast with a teaching `ConfigError`
   instead of silently half-building.
 - `Run.step(actions=None, command=None)`: for `external`, `actions` is
-  required and `command` is published through the action owner's override
-  hook; no auto reset or termination evaluation happens.  For `sync`,
-  `command` is rejected and `actions=None` uses the adapter clock.
+  required and is carried by the build-owned `CallerActionFeed`; no auto reset
+  or termination evaluation happens.  For `sync`, `command` and `actions` are
+  both rejected: the sync runner lowers its adapter/sampler actions.
   `Run.steps` is sync-only.
 
 ## Removed sink surface
@@ -58,8 +58,8 @@ not own a run-config blob, output-path copies or duplicates of env facts.
   construction.  There is no `SyncOutput` aggregate and no sink chain.
 - `stop_when` stays the assembled runner control-flow field.  The build wires
   the bridge shutdown predicate into it; the runner polls the resulting
-  callable.  A component may additionally implement the `StopRequest`
-  capability.
+  callable.  Component early stop is a typed `stop` control request, not a
+  second predicate capability.
 - `total_steps` is a scalar constructor input.  The runner accepts no `cfg` or
   `out_dir`; the `Run` build owns that path.
 - `ComponentRunner.sink` does not exist.
@@ -75,10 +75,12 @@ should use `Run` or the build entry points, not the constructor directly.
 ```text
 value_store.begin_tick(t)
 before_step components (dependency order, then priority/registration order)
-[before_substep -> backend.step(1)] * decimation
+[every before_substep component -> backend.step(1)] * decimation
+drain control requests -> emit due facts
 after_step components (dependency order, then priority/registration order)
-merge component due requests -> emit runtime/reset_due
-[auto reset: before_reset -> ResetComponent backend.on_reset -> on_reset -> clear]
+  drain control requests after every component
+freeze terminal/reset/stop selection
+[auto reset: before_reset -> runner backend.on_reset -> after_reset -> clear]
 value_store.end_tick()
 ```
 
@@ -93,26 +95,38 @@ edges, is exactly the historical close order.  External components use the same
 ordering; they are built by `ComponentSpec` factories during `ASSEMBLE`.
 
 The reset order is locked: the runner finalizes the due set, runs optional
-`before_reset` state writers, and invokes `ResetComponent`, which writes the
-declared spawn/q0 state and then calls the canonical `backend.on_reset` once for
-the selected rows.  The runner then runs every component's `on_reset` hook and
-clears runner-owned per-episode values.  A component that needs derived state
-after its own post-reset writes calls `backend.on_reset(ctx.env_ids)` itself.
-`ResetComponent` has the lowest practical priority so the canonical backend
-reset is the last pre-reset action.
+`before_reset` state writers (`ResetComponent` writes the declared spawn/q0
+baseline first), calls `backend.on_reset` exactly once, then runs every
+component's `after_reset` hook and clears runner-owned per-episode values.  A
+component never calls `backend.on_reset`; it reads derived state in
+`after_reset`, which runs after the canonical reset.
 
 Every hook receives one `RunnerContext` whose closed field set is `backend`,
-`value_store`, `tick`, `env_ids`, `component_count` and an optional debug
-`ComponentTrace`.  `before_step`/`after_step` see all env ids; `on_reset` sees
-the normalized due ids; `on_close` sees all env ids.  Components publish
-results through the value store; hooks return `None`.  The runner owns
-`backend.step`, the reset/terminate decision and `backend.close`; the built-in
-`ResetComponent` owns the canonical `backend.on_reset`.  No other component may
-step or close the backend, and no other component owns the canonical reset; a
-reset state writer may call `backend.on_reset(ctx.env_ids)` for its own derived
-state.  `ComponentRunner.close` is idempotent, runs `on_close` in
+`value_store`, `action_writer`, `control_requests`, `tick`, `env_ids`,
+`component_count`, `output_dir`, `run_dir`, optional `debug_stamps` and optional
+`action_trace`.  `before_step`/`after_step` see all env ids; reset hooks see the
+normalized due ids; `on_close` sees all env ids.  Components publish results
+through the value store; hooks return `None`.  The runner owns `backend.step`,
+the reset/terminate decision, the sole `backend.on_reset` call and
+`backend.close`.  `ComponentRunner.close` is idempotent, runs `on_close` in
 `ComponentRegistry.close_order()` (dependents first) and always attempts the
 backend close after component close hooks.
+
+Effective action-target writes go through `ctx.action_writer`, not the raw
+backend verbs.  The writer is bound to the current `before_step` `on_tick` or
+`before_substep` hook, records an `ActionTrace` stamp, applies last-write-wins
+by default and can enforce `strict_disjoint` cross-component target ownership.
+Calling a backend target verb directly is a contract violation.
+
+Authorized components request `terminal`, `reset` or `stop` through
+`ctx.control_requests`.  Requests are tick-scoped reserved events under
+`runtime/control/<kind>/<component>`; the runner drains them at the start of the
+after-step phase and after every after-step component, merges them with base
+due facts and emits `runtime/termination_due` / `runtime/reset_due`.  A
+stop request completes the current tick (including its reset) and `run()`
+breaks before the next tick.  Every after-step component that can request
+`terminal`/`reset` must execute before the first output component
+(`ComponentOrderError`).
 
 `ComponentStepResult` is values-centric: `t`, `values` (the tick's envelope
 snapshot), `reset_env_ids` and `stopped`.  Observations, actions and records

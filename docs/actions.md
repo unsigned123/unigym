@@ -279,17 +279,20 @@ The identical joint names are unambiguous because routing is keyed by
 
 ### Option 1: `ExternalRunner` with two self-describing values
 
-`ExternalRunner` is a standalone, caller-driven component runner. It forwards
-the caller's `Sequence[NamedAction]` (and an optional command tensor) through
-the action owner's override hook; it has no adapter policy, termination or
-output stack. The action component still requires every required control joint
-to be covered, and the tuple order is irrelevant.
+`ExternalRunner` is a standalone, caller-driven component runner. It carries
+the caller's `Sequence[NamedAction]` (and an optional command tensor) through a
+build-owned `CallerActionFeed`, so the action component is one writer among
+many; it has no adapter policy, termination or output stack. The action
+component still requires every required control joint to be covered, and the
+tuple order is irrelevant. Effective writes go through
+`ctx.action_writer`; direct backend target writes are a contract violation.
 
 ```python
 from unigym.runner import ExternalRunner
 from unigym.runtime.actions import NamedAction
 
-runner = ExternalRunner(backend, components)  # reset + action + observation
+components, feed = build_external_pipeline(...)  # reset + action + observation
+runner = ExternalRunner(backend, components, action_feed=feed)
 runner.step(
     (
         NamedAction(
