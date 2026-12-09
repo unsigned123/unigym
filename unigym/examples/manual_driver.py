@@ -69,7 +69,7 @@ def make_runner() -> ExternalRunner:
         num_envs=1,
         device="cpu",
     )
-    components, feed = build_external_pipeline(
+    components, action = build_external_pipeline(
         articulations=built.articulations,
         controls=(control,),
         action_groups=(),
@@ -77,7 +77,7 @@ def make_runner() -> ExternalRunner:
         decimation=4,
         pd_gains={("tiny", "hinge"): (KP, KD)},
     )
-    return ExternalRunner(built.backend, components, action_feed=feed)
+    return ExternalRunner(built.backend, components, action_component=action)
 
 
 def main() -> None:

@@ -1,21 +1,19 @@
-"""Action component: lower joint-addressed actions to backend control writes.
+"""Action components: lower joint-addressed actions to backend control writes.
 
-The component is the runtime action owner.  It reads one action source at
-build time, routes each self-describing :class:`~unigym.runtime.actions.NamedAction`
-column to the physical control that owns its ``(articulation, joint)`` pair,
-and writes only through :class:`~unigym.backend_contract.Backend`:
+The runtime action producers share one internal lowering collaborator,
+:class:`ActionLowering`.  It routes each self-describing
+:class:`~unigym.runtime.actions.NamedAction` column to the physical control that
+owns its ``(articulation, joint)`` pair and writes only through
+``ctx.action_writer``:
 
 * native position targets for ``position_servo`` controls;
 * native torque targets for ``torque`` controls;
 * software PD torque through ``write_soft_joint_torque`` for ``position_pd``
   controls, both once per policy tick and again before each engine substep.
 
-The component publishes ``action/raw``, ``action/command`` and one
+It also publishes ``action/raw``, optional ``action/command`` and one
 ``action/group/<articulation>/<group>`` tensor per declared authoring group so
-observation/output components can consume them from the ``ValueStore``.
-``action/command`` is produced only by an explicit
-:class:`CommandSource` supplied to the component; a missing command clears the
-value instead of leaving a stale command for the command observation.  The
+observation/output components can consume them from the ``ValueStore``.  The
 action plan and observation plan stay build-time component state; they never
 enter :class:`~unigym.components.base.RunnerContext`.
 """
@@ -24,7 +22,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Protocol, runtime_checkable
 
 import numpy as np
 import torch
@@ -40,60 +37,12 @@ from unigym.runtime.actions import (
 from unigym.runtime.controllers import ControlRuntime, ControlKey
 
 __all__ = [
-    "ActionComponent",
-    "ActionSource",
-    "CallerActionFeed",
-    "CommandSource",
-    "ControlActionComponent",
+    "ActionLowering",
+    "CallerActionComponent",
 ]
 
 
-@runtime_checkable
-class ActionSource(Protocol):
-    """The build-time action source the component pulls actions from.
-
-    ``act`` produces the raw adapter tensor (``None`` before a policy has a
-    frame), ``postprocess`` turns it into joint-addressed actions, and the
-    lifecycle hooks mirror the component ``on_reset``/``on_close`` phases.
-    """
-
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        """Return the raw action tensor for this tick, or ``None``."""
-        ...
-
-    def postprocess(
-        self,
-        raw: torch.Tensor | None,
-        ctx: RunnerContext,
-    ) -> Sequence[NamedAction]:
-        """Turn the raw action into self-describing joint batches."""
-        ...
-
-    def on_reset(self, ctx: RunnerContext) -> None:
-        """Clear action-source history for the reset env selection."""
-        ...
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        """Release action-source resources exactly once."""
-        ...
-
-
-@runtime_checkable
-class CommandSource(Protocol):
-    """The explicit command producer for ``action/command``.
-
-    The action component owns the published name; this source owns the command
-    value (for example a sampler or an adapter's self-generated command).  A
-    ``None`` return means this tick has no command and the value must be
-    cleared.
-    """
-
-    def command(self, ctx: RunnerContext) -> torch.Tensor | None:
-        """Return the command tensor for this tick, or ``None``."""
-        ...
-
-
-def _require_payload_tensor(
+def require_payload_tensor(
     value: torch.Tensor | None,
     *,
     field: str,
@@ -148,7 +97,7 @@ def _validate_controls(
 ) -> dict[ControlKey, ControlRuntime]:
     if not isinstance(controls, Mapping):
         raise TypeError(
-            "ActionComponent controls must be a mapping of (articulation, name) to "
+            "ActionLowering controls must be a mapping of (articulation, name) to "
             f"ControlRuntime, got {type(controls).__name__}"
         )
     table: dict[ControlKey, ControlRuntime] = {}
@@ -171,12 +120,12 @@ def _validate_controls(
             )
         if control.drive not in ("position_servo", "torque", "position_pd"):
             raise NotImplementedError(
-                f"control {key!r} drive {control.drive!r} is not served by ActionComponent; "
+                f"control {key!r} drive {control.drive!r} is not served by ActionLowering; "
                 "supported drives are ('position_servo', 'torque', 'position_pd')"
             )
         table[key] = control
     if not table:
-        raise ValueError("ActionComponent requires at least one control row")
+        raise ValueError("ActionLowering requires at least one control row")
     return table
 
 
@@ -185,14 +134,14 @@ def _validate_action_groups(
 ) -> OrderedActionConfig | None:
     if isinstance(action_groups, (str, bytes)) or not isinstance(action_groups, Sequence):
         raise TypeError(
-            "ActionComponent action_groups must be a sequence of OrderedActionGroup, "
+            "ActionLowering action_groups must be a sequence of OrderedActionGroup, "
             f"got {type(action_groups).__name__}"
         )
     groups = tuple(action_groups)
     for group in groups:
         if not isinstance(group, OrderedActionGroup):
             raise TypeError(
-                "ActionComponent action_groups entries must be OrderedActionGroup, "
+                "ActionLowering action_groups entries must be OrderedActionGroup, "
                 f"got {type(group).__name__}"
             )
     if not groups:
@@ -200,47 +149,28 @@ def _validate_action_groups(
     return OrderedActionConfig(groups)
 
 
-class ControlActionComponent:
-    """Default action component: action values -> backend control writes.
+class ActionLowering:
+    """The one lowering/write/publication collaborator for action components.
 
-    ``on_tick`` runs in the ``before_step`` phase with ``priority = 0`` (low, so
-    other pre-step adjusters may run first) and is the last control word before
-    the runner's engine step.  ``before_substep`` is the structural software-PD
-    substep hook; it writes only when this build has a ``position_pd`` control.
+    It owns control validation, joint-addressed routing, native/PD target
+    lowering, guarded writes through ``ctx.action_writer`` and canonical action
+    value publication.  It owns no adapter, caller, clock or backend lifecycle.
     """
-
-    name = "action"
-    phase: ComponentPhase = "before_step"
-    priority = 0
-    requires: tuple[str, ...] = ()
 
     def __init__(
         self,
         *,
         controls: Mapping[ControlKey, ControlRuntime],
         action_groups: Sequence[OrderedActionGroup] = (),
-        source: ActionSource,
-        command_source: CommandSource | None = None,
         decimation: int = 1,
         pd_gains: Mapping[tuple[str, str], tuple[float, float]] | None = None,
     ) -> None:
-        if not isinstance(source, ActionSource):
-            raise TypeError(
-                "ActionComponent source must expose act/postprocess/on_reset/on_close, "
-                f"got {type(source).__name__}"
-            )
-        if command_source is not None and not isinstance(command_source, CommandSource):
-            raise TypeError(
-                "ActionComponent command_source must expose command(ctx) or be None, "
-                f"got {type(command_source).__name__}"
-            )
+        """Validate controls/groups/gains once and build the joint index."""
         self._controls = _validate_controls(controls)
         self._projector = _validate_action_groups(action_groups)
-        self._source = source
-        self._command_source = command_source
-        self._decimation = _require_positive_int(decimation, field="ActionComponent decimation")
+        self._decimation = _require_positive_int(decimation, field="ActionLowering decimation")
         self._pd_gains = _require_pd_gains(pd_gains)
-        self._joint_index = JointActionIndex.from_controls(self._controls, label="ActionComponent")
+        self._joint_index = JointActionIndex.from_controls(self._controls, label="ActionLowering")
         self._owner_keys: dict[int, ControlKey] = {
             id(control): key for key, control in self._controls.items()
         }
@@ -279,66 +209,8 @@ class ControlActionComponent:
         """The joint-addressed actions of the most recent tick, if any."""
         return self._actions
 
-    def on_tick(self, ctx: RunnerContext) -> None:
-        """Lower this tick's actions, write targets and publish action values."""
-        self._require_capabilities(ctx.backend)
-        num_envs = ctx.backend.settings.num_envs
-        raw = _require_payload_tensor(
-            self._source.act(ctx),
-            field="ActionSource.act return",
-            num_envs=num_envs,
-        )
-        command = None
-        if self._command_source is not None:
-            command = _require_payload_tensor(
-                self._command_source.command(ctx),
-                field="CommandSource.command return",
-                num_envs=num_envs,
-            )
-        actions = self._source.postprocess(raw, ctx)
-        self._apply(ctx, raw, command, actions, publish_command=self._command_source is not None)
-
-    def _apply(
-        self,
-        ctx: RunnerContext,
-        raw: torch.Tensor | None,
-        command: torch.Tensor | None,
-        actions: Sequence[NamedAction],
-        *,
-        publish_command: bool,
-    ) -> None:
-        """Lower, write and publish one tick's already-selected actions."""
-        targets = self._lower(ctx, actions)
-        self._targets = targets
-        self._actions = tuple(actions)
-        self._write_native_targets(ctx, targets)
-        if self._has_software_pd:
-            self._write_software_pd(ctx, targets)
-        self._publish(ctx, raw, command, actions, publish_command=publish_command)
-
-    def before_substep(self, ctx: RunnerContext) -> None:
-        """Rewrite software-PD torque before one engine substep."""
-        if not self._has_software_pd:
-            return
-        targets = self._targets
-        if targets is None:
-            raise RuntimeError(
-                "ActionComponent.before_substep requires on_tick to lower targets first"
-            )
-        self._require_capabilities(ctx.backend)
-        self._write_software_pd(ctx, targets)
-
-    def after_reset(self, ctx: RunnerContext) -> None:
-        """Clear the source's per-episode action state."""
-        self._targets = None
-        self._actions = None
-        self._source.on_reset(ctx)
-
-    def on_close(self, ctx: RunnerContext) -> None:
-        """Release source-owned resources exactly once."""
-        self._source.on_close(ctx)
-
-    def _require_capabilities(self, backend: Backend) -> None:
+    def require_capabilities(self, backend: Backend) -> None:
+        """Fail before the producer runs when a required drive is unsupported."""
         if self._has_native_position and not backend.capabilities.native_position_control:
             raise CapabilityNotSupported(
                 backend=backend.settings.name,
@@ -357,6 +229,46 @@ class ControlActionComponent:
                 capability="soft_torque_control",
                 kind="action_component",
             )
+
+    def apply(
+        self,
+        ctx: RunnerContext,
+        *,
+        raw: torch.Tensor | None,
+        command: torch.Tensor | None,
+        actions: Sequence[NamedAction],
+        publish_command: bool,
+    ) -> None:
+        """Lower one tick's actions, write targets and publish canonical values.
+
+        ``raw`` is validated before routing.  ``command`` is validated only
+        when supplied.  When ``publish_command`` is false the component must
+        not own ``action/command`` for this run.
+        """
+        targets = self._lower(ctx, actions)
+        self._targets = targets
+        self._actions = tuple(actions)
+        self._write_native_targets(ctx, targets)
+        if self._has_software_pd:
+            self._write_software_pd(ctx, targets)
+        self._publish(ctx, raw, command, actions, publish_command=publish_command)
+
+    def before_substep(self, ctx: RunnerContext) -> None:
+        """Rewrite software-PD torque before one engine substep."""
+        if not self._has_software_pd:
+            return
+        targets = self._targets
+        if targets is None:
+            raise RuntimeError(
+                "ActionLowering.before_substep requires apply to lower targets first"
+            )
+        self.require_capabilities(ctx.backend)
+        self._write_software_pd(ctx, targets)
+
+    def reset(self) -> None:
+        """Drop the last tick's derived targets and actions."""
+        self._targets = None
+        self._actions = None
 
     def _lower(
         self,
@@ -462,16 +374,36 @@ class ControlActionComponent:
             )
 
 
-class CallerActionFeed:
-    """Build-owned action/command source that carries one caller tick.
+class CallerActionComponent:
+    """One-tick caller actions -> guarded backend control writes.
 
-    The external driver sets the tick's named actions (and optional command),
-    calls the component runner, then clears the feed in a ``finally``.  It is
-    an ordinary action source, so the external action component is one writer
-    among many instead of an owner with a special override hook.
+    ``on_tick`` runs in ``before_step`` with ``priority = 0``.  The component
+    owns exactly the caller's current actions/command; it does not own the
+    clock, reset policy, output or termination.  The external driver sets the
+    tick's actions, calls the component runner, then clears them in a
+    ``finally``.
     """
 
-    def __init__(self) -> None:
+    name = "action"
+    phase: ComponentPhase = "before_step"
+    priority = 0
+    requires: tuple[str, ...] = ()
+
+    def __init__(
+        self,
+        *,
+        controls: Mapping[ControlKey, ControlRuntime],
+        action_groups: Sequence[OrderedActionGroup] = (),
+        decimation: int = 1,
+        pd_gains: Mapping[tuple[str, str], tuple[float, float]] | None = None,
+    ) -> None:
+        """Build the lowering collaborator for the external action component."""
+        self._lowering = ActionLowering(
+            controls=controls,
+            action_groups=action_groups,
+            decimation=decimation,
+            pd_gains=pd_gains,
+        )
         self._actions: tuple[NamedAction, ...] | None = None
         self._command: torch.Tensor | None = None
 
@@ -480,73 +412,65 @@ class CallerActionFeed:
         actions: Sequence[NamedAction],
         command: torch.Tensor | None = None,
     ) -> None:
-        """Set the current caller actions and optional command."""
+        """Set the current caller tick after sequence/type validation."""
         if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
             raise TypeError(
-                "CallerActionFeed actions must be a Sequence[NamedAction], got "
+                "CallerActionComponent actions must be a Sequence[NamedAction], got "
                 f"{type(actions).__name__}"
             )
         checked: list[NamedAction] = []
         for entry in actions:
             if not isinstance(entry, NamedAction):
                 raise TypeError(
-                    "CallerActionFeed actions entries must be NamedAction, got "
+                    "CallerActionComponent actions entries must be NamedAction, got "
                     f"{type(entry).__name__}"
                 )
             checked.append(entry)
         if command is not None and not isinstance(command, torch.Tensor):
             raise TypeError(
-                "CallerActionFeed command must be a torch.Tensor or None, got "
+                "CallerActionComponent command must be a torch.Tensor or None, got "
                 f"{type(command).__name__}"
             )
         self._actions = tuple(checked)
         self._command = command
-
-    def take(self) -> tuple[NamedAction, ...]:
-        """Return the current actions once, then clear them."""
-        if self._actions is None:
-            raise RuntimeError("CallerActionFeed has no actions for this tick")
-        actions = self._actions
-        self._actions = None
-        self._command = None
-        return actions
 
     def clear(self) -> None:
         """Clear the current caller tick."""
         self._actions = None
         self._command = None
 
-    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
-        """The caller feed produces no raw adapter tensor."""
-        del ctx
-        return None
+    def on_tick(self, ctx: RunnerContext) -> None:
+        """Lower and write the current caller tick; fail if none was set."""
+        actions = self._actions
+        if actions is None:
+            raise RuntimeError("CallerActionComponent has no actions for this tick")
+        self._lowering.require_capabilities(ctx.backend)
+        num_envs = ctx.backend.settings.num_envs
+        command = require_payload_tensor(
+            self._command,
+            field="CallerActionComponent command",
+            num_envs=num_envs,
+        )
+        self._lowering.apply(
+            ctx,
+            raw=None,
+            command=command,
+            actions=actions,
+            publish_command=True,
+        )
 
-    def postprocess(
-        self,
-        raw: torch.Tensor | None,
-        ctx: RunnerContext,
-    ) -> Sequence[NamedAction]:
-        """Return the caller's joint-addressed actions for this tick."""
-        del raw, ctx
-        if self._actions is None:
-            raise RuntimeError("CallerActionFeed has no actions for this tick")
-        return self._actions
+    def before_substep(self, ctx: RunnerContext) -> None:
+        """Rewrite software-PD torque before one engine substep."""
+        self._lowering.before_substep(ctx)
 
-    def command(self, ctx: RunnerContext) -> torch.Tensor | None:
-        """Return the caller's command for this tick."""
-        del ctx
-        return self._command
-
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         """Clear the caller tick on reset."""
         del ctx
+        self._lowering.reset()
         self.clear()
 
     def on_close(self, ctx: RunnerContext) -> None:
         """Clear the caller tick on close."""
         del ctx
+        self._lowering.reset()
         self.clear()
-
-
-#: The short name used by the component architecture plan.
-ActionComponent = ControlActionComponent
