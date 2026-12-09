@@ -2,7 +2,7 @@
 
 The runner owns one neutral :class:`~unigym.backend_contract.Backend` and a
 small component stack (reset writer, action owner and observation component).
-It has no adapter policy clock, termination group, sink, writer, logger or
+It has no adapter policy clock, termination group, writer, logger or
 output directory: the caller owns the command, the reset decision and every
 output.
 
@@ -98,7 +98,7 @@ class ExternalRunner:
         if stop_when is None:
             raise RuntimeError(
                 "ExternalRunner.run() needs an explicit stop_when predicate; "
-                "there is no built-in step budget or sink terminal"
+                "there is no built-in step budget or output terminal"
             )
         while not stop_when():
             self.step(self.action_fn(int(self.ticks_done)))

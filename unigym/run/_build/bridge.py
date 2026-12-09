@@ -12,15 +12,14 @@ if TYPE_CHECKING:
     from unigym._typing import JsonValue
     from unigym.adapters.base import Adapter
     from unigym.backend_contract import Backend
-    from unigym.sink import Sink
     from unigym.run.spec import RunConfig
-    from unigym.runner.sync_config import SyncConfig
-    from unigym.runtime.bridge import Bridge, MetricsSource
+    from unigym.runtime.bridge import Bridge
+
+__all__ = ["_WiringBundle", "_build_bridge_and_wiring"]
 
 
 class _WiringBundle(TypedDict):
     bridge: Bridge
-    sink: Sink
     stop_when: Callable[[], bool]
 
 
@@ -39,19 +38,13 @@ def _build_bridge_and_wiring(
     backend: Backend | None,
     adapter: Adapter,
     out_dir: str,
-    metrics_source: MetricsSource | None,
-    sink: Sink,
-    stop_when: Callable[[], bool] | None,
     num_envs: int,
     *,
-    sync: SyncConfig,
     observation_keys: tuple[str, ...] = (),
     step_dt: float | None = None,
 ) -> _WiringBundle:
-    """Step 6: bridge + runtime attach."""
-    del backend_label, sync, num_envs
-    from unigym.runner.sinks import FanOutSink
-
+    """Build the runtime bridge and its runner stop predicate."""
+    del backend_label, num_envs
     step_clock = None if step_dt is None else _BackendStepClock(step_dt=step_dt)
     bridge = build_bridge(
         bridge_config,
@@ -60,7 +53,6 @@ def _build_bridge_and_wiring(
         out_dir=out_dir,
         observation_keys=observation_keys,
         config_doc=cfg,
-        metrics_source=metrics_source,
         env=step_clock,
     )
     from unigym.console import attach as attach_console
@@ -72,14 +64,11 @@ def _build_bridge_and_wiring(
     set_paused: object = getattr(adapter, "set_time_truth_paused", None)
     if bridge_config.paused and callable(set_paused):
         set_paused(True)
-    sink = FanOutSink(sink, bridge)
-    base_stop = stop_when
 
     def _stop_when() -> bool:
-        return bool(bridge.shutdown_requested) or (base_stop() if base_stop is not None else False)
+        return bool(bridge.shutdown_requested)
 
     return {
         "bridge": bridge,
-        "sink": sink,
         "stop_when": _stop_when,
     }

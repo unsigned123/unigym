@@ -30,23 +30,23 @@ class CommandSampler(ABC):
   interprets names and dtypes itself.  Core never maps a value to a command.
   It is never serialized or replayed on restore.
 - `on_episode_end(env_ids, results)` is called at every due episode boundary,
-  after `sink.on_episode_end` and before `sampler.reset`, so prior-episode
-  results can choose the next episode's command.  It also runs when
-  `auto_reset` is false; only the reset chain is skipped.
+  after the output components finalize the ending episode and before
+  `sampler.reset`, so prior-episode results can choose the next episode's
+  command.  It also runs when `auto_reset` is false; only the reset chain is
+  skipped.
 - `results` is a read-only `Mapping[int, tuple[EpisodeResultView, ...]]`: one
-  tuple per due env in declaration order, containing the completed-episode
-  results a sink published.  A sink that publishes none passes `{}`.
+  tuple per due env in declaration order.  Core's built-in collect component
+  publishes no episode results, so the core build passes `{}`.
 - Both hooks default to no-ops; built-in samplers keep their behavior.
 - A raising `on_episode_end` is run-critical and propagates.
 
-## Episode results versus sink terminals
+## Episode results
 
-Core itself publishes no episode results: it selects no scoring sink, so the
-runner-provided mapping is `{}` unless a custom sink writes
-`bundle["episode_results"]`.  A sink terminal
-from `TerminalSink.drain_terminations()` is an episode-end fact, not an
-`EpisodeResultView`.  A pack that needs sink-driven feedback must carry it in
-its own shared pack state or explicitly publish the documented result mapping.
+Core itself publishes no episode results: the built-in collect output does not
+score an episode, so the runner-provided mapping is `{}`.  Episode endings are
+due facts, not `EpisodeResultView` values.  A pack that needs pre-reset feedback
+must carry it in its own state; core adds no scoring sink or episode-result
+channel.
 
 ## Authoring
 
@@ -88,18 +88,18 @@ never published.
 
 ## Value timing
 
-The runner order is `env.step(t) -> sampler.update(t) -> sink.on_step(t)`.  A
-custom sink publishes after tick `t`'s physics and observation snapshot, so the
+The runner order is `env.step(t) -> sampler.update(t) -> collector.on_tick(t)`.
+A producer publishes after tick `t`'s physics and observation snapshot, so the
 sampler's first polling read of that value is `update(t+1)`.  The command
 returned by `update(t+1)` is written to `obs.command` at `t+1` and is first
 used by `env.step(t+2)`:
 in-episode polling closed loop has two policy-tick latency from the observed
-view to the acting command.  This is the fixed sampler placement; a sink
+view to the acting command.  This is the fixed sampler placement; a publisher
 cannot shorten the polling path from its callback.
 
 A sampler may instead subscribe through the concrete `ValueStore` at
 `bind_values` (the `ValueView` parameter does not expose `subscribe`).  A
-subscriber callback fired by a sink publish during `on_step(t)` can mutate the
+subscriber callback fired by a publisher during `on_tick(t)` can mutate the
 sampler's live command buffer **in place**, and `env.step(t+1)` then uses the
 new command: the subscription path has one policy-tick latency.  This works
 only when the callback updates the same buffer the runner currently holds —
@@ -109,4 +109,4 @@ neither does an `update` that returns a detached copy instead of the owned
 buffer.  Pin that alias in tests.
 
 Episode feedback the sampler relies on must be folded into its own state in
-`on_episode_end`; the runner does not snapshot `episode_results` separately.
+`on_episode_end`; core does not publish a separate episode-result channel.

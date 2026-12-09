@@ -170,7 +170,7 @@ def test_runner_owns_the_component_pipeline(run: Run) -> None:
     assert isinstance(runner, ComponentRunner)
     names = {component.name for component in runner.components.lifecycle()}
 
-    assert {"action", "observation", "output:legacy"} <= names
+    assert {"action", "observation", "output:collect", "output:bridge"} <= names
 
 
 def test_action_spec_is_frozen_on_the_spec(run: Run) -> None:

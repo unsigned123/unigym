@@ -67,7 +67,7 @@ def test_build_spec_rejects_a_content_fill_without_a_scene():
 
 
 def test_build_spec_is_session_only():
-    """Sink/output/replay grammar belongs to parse_sync_config, not build_spec."""
+    """Output/replay grammar belongs to parse_sync_config, not build_spec."""
     from unigym.runner.sync_config import parse_sync_config
 
     cfg = _cfg(sinks="not-a-list")
@@ -75,7 +75,7 @@ def test_build_spec_is_session_only():
     spec = build_spec(cfg, _args())
 
     assert spec.run_name == "r"
-    with pytest.raises(ConfigError, match="sinks must be a list"):
+    with pytest.raises(ConfigError, match=r"top-level `sinks:` was removed"):
         parse_sync_config(
             cfg,
             _args(),
@@ -112,15 +112,15 @@ def test_build_spec_scene_preset_without_runtime_fails_fast():
     ids=["collect", "benchmark", "both", "integer"],
 )
 def test_build_spec_rejects_the_removed_mode_key(mode):
-    """The old ``mode`` selector is rejected with a sink-selection teaching error."""
+    """The old ``mode`` selector is rejected with a runner-kind teaching error."""
     with pytest.raises(ConfigError, match="top-level `mode:` was removed") as info:
         build_spec(_cfg(mode=mode), _args())
 
-    assert "sinks:" in str(info.value)
+    assert "runner kind is fixed at construction" in str(info.value)
 
 
 def test_build_spec_rejects_the_removed_mode_key_with_sinks():
-    """The mode rejection still fires before the runner-owned sink parser."""
+    """The mode rejection still fires before the output/replay parser."""
     with pytest.raises(ConfigError, match="top-level `mode:` was removed"):
         build_spec(_cfg(mode="collect", sinks=[{"kind": "collect"}]), _args())
 
@@ -348,7 +348,7 @@ def test_build_spec_rejects_the_removed_benchmark_section():
         build_spec(cfg, _args())
 
     message = str(info.value)
-    assert "sinks:" in message
+    assert "benchmark output component" in message
     assert "no compatibility alias" in message
 
 
@@ -419,26 +419,6 @@ def test_requires_pack_runtime_detects_a_world_provider_fragment():
 
     assert cfg["scene_preset"] == {"provider": "acme.tabletop", "params": {"seed": 1}}
     assert requires_pack_runtime(cfg) is True
-
-
-def test_requires_pack_runtime_ignores_sink_selection():
-    """Sink declarations are composition data, never a pack-runtime requirement."""
-    for overrides in (
-        {"sink": {"factory": "acme.sinks:make_benchmark"}},
-        {"sinks": [{"kind": "collect"}]},
-    ):
-        assert requires_pack_runtime(_cfg(**overrides)) is False
-
-    # A sink must not mask a separate runtime need (e.g. a pack asset).
-    assert (
-        requires_pack_runtime(
-            _cfg(
-                sink={"factory": "acme.sinks:make_benchmark"},
-                props={"types": [{"name": "cup", "asset": "pack:acme/cup.urdf"}]},
-            )
-        )
-        is True
-    )
 
 
 def test_run_spec_has_no_legacy_scene_field():

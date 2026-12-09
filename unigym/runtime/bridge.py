@@ -28,7 +28,7 @@ Foreground/backstage decoupling for long collection runs
 (docs/contracts/runtime_contract.md is the contract twin of this module):
 
 * The main thread (the component runner step loop) is the ONLY sim visitor.
-  The Bridge mounts as a Sink (via FanOutSink, zero engine changes); every
+  The Bridge is mounted by an output component; every
   step ``on_step -> tick``:
     ① status block seqlock write
     ② copy any published frame into the owned SHM frame slot (the slot
@@ -81,7 +81,7 @@ import threading
 import time
 import uuid
 import zlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from glob import glob
 from multiprocessing import shared_memory
 from pathlib import Path
@@ -92,6 +92,7 @@ from typing import (
     Protocol,
     TypedDict,
     TypeAlias,
+    cast,
     overload,
     runtime_checkable,
 )
@@ -257,17 +258,6 @@ Buf: TypeAlias = bytearray | memoryview | mmap.mmap
 
 #: ``fn(rid, params) -> result`` -- the runtime command handler contract.
 CommandHandler: TypeAlias = Callable[[int, dict[str, JsonValue]], AckResult]
-
-
-@runtime_checkable
-class MetricsSource(Protocol):
-    """The duck-typed run telemetry feed a scored sink may expose."""
-
-    def metrics_drain(self) -> Sequence[Mapping[str, JsonValue]]: ...
-
-    def metrics_task(self) -> Mapping[str, JsonValue] | None: ...
-
-    def metrics_progress(self) -> Mapping[str, JsonValue] | None: ...
 
 
 @runtime_checkable
@@ -786,11 +776,22 @@ def _encode_jpeg(arr: NDArray[Any]) -> bytes:
     return buf.getvalue()
 
 
+def _object_mapping(value: object) -> Mapping[str, object] | None:
+    """Narrow one opaque bundle field to a string-keyed mapping.
+
+    The ``isinstance`` check establishes the mapping shape at runtime; the cast
+    only expresses the bundle's string-key invariant, which its producers own.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    return cast(Mapping[str, object], value)
+
+
 # --------------------------------------------------------------------------- #
-# Bridge (owner side, main-thread sink) -- the pure simulation worker face
+# Bridge (owner side, main-thread output component) -- the pure worker face
 # --------------------------------------------------------------------------- #
 class Bridge:
-    """SHM runtime worker mounted as a Sink (engine-zero-change wiring).
+    """SHM runtime worker mounted by an output component (engine-zero-change wiring).
 
     the run owns NO HTTP.  Everything a local reader needs is
     either read from this SHM segment (status, frames) or executed through
@@ -820,10 +821,6 @@ class Bridge:
             once into the ``config`` typed query (cmd 11) as a JSON-safe
             snapshot; oversize fails fast HERE (startup assert), not at
             query time (design §2).
-        metrics_source: optional duck-typed run telemetry feed a scored
-            sink may expose (runner_contract §3.1): metrics_drain() /
-            metrics_task() / metrics_progress().  Feeds the metrics block at
-            episode end; None = the sink publishes no scored telemetry.
         env: optional step-clock capability (the policy step period) used
             for the metrics block's sim-time/fps and episode step counts.
             It is captured at construction; the step bundle is never read
@@ -866,7 +863,6 @@ class Bridge:
         paused: bool = False,
         log_path: str | None = None,
         config_doc: Mapping[str, JsonValue] | None = None,
-        metrics_source: MetricsSource | None = None,
         env: StepClock | None = None,
     ):
         self.run_id = str(run_id)
@@ -935,7 +931,7 @@ class Bridge:
         # runtime extension face: ``fn(rid, params) -> result dict``
         self._handlers: dict[int, CommandHandler] = {}
         self.out_dir = out_dir  # console npz dump root (data_out/<run>)
-        self._bundle: Mapping[str, JsonValue] | None = None
+        self._bundle: Mapping[str, object] | None = None
         # current step bundle (inspector view)
         # the last per-tick metrics dict (§8.3: re-published with fresh
         # flags when a live apply lands while the gate is PARKED -- the
@@ -951,7 +947,6 @@ class Bridge:
         from .metrics import MetricsWriter
 
         self._metrics = MetricsWriter(buf)
-        self._metrics_source = metrics_source
         self._env = env
         self._config_doc = None
         if config_doc is not None:
@@ -1004,25 +999,22 @@ class Bridge:
             flush=True,
         )
 
-    # -- sink protocol (docs/contracts/runner_contract.md §3) -------------------------
-    def on_step(self, t: int, bundle: Mapping[str, JsonValue]) -> None:
-        """Sink hook: the engine loop's per-step entry (= :meth:`tick`)."""
+    # -- output-component protocol --------------------------------------------
+    def on_step(self, t: int, bundle: Mapping[str, object]) -> None:
+        """Output hook: the engine loop's per-step entry (= :meth:`tick`)."""
         self.tick(t, bundle)
 
-    def on_episode_end(self, env_ids: torch.Tensor, bundle: Mapping[str, JsonValue]) -> None:
-        """Sink hook: episode counters + metrics document."""
+    def on_episode_end(self, env_ids: torch.Tensor, bundle: Mapping[str, object]) -> None:
+        """Output hook: episode counters + metrics document."""
         self._episodes += int(env_ids.numel())
-        # metrics feed: bounded rings + document (existing sink
-        # hook -- no new engine plumbing; episode facts come from the
-        # duck-typed source scored BEFORE this callback in the fan-out).
-        self._metrics.note_episode(env_ids, bundle, source=self._metrics_source, env=self._env)
+        self._metrics.note_episode(env_ids, bundle, env=self._env)
 
-    def on_step_end(self, t: int, bundle: Mapping[str, JsonValue]) -> None:
-        """Sink hook: end-of-step (unused by this bridge)."""
+    def on_step_end(self, t: int, bundle: Mapping[str, object]) -> None:
+        """Output hook: end-of-step (unused by this bridge)."""
         pass
 
     def on_run_end(self) -> dict[str, JsonValue]:
-        """Sink hook: final summary + :meth:`close` (idempotent)."""
+        """Output hook: final summary + :meth:`close` (idempotent)."""
         summary: dict[str, JsonValue] = {
             "run_id": self.run_id,
             "shm": self.shm_name,
@@ -1034,7 +1026,7 @@ class Bridge:
         return summary
 
     # -- per-step tick (the whole foreground cost) --------------------------
-    def tick(self, t: int, bundle: Mapping[str, JsonValue]) -> None:
+    def tick(self, t: int, bundle: Mapping[str, object]) -> None:
         """The whole foreground cost, per engine tick.
 
         ① heartbeat bump ② status seqlock write ③ step-gate boundary
@@ -1045,9 +1037,11 @@ class Bridge:
         """
         self._bump_heartbeat()
         metrics: dict[str, JsonValue] = {"t": int(t)}
-        tm = bundle.get("term_metrics")
-        if isinstance(tm, dict):
-            metrics.update(tm)
+        tm = _object_mapping(bundle.get("term_metrics"))
+        if tm is not None:
+            for key, value in tm.items():
+                if isinstance(value, (str, int, float, bool)) or value is None:
+                    metrics[key] = value
         self._last_metrics = metrics
         self._write_status_locked(step=int(t), metrics=metrics)
         # tick-level metrics cost = timing scalars only (µs)

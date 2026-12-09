@@ -5,8 +5,8 @@
 resolution, placeholder expansion, label/override validation, the required
 runner kind and the CLI overrides -- and freezes the result into a
 :class:`RunConfig`.  It never
-builds an engine object: profiles, adapters, managers, envs, sinks and the
-bridge are all constructed by :func:`unigym.run._build.build_live`.
+builds an engine object: profiles, adapters, managers, envs and the bridge
+are all constructed by :func:`unigym.run._build.build_live`.
 
 The input ``cfg`` dict is deep-copied first, so callers may reuse their
 parsed yaml document.
@@ -390,8 +390,8 @@ def requires_pack_runtime(cfg: dict[str, JsonValue]) -> bool:
     other than the built-in ``manual``, a ``pack:`` reference (or asset
     placeholder token), or a prop-template selection needs the runtime.  A
     ``release:`` reference does not: it is resolved by the
-    ``unigym.asset_release`` provider or the ``unigym_robots`` fallback.  Sink
-    selection is composition data and never requires a runtime.  The helper is
+    ``unigym.asset_release`` provider or the ``unigym_robots`` fallback.  Output
+    selection is fixed core composition and never requires a runtime.  The helper is
     the one composition-boundary decision shared by ``Run`` and ``collect_cli``;
     it does not build or cache a runtime.
     """
@@ -578,7 +578,7 @@ def _reject_removed_episode_clock(
         raise ConfigError(
             f"{config_path}: env.episode_length_s was removed; core no longer "
             "owns an episode clock. Episode boundaries come only from an "
-            "explicit runner.terminate(), a sink terminal, or a backend-owned "
+            "explicit runner.terminate(), an output-owned termination, or a backend-owned "
             "due mask | hint: delete env.episode_length_s and end episodes "
             "explicitly"
         )
@@ -618,10 +618,9 @@ def build_spec(
     selection).  A ``pack:`` / asset reference expands through an
     :class:`~unigym.assets.plan.AssetResolver` built from the same runtime.
     The removed ``mode`` / ``benchmark`` config keys are rejected with teaching
-    errors.  This function is session-only: the runner-owned ``sink:`` /
-    ``sinks:`` / output / replay grammar is parsed by
-    :func:`unigym.runner.sync_config.parse_sync_config`, which first-party run
-    builders call after this one.
+    errors.  This function is session-only: the runner-owned output / replay
+    grammar is parsed by :func:`unigym.runner.sync_config.parse_sync_config`,
+    which first-party run builders call after this one.
     """
     from unigym.errors import ConfigError
     from unigym.registration import RegistrationPhase, at_least_phase
@@ -632,17 +631,16 @@ def build_spec(
     reject_legacy_scene_keys(raw_cfg, source=args.config)
     if "mode" in raw_cfg:
         raise ConfigError(
-            f"{args.config}: top-level `mode:` was removed; sink selection is "
-            "declared explicitly with `sinks:` (an ordered list of built-in "
-            "`kind: collect` and/or custom `factory:` entries) or the one-custom-"
-            "sink `sink:` shorthand -- there is no compatibility alias"
+            f"{args.config}: top-level `mode:` was removed; the runner kind is "
+            "fixed at construction (`runner='sync'` or `runner='external'`) and "
+            "core always builds the built-in collect output component -- there "
+            "is no compatibility alias"
         )
     if "benchmark" in raw_cfg:
         raise ConfigError(
             f"{args.config}: top-level `benchmark:` was removed with the built-in "
-            "benchmark/evaluation path; declare the run's sinks with `sinks:` (or "
-            "the `sink:` shorthand) and own task scoring/reporting in the sink -- "
-            "there is no compatibility alias"
+            "benchmark/evaluation path; core builds no benchmark output component "
+            "-- there is no compatibility alias"
         )
     # The content key surface ('objects:') normalizes onto the internal name
     # BEFORE preset resolution; an ``objects.provider`` rejection is a config

@@ -79,7 +79,7 @@ def test_external_runner_is_not_the_component_runner_class() -> None:
 
 
 def test_external_runner_has_no_policy_or_output_stack() -> None:
-    """Adapter/termination/sink/writer/recorder/value/replay state is absent."""
+    """Adapter/termination/writer/recorder/value/replay state is absent."""
     runner = _runner()
     try:
         for forbidden in (
@@ -209,7 +209,7 @@ def test_run_requires_an_explicit_stop_when() -> None:
         runner.close()
 
 
-def test_run_drives_action_fn_until_stop_and_has_no_sink_summary() -> None:
+def test_run_drives_action_fn_until_stop_and_has_no_output_summary() -> None:
     """The loop calls ``action_fn(t)`` and returns an empty mapping."""
     seen: list[int] = []
 

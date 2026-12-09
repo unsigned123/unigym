@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING
 __all__ = [
     "Run",
     "load",
-    "Sink",
     "World",
     "Box",
     "Sphere",
@@ -45,7 +44,6 @@ __all__ = [
 _LAZY = {
     "Run": ("unigym.run.api", "Run"),
     "load": ("unigym.run.api", "load"),
-    "Sink": ("unigym.sink", "Sink"),
     "World": ("unigym.world", "World"),
     "Box": ("unigym.world", "Box"),
     "Sphere": ("unigym.world", "Sphere"),
@@ -71,7 +69,6 @@ if TYPE_CHECKING:
     )
     from unigym.run.api import Run, load
     from unigym.scenes.terrain import Terrain
-    from unigym.sink import Sink
     from unigym.world import Box, Capsule, Cylinder, Plane, Sphere, World
 
 

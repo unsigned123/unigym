@@ -159,10 +159,11 @@ def test_sync_step_rejects_a_caller_command(tmp_path: Path) -> None:
         run.close()
 
 
-def test_external_run_with_a_sink_config_fails_fast(tmp_path: Path) -> None:
-    """A sink selects the sync output stack; external construction refuses it."""
+@pytest.mark.parametrize("runner", ["sync", "external"])
+def test_removed_sink_config_fails_fast(tmp_path: Path, runner: RunnerKind) -> None:
+    """The removed sink grammar is a teaching error for every runner kind."""
     cfg = {
-        "run_name": "external-sink",
+        "run_name": "removed-sink",
         "seed": 0,
         "env": {"backend": "mujoco", "num_envs": 1},
         "collect": {"steps": 1},
@@ -181,9 +182,9 @@ def test_external_run_with_a_sink_config_fails_fast(tmp_path: Path) -> None:
         "sinks": [{"kind": "collect"}],
     }
     cfg.update(World.flat().fragment())
-    run = Run(cfg, runner="external")
+    run = Run(cfg, runner=runner)
     try:
-        with pytest.raises(ConfigError, match="runner='external' owns no output"):
+        with pytest.raises(ConfigError, match="built-in collect output component"):
             _ = run.spec
     finally:
         run.close()

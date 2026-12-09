@@ -49,7 +49,6 @@ from unigym.values import ValueStore
 
 if TYPE_CHECKING:
     from unigym.core.identity import RunIdentity
-    from unigym.sink import Sink
 
 _RESET_DUE_OWNER = "runner"
 
@@ -88,7 +87,6 @@ class ComponentRunner:
         initial_reset: bool = True,
         stop_when: Callable[[], bool] | None = None,
         run_identity: RunIdentity | None = None,
-        sink: Sink | None = None,
         trace_limit: int | None = None,
     ) -> None:
         if not isinstance(backend, Backend):
@@ -137,7 +135,6 @@ class ComponentRunner:
         self.initial_reset = initial_reset
         self.stop_when = stop_when
         self.run_identity = run_identity
-        self.sink = sink
         self._trace = None if trace_limit is None else ComponentTrace(trace_limit)
         self._tick = 0
         self._started = False

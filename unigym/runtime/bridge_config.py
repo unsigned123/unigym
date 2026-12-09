@@ -16,7 +16,7 @@ from unigym._typing import JsonValue
 from unigym.errors import ConfigError
 
 if TYPE_CHECKING:
-    from unigym.runtime.bridge import Bridge, MetricsSource
+    from unigym.runtime.bridge import Bridge
     from unigym.runtime.metrics import StepClock
 
 __all__ = ["BridgeConfig", "build_bridge", "parse_bridge_config"]
@@ -96,7 +96,6 @@ def build_bridge(
     config_path: str,
     out_dir: str,
     observation_keys: Sequence[str],
-    metrics_source: MetricsSource | None,
     env: StepClock | None,
     config_doc: Mapping[str, JsonValue] | None,
 ) -> Bridge:
@@ -116,6 +115,5 @@ def build_bridge(
         paused=config.paused,
         log_path=config.log_path,
         config_doc=config_doc,
-        metrics_source=metrics_source,
         env=env,
     )

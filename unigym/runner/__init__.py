@@ -1,7 +1,7 @@
-"""Runner layer: the component runner, external driver and sink consumers.
+"""Runner layer: the component runner and the caller-driven external driver.
 
-The runner owns rollout control flow and the backend lifecycle; sinks own
-consumer-side collection recording, scoring and reporting.
+The runner owns rollout control flow and the backend lifecycle.  Output is a
+component concern; the runner layer exposes no sink surface.
 See docs/contracts/runner_contract.md.
 """
 
@@ -9,24 +9,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from unigym.sink import ResetAwareSink, Sink, StoppingSink, TerminalSink
-
 from .base import ComponentStepResult, Runner
 
 if TYPE_CHECKING:
     from .external import ExternalRunner
-    from .sinks import CollectSink
     from .sync import ComponentRunner
 
 
-def __getattr__(
-    name: str,
-) -> type[ComponentRunner] | type[ExternalRunner] | type[CollectSink]:
-    """Resolve the concrete runner/sink classes on first access (PEP 562).
+def __getattr__(name: str) -> type[ComponentRunner] | type[ExternalRunner]:
+    """Resolve the concrete runner classes on first access (PEP 562).
 
-    Keeping ``ComponentRunner``, ``ExternalRunner`` and ``CollectSink`` lazy
-    means importing a runner declaration does not execute ``runner.sync`` or the
-    torch-backed collect sink at package import time.
+    Keeping ``ComponentRunner`` and ``ExternalRunner`` lazy means importing a
+    runner declaration does not execute ``runner.sync`` at package import time.
     """
     if name == "ComponentRunner":
         from .sync import ComponentRunner
@@ -36,21 +30,12 @@ def __getattr__(
         from .external import ExternalRunner
 
         return ExternalRunner
-    if name == "CollectSink":
-        from .sinks import CollectSink
-
-        return CollectSink
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [
-    "CollectSink",
     "ComponentRunner",
     "ComponentStepResult",
     "ExternalRunner",
-    "ResetAwareSink",
     "Runner",
-    "Sink",
-    "StoppingSink",
-    "TerminalSink",
 ]

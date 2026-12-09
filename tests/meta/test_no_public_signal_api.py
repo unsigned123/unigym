@@ -14,15 +14,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 _REMOVED_NAMES = ("SignalBus", "SignalView", "SignalPublisher")
 _FACADES = (
     "unigym",
-    "unigym.sink",
-    "unigym.runner.sinks.declarations",
     "unigym.values",
     "unigym.commands",
     "unigym.evaluation",
     "unigym.runner",
 )
 _CONSUMERS = (
-    "unigym.runner.sinks.declarations",
+    "unigym.runner.sync_config",
     "unigym.runner.sync",
     "unigym.evaluation.step",
     "unigym.commands.base",

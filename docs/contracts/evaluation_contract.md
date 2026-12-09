@@ -1,7 +1,8 @@
 # Evaluation context contract
 
 Status: `unigym.evaluation` defines the read-only, boundary-scoped context that
-live termination and step-sink consumers use. Termination is live-only: there
+live termination components and evaluation consumers use. Termination is
+live-only: there
 is no recorded/offline state path.
 
 The context is a facade over the env `record` and observation faces at one
@@ -41,15 +42,16 @@ EnvStepContext(view, values, t, step_index, time_s, cmd, reset_state)
 `EvalContext`. It owns no events, terminals or pack vocabulary.
 
 - `view` is the runner-owned `EnvView`, borrowed by the context. Constructing
-  the context never closes it; the runner closes it after `on_episode_end`.
+  the context never closes it; its owner closes it after the callback.
 - `values` is an immutable `unigym.values.StepValues` snapshot, never the live
   `ValueStore`. Retaining the context never aliases mutable store state, and
   every read returns an isolated copy.
 - `step_index`, `time_s`, `cmd` and `reset_state` are validated per-env boundary
   facts; `reset_state` is a read-only JSON mapping.
-- `bundle["step"]` carries the pre-`on_step` snapshot; `bundle["final_step"]`
-  (due tick only) carries the post-`on_step` snapshot. `bundle["step"]` is set
-  to `None` at `on_step_end`, and a built `final_step` is cleared there too.
+- The old runner step bundle is gone.  Runtime components receive the closed
+  `unigym.components.base.RunnerContext`; `EnvStepContext` remains a standalone
+  evaluation boundary object for C9 condition/reset consumers and is not
+  carried by the component runner.
 - The context publishes nothing: it has no value publisher and no recording
   value transport.
 
@@ -160,8 +162,8 @@ The termination boundary is:
 - termination: vector view, after `env.step` and the observation snapshot,
   before reset; pre-reset state. `Termination.check(ctx)` returns a bool
   `(num_envs,)` mask on the context device; `TerminationGroup` evaluates each
-  term once and validates every mask. The same view is exposed as
-  `bundle["view"]` to the step sink and closed after `on_episode_end`.
+  term once and validates every mask. The termination component closes its
+  per-tick view at reset/close; no sink bundle is involved.
   `build_terminations` inspects each instantiated term and rejects any `check`
   that is not exactly `check(self, ctx)`, so a legacy `check(self, state)` term
   fails at build.

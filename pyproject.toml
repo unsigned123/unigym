@@ -164,14 +164,12 @@ type = "independence"
 modules = ["unigym.adapters.manual"]
 
 [[tool.importlinter.contracts]]
-name = "ExternalRunner uses no sink, output or run layer"
+name = "ExternalRunner uses no output or run layer"
 type = "forbidden"
 # import-linter's flag is inverted: true checks only direct importer edges.
 allow_indirect_imports = true
 source_modules = ["unigym.runner.external"]
 forbidden_modules = [
-  "unigym.runner.sinks",
-  "unigym.sink",
   "unigym.run",
   "unigym.adapters",
   "unigym.terminations",
@@ -258,24 +256,15 @@ allow_indirect_imports = true
 source_modules = [
     # Only the truly neutral run modules; run.build/run.api are composition.
     "unigym.run.spec",
-    "unigym.runner.sinks.declarations",
 ]
 forbidden_modules = ["unigym.backends", "unigym.backends.**"]
 
 [[tool.importlinter.contracts]]
-name = "runner declarations and sync config never import the run layer at runtime"
+name = "sync config never imports the run layer at runtime"
 type = "forbidden"
 allow_indirect_imports = true
-source_modules = [
-    "unigym.runner.sinks.declarations",
-    "unigym.runner.sync_config",
-]
+source_modules = ["unigym.runner.sync_config"]
 forbidden_modules = ["unigym.run", "unigym.run.**"]
-ignore_imports = [
-    # ``SinkContext.spec`` names RunConfig for typing only; the subprocess
-    # import-boundary test proves no runtime edge.
-    "unigym.runner.sinks.declarations -> unigym.run.spec",
-]
 
 [[tool.importlinter.contracts]]
 name = "run composition uses only the composition boundary"
@@ -303,15 +292,6 @@ source_modules = [
 ]
 forbidden_modules = ["unigym.run", "unigym.run.**"]
 
-[[tool.importlinter.contracts]]
-name = "runner sink/replay owners never import the run layer"
-type = "forbidden"
-allow_indirect_imports = true
-source_modules = [
-  "unigym.runner.sinks.selection",
-  "unigym.runner.sinks.collect",
-]
-forbidden_modules = ["unigym.run", "unigym.run.**"]
 
 [tool.setuptools]
 include-package-data = true
@@ -431,8 +411,6 @@ convention = "google"
 "unigym/props/container.py" = ["D102"]
 "unigym/robots/__init__.py" = ["D103"]
 "unigym/robots/base.py" = ["D102"]
-"unigym/runner/sinks/collect.py" = ["D102"]
-"unigym/runner/sinks/fanout.py" = ["D102"]
 "unigym/scripts/collect_cli.py" = ["D103", "D205", "D209", "D415"]
 "unigym/scripts/doctor_cli.py" = ["D103", "D205", "D209", "D403", "D415"]
 "unigym/scripts/shard_sha256.py" = ["D103"]

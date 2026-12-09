@@ -661,7 +661,6 @@ def test_action_routing_source_has_no_action_specific_face_terminology():
         "unigym/run/_build/bridge.py",
         "unigym/run/_build/meta.py",
         "unigym/run/api.py",
-        "unigym/runner/sinks/collect.py",
         "unigym/runner/sync.py",
         "unigym/robots/base.py",
         "unigym/world.py",

@@ -1,10 +1,9 @@
-"""Sync build configuration: output, replay and sink declarations.
+"""Sync build configuration: output paths and replay declarations.
 
-The sync runner owns everything a run writes.  This module is the single
-owner of the ``sink:`` / ``sinks:`` grammar, the ``output_root`` /
-``output_dir`` path knobs and the ``--replay*`` options, plus the fail-fast
-rejection of output declarations an external run cannot honour.  It reads raw
-config data and its CLI namespace; it never imports a
+The sync runner owns everything a run writes.  This module owns the
+``output_root`` / ``output_dir`` path knobs, the ``--replay*`` options and the
+fail-fast rejection of removed output declarations an external run cannot
+honour.  It reads raw config data and its CLI namespace; it never imports a
 :class:`~unigym.run.spec.RunConfig` builder at runtime.
 
 ``SyncConfig`` is immutable build-boundary data.  It is not stored on
@@ -18,14 +17,8 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from unigym._typing import JsonValue, is_json_list, is_json_object
+from unigym._typing import JsonValue
 from unigym.errors import ConfigError
-from unigym.runner.sinks.declarations import (
-    CollectSinkConfig,
-    SinkDeclaration,
-    SinkConfig,
-    validate_sink_declarations,
-)
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -41,11 +34,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class SyncConfig:
-    """The runner-owned output/replay/sink declaration set for one build.
-
-    Output, replay and sink wiring are one flat blueprint: they share the
-    build lifecycle and are never consumed independently.
-    """
+    """The runner-owned output/replay declaration set for one build."""
 
     out_dir: str | None = None
     output_root: str = "data_out"
@@ -54,132 +43,18 @@ class SyncConfig:
     replay_key: str | None = None
     replay_strict: bool = False
     replay_freeze_rng: bool = False
-    sinks: tuple[SinkDeclaration, ...] | None = None
-    custom_sink: SinkConfig | None = None
 
 
-def _parse_sink_section(sink_value: object, config_path: str) -> SinkConfig | None:
-    """Normalize the optional top-level ``sink:`` declaration.
-
-    The shape is closed: exactly ``factory`` (required) and ``options``
-    (optional).  A custom sink is construction data at this boundary; the
-    builder uses it as the sole sink when no explicit ``sinks:`` list is
-    declared.
-    """
-    if sink_value is None:
-        return None
-    if not is_json_object(sink_value):
-        raise ConfigError(f"{config_path}: sink must be a mapping with factory/options")
-    for key in sink_value:
-        if not isinstance(key, str):
-            raise ConfigError(f"{config_path}: sink keys must be strings, got {key!r}")
-    unknown = sorted(key for key in sink_value if key not in ("factory", "options"))
-    if unknown:
-        raise ConfigError(
-            f"{config_path}: sink.{unknown[0]} is not supported (allowed: factory, options)"
-        )
-    if "factory" not in sink_value:
-        raise ConfigError(
-            f"{config_path}: sink.factory must be a non-empty 'module:callable' string"
-        )
-    factory = sink_value["factory"]
-    if not isinstance(factory, str):
-        raise ConfigError(
-            f"{config_path}: sink.factory={factory!r} must be a non-empty "
-            "'module:callable' string"
-        )
-    if not factory:
-        raise ConfigError(
-            f"{config_path}: sink.factory must be a non-empty 'module:callable' string"
-        )
-    options = sink_value.get("options", {})
-    if not is_json_object(options):
-        raise ConfigError(f"{config_path}: sink.options must be a string-keyed mapping")
-    try:
-        return SinkConfig(factory=factory, options=options)
-    except ConfigError as exc:
-        raise ConfigError(f"{config_path}: {exc}") from exc
-
-
-def _parse_sink_entry(entry: object, index: int, config_path: str) -> SinkDeclaration:
-    """Normalize one ``sinks[i]`` entry into inert declaration data.
-
-    The shape is closed: exactly one of ``kind: collect`` (core built-in, no
-    options) or ``factory: module:callable`` (custom).  ``name`` is optional
-    per entry; :func:`validate_sink_declarations` enforces it for multi-sink
-    runs.
-    """
-    where = f"{config_path}: sinks[{index}]"
-    if not is_json_object(entry):
-        raise ConfigError(f"{where} must be a mapping")
-    for key in entry:
-        if not isinstance(key, str):
-            raise ConfigError(f"{where} keys must be strings, got {key!r}")
-
-    has_kind = "kind" in entry
-    has_factory = "factory" in entry
-    if has_kind and has_factory:
-        raise ConfigError(
-            f"{where} declares both 'kind' and 'factory'; use exactly one "
-            "(kind: collect or factory: module:callable)"
-        )
-    if not has_kind and not has_factory:
-        raise ConfigError(f"{where} needs one of 'kind: collect' or 'factory: module:callable'")
-
-    name_value = entry.get("name")
-    if name_value is not None and (not isinstance(name_value, str) or not name_value):
-        raise ConfigError(f"{where}.name must be a non-empty string")
-
-    if has_kind:
-        unknown = sorted(key for key in entry if key not in ("kind", "name"))
-        if unknown:
+def _reject_removed_sink_keys(cfg: Mapping[str, JsonValue], config_path: str) -> None:
+    """Fail fast for the removed ``sink:`` / ``sinks:`` output grammar."""
+    for key in ("sink", "sinks"):
+        if key in cfg:
             raise ConfigError(
-                f"{where}.{unknown[0]} is not supported (allowed keys with kind: kind, name)"
+                f"{config_path}: top-level `{key}:` was removed; core always "
+                "builds the built-in collect output component and no custom sink "
+                f"selection exists | hint: delete the `{key}:` block; pack output "
+                "components are not selectable through core config"
             )
-        kind = entry["kind"]
-        if kind != "collect":
-            raise ConfigError(
-                f"{where}.kind={kind!r} is not supported (the only core built-in "
-                "kind is 'collect')"
-            )
-        return CollectSinkConfig(
-            kind="collect", name="collect" if name_value is None else name_value
-        )
-
-    unknown = sorted(key for key in entry if key not in ("factory", "options", "name"))
-    if unknown:
-        raise ConfigError(
-            f"{where}.{unknown[0]} is not supported "
-            "(allowed for a custom sink: factory, options, name)"
-        )
-    factory = entry["factory"]
-    if not isinstance(factory, str):
-        raise ConfigError(
-            f"{where}.factory={factory!r} must be a non-empty 'module:callable' string"
-        )
-    options = entry.get("options", {})
-    if not is_json_object(options):
-        raise ConfigError(f"{where}.options must be a string-keyed mapping")
-    try:
-        return SinkConfig(factory=factory, options=options, name=name_value)
-    except ConfigError as exc:
-        raise ConfigError(f"{where}: {exc}") from exc
-
-
-def _parse_sinks_section(value: object, config_path: str) -> tuple[SinkDeclaration, ...]:
-    """Normalize the top-level ``sinks:`` list into ordered declarations."""
-    if not is_json_list(value):
-        raise ConfigError(
-            f"{config_path}: sinks must be a list of entries "
-            "(e.g. [{kind: collect}, {name: bench, factory: pkg.mod:make_sink}])"
-        )
-    if not value:
-        raise ConfigError(f"{config_path}: sinks must declare at least one entry")
-    declarations = tuple(
-        _parse_sink_entry(entry, index, config_path) for index, entry in enumerate(value)
-    )
-    validate_sink_declarations(declarations, config_path)
-    return declarations
 
 
 def reject_external_outputs(
@@ -192,20 +67,20 @@ def reject_external_outputs(
 ) -> None:
     """Fail fast when an external-only run is configured to create output.
 
-    The external runner owns no sink, writer, logger, replay or bridge: its
-    caller owns every output.  A config that asks for those faces would be a
-    silent half-build, so the construction boundary rejects it instead.  Output
-    path knobs are not an output stack, so they are accepted and unused by the
+    The external runner owns no writer, logger, replay or bridge: its caller
+    owns every output.  A config that asks for those faces would be a silent
+    half-build, so the construction boundary rejects it instead.  Output path
+    knobs are not an output stack, so they are accepted and unused by the
     external runner.
     """
     if runner_kind != "external":
         return
 
-    if sync.sinks is not None or sync.custom_sink is not None or sync.replay_path is not None:
+    if sync.replay_path is not None:
         raise ConfigError(
             f"{config_path}: runner='external' owns no output stack; remove the "
-            "`sink:` / `sinks:` / `replay:` declaration | hint: the caller owns "
-            "output for an external run, or construct the run with runner='sync'"
+            "`replay:` declaration | hint: the caller owns output for an external "
+            "run, or construct the run with runner='sync'"
         )
     bridge_faces = [
         name
@@ -237,19 +112,13 @@ def parse_sync_config(
     recorder: Mapping[str, JsonValue],
     config_path: str,
 ) -> SyncConfig:
-    """Parse the runner-owned output/replay/sink declaration set.
+    """Parse the runner-owned output/replay declaration set.
 
-    This is the only parser for ``sink:`` / ``sinks:``, ``output_root`` /
-    ``output_dir`` and ``--replay*``.  It fails fast before any engine object
-    exists, including the external-only rejection.
+    This is the only parser for ``output_root`` / ``output_dir`` and
+    ``--replay*``.  It fails fast before any engine object exists, including the
+    external-only rejection and the removed sink grammar.
     """
-    if "sink" in cfg and "sinks" in cfg:
-        raise ConfigError(
-            f"{config_path}: declare either 'sink:' (one custom sink shorthand) or "
-            "'sinks:' (an explicit list), not both"
-        )
-    custom_sink = _parse_sink_section(cfg.get("sink"), config_path)
-    sinks = _parse_sinks_section(cfg.get("sinks"), config_path) if "sinks" in cfg else None
+    _reject_removed_sink_keys(cfg, config_path)
 
     output_root_value = cfg.get("output_root", "data_out")
     output_root = output_root_value if isinstance(output_root_value, str) else "data_out"
@@ -264,8 +133,6 @@ def parse_sync_config(
         replay_key=getattr(args, "replay_key", None),
         replay_strict=bool(getattr(args, "replay_strict", False)),
         replay_freeze_rng=bool(getattr(args, "replay_freeze_rng", False)),
-        sinks=sinks,
-        custom_sink=custom_sink,
     )
     reject_external_outputs(
         runner_kind=runner_kind,

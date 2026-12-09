@@ -1,13 +1,11 @@
-"""Output component: the CollectSink behavior as one ``after_step`` component.
+"""Output component: collect records written from the run's value store.
 
-The component is the migration port of
-:class:`unigym.runner.sinks.collect.CollectSink`.  It runs in the ``after_step``
-phase with ``priority = 0`` (lower than ``ObservationComponent`` so the
-observation values it reads are fresh) and consumes only the run-scoped
-``ValueStore`` plus the build-owned output resources passed at construction.  It
-never sees an ``Env``, adapter action plan or observation
-plan at runtime, and it never writes the backend, resets, steps, terminates or
-decides a reset.
+The collect output component runs in the ``after_step`` phase with
+``priority = 0`` (lower than ``ObservationComponent`` so the observation values
+it reads are fresh) and consumes only the run-scoped ``ValueStore`` plus the
+build-owned output resources passed at construction.  It never sees an ``Env``,
+adapter action plan or observation plan at runtime, and it never writes the
+backend, resets, steps, terminates or decides a reset.
 
 Runtime value contract (owned by the producing components, read-only here):
 
@@ -25,6 +23,13 @@ Runtime value contract (owned by the producing components, read-only here):
 ``runtime/reset_due``
     One-tick event emitted by the runner before ``after_step``.  Its JSON
     payload is ``{"env_ids": [int, ...], "tick": int}``.
+``runtime/termination_due``
+    Optional one-tick event emitted by the termination component for the envs
+    whose live termination fired and whose reset policy is enabled.
+``runtime/obs_collect``
+    Optional ``(N, D)`` dataset-facing observation frame produced by the
+    adapter observation component.  When present it is the recorded ``obs``
+    column; otherwise the selected ``obs_values`` are concatenated.
 ``runtime/reset_state`` (optional)
     JSON list of ``num_envs`` mappings with ``reset_valid`` (int or ``None``)
     and ``reset_reason`` (str or ``None``); when present these become the
@@ -74,15 +79,21 @@ __all__ = [
     "CollectOutputComponent",
     "FanOutOutputComponent",
     "OBSERVATION_PREFIX",
+    "OBS_COLLECT_VALUE",
+    "RUNTIME_RECORD_PREFIX",
     "OutputComponent",
     "RESET_DUE_VALUE",
     "RESET_STATE_VALUE",
+    "read_due_ids",
     "RUNTIME_ALIVE_VALUE",
     "RUNTIME_TERM_METRICS_VALUE",
+    "TERMINATION_DUE_VALUE",
 ]
 
 #: Selected observation value prefix (``obs/<canonical key>``).
 OBSERVATION_PREFIX = "obs/"
+#: Observed record-column prefix (``runtime/record/<canonical key>``).
+RUNTIME_RECORD_PREFIX = "runtime/record/"
 #: Raw policy action value name.
 ACTION_RAW_VALUE = "action/raw"
 #: Effective command value name.
@@ -95,6 +106,10 @@ RESET_STATE_VALUE = "runtime/reset_state"
 RUNTIME_ALIVE_VALUE = "runtime/alive"
 #: Optional per-step term metric mapping.
 RUNTIME_TERM_METRICS_VALUE = "runtime/term_metrics"
+#: Optional adapter-owned dataset observation frame.
+OBS_COLLECT_VALUE = "runtime/obs_collect"
+#: Optional termination-owned due event for reset-on-termination rows.
+TERMINATION_DUE_VALUE = "runtime/termination_due"
 
 #: extra key -> standardized shard-column key (historical collect naming).
 _KEY_MAP = {
@@ -184,6 +199,12 @@ def _action_group_contract(groups: Sequence[OrderedActionGroup]) -> list[dict[st
 def _require_positive_int(value: int, *, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{field} must be a positive int, got {value!r}")
+    return value
+
+
+def _require_non_negative_int(value: int, *, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field} must be a non-negative int, got {value!r}")
     return value
 
 
@@ -327,40 +348,37 @@ def _store_json_mapping(store: ValueStore, name: str) -> Mapping[str, JsonValue]
     return payload
 
 
-def _reset_due(store: ValueStore, *, num_envs: int) -> tuple[int, ...]:
-    """Read and validate the current ``runtime/reset_due`` event selection."""
-    envelope = store.latest(RESET_DUE_VALUE)
+def _due_event(store: ValueStore, name: str, *, num_envs: int) -> tuple[int, ...]:
+    """Read and validate one due-event selection by value name."""
+    envelope = store.latest(name)
     if envelope is None:
         return ()
     if envelope.metadata.kind != "event":
-        raise ValueError(
-            f"value {RESET_DUE_VALUE!r} must be an event, got {envelope.metadata.kind!r}"
-        )
+        raise ValueError(f"value {name!r} must be an event, got {envelope.metadata.kind!r}")
     payload = envelope.payload
     if not isinstance(payload, Mapping):
-        raise TypeError(
-            f"value {RESET_DUE_VALUE!r} must carry a JSON object, got {type(payload).__name__}"
-        )
+        raise TypeError(f"value {name!r} must carry a JSON object, got {type(payload).__name__}")
     raw_ids = payload.get("env_ids")
     if not isinstance(raw_ids, (list, tuple)):
-        raise TypeError(
-            f"value {RESET_DUE_VALUE!r}.env_ids must be a list, got {type(raw_ids).__name__}"
-        )
+        raise TypeError(f"value {name!r}.env_ids must be a list, got {type(raw_ids).__name__}")
     due: list[int] = []
     seen: set[int] = set()
     for env_id in raw_ids:
         if isinstance(env_id, bool) or not isinstance(env_id, int):
-            raise TypeError(f"value {RESET_DUE_VALUE!r}.env_ids contains a non-int {env_id!r}")
+            raise TypeError(f"value {name!r}.env_ids contains a non-int {env_id!r}")
         if env_id < 0 or env_id >= num_envs:
-            raise ValueError(
-                f"value {RESET_DUE_VALUE!r} env id {env_id} is outside [0, num_envs={num_envs})"
-            )
+            raise ValueError(f"value {name!r} env id {env_id} is outside [0, num_envs={num_envs})")
         if env_id in seen:
-            raise ValueError(
-                f"value {RESET_DUE_VALUE!r}.env_ids must be duplicate-free, got {raw_ids!r}"
-            )
+            raise ValueError(f"value {name!r}.env_ids must be duplicate-free, got {raw_ids!r}")
         seen.add(env_id)
         due.append(env_id)
+    return tuple(sorted(due))
+
+
+def read_due_ids(store: ValueStore, *, num_envs: int) -> tuple[int, ...]:
+    """Read and validate the merged reset-due selection for this tick."""
+    due = set(_due_event(store, RESET_DUE_VALUE, num_envs=num_envs))
+    due.update(_due_event(store, TERMINATION_DUE_VALUE, num_envs=num_envs))
     return tuple(sorted(due))
 
 
@@ -394,7 +412,7 @@ def _reset_state(
 
 
 class CollectOutputComponent:
-    """The :class:`CollectSink` behavior as one ``after_step`` output component.
+    """The built-in collect output component for one ``after_step`` phase.
 
     Build-owned resources (writer, logger, recorder, language generator) are
     passed at construction; per-tick data comes only from the value store.  The
@@ -426,6 +444,8 @@ class CollectOutputComponent:
         action_groups: Sequence[OrderedActionGroup] = (),
         obs_values: Sequence[str] = (),
         record_values: Sequence[str] = (),
+        obs_frame_value: str | None = None,
+        record_source_prefix: str = OBSERVATION_PREFIX,
     ) -> None:
         self._writer = writer
         self._logger = logger
@@ -447,9 +467,28 @@ class CollectOutputComponent:
         self._policy_dt = _require_finite_non_negative(policy_dt, field="output policy_dt")
         self._out_dir = out_dir
         self._seed = seed
-        self._command_dim = _require_positive_int(command_dim, field="output command_dim")
+        self._command_dim = _require_non_negative_int(command_dim, field="output command_dim")
         self._obs_values = _require_string_sequence(obs_values, field="output obs_values")
         self._record_values = _require_string_sequence(record_values, field="output record_values")
+        if not isinstance(record_source_prefix, str) or not record_source_prefix:
+            raise ValueError(
+                "output record_source_prefix must be a non-empty str, "
+                f"got {record_source_prefix!r}"
+            )
+        self._record_source_prefix = record_source_prefix
+        if obs_frame_value is not None and (
+            not isinstance(obs_frame_value, str) or not obs_frame_value
+        ):
+            raise ValueError(
+                "output obs_frame_value must be a non-empty str or None, "
+                f"got {obs_frame_value!r}"
+            )
+        self._obs_frame_value = obs_frame_value
+        if obs_frame_value is not None and self._obs_values:
+            raise ValueError(
+                "output obs_frame_value and obs_values are mutually exclusive; "
+                "the dataset observation column has one source"
+            )
         if action_groups:
             self._action_groups: list[dict[str, JsonValue]] | None = _action_group_contract(
                 tuple(action_groups)
@@ -465,6 +504,7 @@ class CollectOutputComponent:
         self._rec_ep_id = 0
         self._n_episodes = self._num_envs
         self._last_language: list[str] = [""] * self._num_envs
+        self._last_record: dict[str, JsonValue | torch.Tensor] | None = None
         self._summary: dict[str, JsonValue] | None = None
         self._closed = False
         self._t0 = time.time()
@@ -497,6 +537,15 @@ class CollectOutputComponent:
         """The summary written by :meth:`on_close`, or ``None`` before close."""
         return self._summary
 
+    @property
+    def last_record(self) -> Mapping[str, JsonValue | torch.Tensor] | None:
+        """The most recently appended record, or ``None`` before the first tick.
+
+        The mapping is the borrowed just-appended record; an output consumer
+        must not mutate or retain it past the current tick.
+        """
+        return self._last_record
+
     # ------------------------------------------------------------------ #
     # after_step
     # ------------------------------------------------------------------ #
@@ -514,13 +563,22 @@ class CollectOutputComponent:
         rec: dict[str, JsonValue | torch.Tensor] = {
             _record_key(key): value for key, value in record.items()
         }
-        if self._obs_values:
+        if self._obs_frame_value is not None:
+            obs = _store_tensor(
+                ctx.value_store,
+                self._obs_frame_value,
+                num_envs=self._num_envs,
+                required=True,
+            )
+            assert obs is not None  # required=True
+            rec["obs"] = obs
+        elif self._obs_values:
             rec["obs"] = self._concat_obs(ctx)
         raw = _store_tensor(
             ctx.value_store,
             ACTION_RAW_VALUE,
             num_envs=self._num_envs,
-            required=True,
+            required=False,
         )
         rec["action_raw"] = raw
         rec["step_index"] = self._episode_step.clone()
@@ -560,6 +618,7 @@ class CollectOutputComponent:
         if isinstance(self._adapter, _StepAuditSource):
             self._adapter.on_recorded_step(int(ctx.tick), rec)
         self._writer.append(rec)
+        self._last_record = rec
         self._capture_frame(ctx)
         self._finalize_due(ctx)
         self._log_step(ctx, record, in_recovery)
@@ -570,7 +629,7 @@ class CollectOutputComponent:
         for key in self._record_values:
             value = _store_tensor(
                 ctx.value_store,
-                f"{OBSERVATION_PREFIX}{key}",
+                f"{self._record_source_prefix}{key}",
                 num_envs=self._num_envs,
                 required=True,
             )
@@ -635,7 +694,7 @@ class CollectOutputComponent:
         command: torch.Tensor | None,
         rec: dict[str, JsonValue | torch.Tensor],
     ) -> None:
-        """Generate and cache the per-env language string like ``CollectSink``."""
+        """Generate and cache the per-env language string for the record."""
         language_gen = self._language_gen
         adapter = self._adapter
         if language_gen is None or adapter is None:
@@ -678,7 +737,7 @@ class CollectOutputComponent:
 
     def _finalize_due(self, ctx: RunnerContext) -> None:
         """Log ending episodes and request the video write before the reset."""
-        due = _reset_due(ctx.value_store, num_envs=self._num_envs)
+        due = read_due_ids(ctx.value_store, num_envs=self._num_envs)
         if not due:
             return
         duration = self._time_in_episode()
@@ -747,6 +806,21 @@ class CollectOutputComponent:
     # ------------------------------------------------------------------ #
     # reset / close
     # ------------------------------------------------------------------ #
+    def on_terminate(self, ctx: RunnerContext) -> None:
+        """Finalize an explicit terminate boundary for the named envs."""
+        self._require_backend(ctx)
+        ids = tuple(ctx.env_ids)
+        if not ids:
+            return
+        duration = self._time_in_episode()
+        for env_id in ids:
+            self._logger.log_episode({"duration_s": float(duration[env_id])})
+        recorder = self._recorder
+        if recorder is not None and recorder.enabled and recorder.record_env in ids:
+            self._write_recorder_video(recorder)
+            self._rec_ep_id += 1
+        self._n_episodes += len(ids)
+
     def on_reset(self, ctx: RunnerContext) -> None:
         """Clear per-episode clocks after the runner's backend reset."""
         self._require_backend(ctx)

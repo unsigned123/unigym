@@ -316,10 +316,10 @@ class TerminateNotice(Protocol):
 class DueRequest(Protocol):
     """Optional component capability: extra episode-end ids for this tick.
 
-    Transitional output components (legacy sink wrappers) discover due ids
-    after the sink's step callback (for example a terminal request).  The
-    runner polls this capability after ``after_step`` and merges the result
-    into the tick's due set before the reset phase.
+    Components discover extra due ids during ``after_step`` (for example a
+    live termination request).  The runner polls this capability after
+    ``after_step`` and merges the result into the tick's due set before the
+    reset phase.
     """
 
     def due_requests(self) -> Sequence[int]:

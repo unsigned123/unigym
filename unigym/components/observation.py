@@ -24,6 +24,7 @@ import torch
 
 from unigym.backend_contract import BackendArticulation
 from unigym.components.base import ComponentPhase, RunnerContext
+from unigym.components.output import RUNTIME_RECORD_PREFIX
 from unigym.core import quat
 from unigym.observation import (
     ObservationConfig,
@@ -134,12 +135,19 @@ class BackendObservationComponent:
     def on_tick(self, ctx: RunnerContext) -> None:
         """Refresh observations from the backend and publish selected values."""
         self._refresh(ctx)
-        self._registry.publish_values(ctx.value_store.publisher("observation"))
+        self._publish(ctx)
 
     def on_reset(self, ctx: RunnerContext) -> None:
         """Refresh post-reset observations after reset writers have run."""
         self._refresh(ctx)
-        self._registry.publish_values(ctx.value_store.publisher("observation"))
+        self._publish(ctx)
+
+    def _publish(self, ctx: RunnerContext) -> None:
+        """Publish selected values plus the internal record columns."""
+        publisher = ctx.value_store.publisher("observation")
+        self._registry.publish_values(publisher)
+        for key, value in self._registry.record().items():
+            publisher.publish(f"{RUNTIME_RECORD_PREFIX}{key}", value)
 
     def on_close(self, ctx: RunnerContext) -> None:
         """Release no external resources; the registry is run-owned state."""

@@ -109,10 +109,10 @@ class Run:
 
     Runner ownership: the required ``runner`` kind freezes into the spec and
     :meth:`build` constructs exactly that runner.  ``sync`` owns the collect
-    output stack; ``external`` owns no sink/writer/logger/recorder/bridge and
-    leaves output to the caller.  :attr:`runner` returns the active object.
+    output stack; ``external`` owns no writer/logger/recorder/bridge and leaves
+    output to the caller.  :attr:`runner` returns the active object.
     :attr:`identity` is the ``Run``-owned immutable identity the build computes
-    once and passes to the runner and every sink; ``run.env`` never carries it.
+    once and passes to the runner; ``run.env`` never carries it.
 
     Args:
         cfg: An existing run config mapping (``None`` selects the
@@ -163,7 +163,8 @@ class Run:
             needs a runtime and none was injected (default ``True``).  The
             facade passes ``False`` so its owner boundary never discovers.
         **overrides: Extra top-level config keys (existing schema only),
-            including the ``sink`` / ``sinks`` output declaration keys.
+            including the removed ``sink`` / ``sinks`` output declaration keys (they
+            fail fast at the construction boundary).
     """
 
     def __init__(
@@ -203,8 +204,8 @@ class Run:
 
             raise ConfigError(
                 "Run(episode_length_s=...) was removed: core no longer owns an "
-                "episode clock. End episodes with runner.terminate(), a sink "
-                "terminal, or a backend-owned due mask | hint: delete the "
+                "episode clock. End episodes with runner.terminate() or a "
+                "backend-owned due mask | hint: delete the "
                 "episode_length_s argument"
             )
         for removed in ("world_base", "cameras"):

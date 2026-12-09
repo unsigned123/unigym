@@ -548,16 +548,15 @@ template order by name.
 
 - it is the effective authoring table: `spec.action_spec.groups` plus
   backend-declared prop groups (`OrderedActionGroup(..., role="aux")`);
-- it is written once at sink construction and does not depend on the first
+- it is written once at output-component construction and does not depend on the first
   tick's runtime entries;
 - `action_target/<group>` columns are projected from routed actions onto that
   table (in group-joint order), tolerating split/merged runtime entries via
   `project_groups`.
 
-A sink built without an authoring table (test doubles / direct construction)
-falls back to one deterministic joint-addressed column per runtime entry,
-`action_target/<articulation>/<comma-joined joint_names>`. Normal `Run`-built
-runs always supply the authoring projection and keep the historical
+An output component built without an authoring table (test doubles / direct
+construction) writes no action-target columns.  Normal `Run`-built runs always
+supply the effective authoring groups and keep the historical
 `action_target/<group>` segments.
 
 ## Related modules

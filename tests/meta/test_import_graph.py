@@ -116,12 +116,11 @@ def test_domain_config_modules_import_no_run_layer() -> None:
 
 
 @pytest.mark.subprocess
-def test_runner_sink_owners_import_no_run_layer() -> None:
-    """The runner-owned sink helpers never import the run layer."""
+def test_sync_config_imports_no_run_layer() -> None:
+    """The runner-owned sync config never imports the run layer."""
     code = (
         "import sys\n"
-        "import unigym.runner.sinks.selection\n"
-        "import unigym.runner.sinks.collect\n"
+        "import unigym.runner.sync_config\n"
         "forbidden = sorted(\n"
         "    name for name in sys.modules\n"
         "    if name == 'unigym.run' or name.startswith('unigym.run.')\n"
@@ -149,13 +148,12 @@ def test_bindings_and_compose_import_no_engine() -> None:
 
 
 @pytest.mark.subprocess
-def test_runner_sinks_package_is_lazy_and_component_runner_still_resolves() -> None:
-    """Importing the sinks package does not execute ``runner.sync``."""
+def test_runner_package_is_lazy_and_component_runner_still_resolves() -> None:
+    """Importing the runner package does not execute ``runner.sync``."""
     code = (
         "import sys\n"
-        "import unigym.runner.sinks\n"
+        "import unigym.runner\n"
         "assert 'unigym.runner.sync' not in sys.modules\n"
-        "assert 'unigym.runner.sinks.collect' not in sys.modules\n"
         "from unigym.runner import ComponentRunner\n"
         "assert ComponentRunner.__name__ == 'ComponentRunner'\n"
     )
@@ -164,11 +162,10 @@ def test_runner_sinks_package_is_lazy_and_component_runner_still_resolves() -> N
 
 
 @pytest.mark.subprocess
-def test_runner_declarations_do_not_load_the_run_layer_or_sync_engine() -> None:
-    """The declaration/sync-config pair stays independent of run and runner.sync."""
+def test_sync_config_does_not_load_the_run_layer_or_sync_engine() -> None:
+    """The sync config stays independent of run and runner.sync."""
     code = (
         "import sys\n"
-        "import unigym.runner.sinks.declarations\n"
         "import unigym.runner.sync_config\n"
         "assert 'unigym.run.spec' not in sys.modules\n"
         "assert 'unigym.runner.sync' not in sys.modules\n"
@@ -178,13 +175,14 @@ def test_runner_declarations_do_not_load_the_run_layer_or_sync_engine() -> None:
 
 
 @pytest.mark.subprocess
-def test_run_spec_imports_neither_runner_nor_the_sink_protocol() -> None:
-    """The session spec no longer owns sink/output declarations."""
+def test_run_spec_imports_no_runner_layer() -> None:
+    """The session spec owns no runner or output declarations."""
     code = (
         "import sys\n"
         "import unigym.run.spec\n"
         "assert 'unigym.runner' not in sys.modules\n"
         "assert 'unigym.sink' not in sys.modules\n"
+        "assert 'unigym.runner.sinks' not in sys.modules\n"
     )
     result = _run_python(code)
     assert result.returncode == 0, result.stderr
@@ -200,6 +198,22 @@ def test_removed_env_backend_layer_is_not_importable() -> None:
         "unigym.env.obs",
         "unigym.env.backends",
         "unigym.env.backends.base",
+    ):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(name)
+
+
+def test_removed_sink_surface_is_not_importable() -> None:
+    """The legacy Sink/sinks surface is deleted, not aliased or shimmed."""
+    import importlib
+
+    for name in (
+        "unigym.sink",
+        "unigym.runner.sinks",
+        "unigym.runner.sinks.collect",
+        "unigym.runner.sinks.declarations",
+        "unigym.runner.sinks.fanout",
+        "unigym.runner.sinks.selection",
     ):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(name)

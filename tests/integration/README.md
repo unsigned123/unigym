@@ -20,17 +20,17 @@ dispatch overrides removed. It proves the process boundary only:
 No simulator, network, GPU or daemon is started. Assertions use stable CLI
 tokens, not full help wording or machine paths.
 
-### External sink and runner seams
+### Runner seams and removed output grammar
 
-`test_external_sink.py` builds a real tiny-arm run over `World.flat()` and
-injects the importable custom sink from `tests/_support/fakes/external_sink.py`
-by API (`SinkConfig(factory=...)`) and by a temporary YAML `sink.factory` path.
-It drives the full `runner.run(stop_when=instance.stop_when)` loop, proves the
-sink saw all four lifecycle callbacks and stopped after two episodes.
+`test_run_runner_kind.py` builds a real tiny-arm run over `World.flat()` for
+both runner kinds and proves the external runner owns no writer/logger/value
+store/bridge, while the sync runner builds the component runner.  It also
+proves the removed `sink:` / `sinks:` config grammar fails fast with a teaching
+error for every runner kind.
 
-`test_sink_selection_paths.py` proves the default collect, explicit collect,
-custom `sinks=` and `sink:` shorthand paths all build and run. The baseline
-tests cover the neutral env/session lifecycle and state writes.
+`test_run_session_baseline.py` covers the neutral env/session lifecycle, state
+writes and the built-in component pipeline (`action`, `observation`,
+`output:collect`, `output:bridge`).
 
 ## Run explicitly
 

@@ -1,11 +1,11 @@
 """Read-only episode result view handed to command samplers.
 
-The runner's episode boundary exposes completed-episode results published by a
-sink to a :class:`~unigym.commands.base.CommandSampler`, so user-owned
+The runner's episode boundary exposes completed-episode results published by an
+output component to a :class:`~unigym.commands.base.CommandSampler`, so user-owned
 multi-stage command logic can react to the previous episode.  This module owns
 that view: a pure, frozen snapshot of one result with no task object, no
 episode history and no numpy arrays.  It deliberately lives in ``unigym.core``
-so the command layer never depends on a sink implementation.
+so the command layer never depends on an output implementation.
 """
 
 from __future__ import annotations

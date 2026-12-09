@@ -1,27 +1,26 @@
 """unigym main entry: read the yaml, assemble the env backend + adapter +
-sampler + runner; the component runner drives the rollout, CollectSink consumes
-and persists it.
+sampler + runner; the component runner drives the rollout and the built-in
+collect output component persists it.
 
 Generic usage:
     python -m unigym.scripts.collect_cli --config path/to/run.yaml
 
 This script is a thin CLI: yaml parsing + builder wiring (robot profile /
 adapter / env backend / sampler / terminations / language / writer / logger /
-sink / runner).  The rollout control flow lives in
-``unigym.runner.sync.ComponentRunner``; everything consumer-side lives in the
-selected sinks -- the built-in ``runner.sinks.collect.CollectSink``
-(recording and logging) and any custom sink declared by the run config; see
+components / runner).  The rollout control flow lives in
+``unigym.runner.sync.ComponentRunner``; recording and logging live in the
+built-in ``unigym.components.output.CollectOutputComponent``; see
 docs/contracts/runner_contract.md.
 
-Sink selection is explicit: the yaml ``sink:`` / ``sinks:`` section (or the
-``Run`` API) decides the consumer wiring; an absent selection keeps the one
-built-in collect sink.
+The output stack is fixed core composition: every sync run mounts the built-in
+collect output component plus the runtime bridge output component.  The removed
+``sink:`` / ``sinks:`` config keys fail fast with a teaching error.
 
 Rollout order per policy step (engine):
     act -> postprocess -> env.step -> sampler.update -> compute_obs ->
-    termination check -> sink.on_step -> [backend due/reset policy] ->
-    sink.on_episode_end -> env.reset_envs -> adapter.on_reset ->
-    sampler.reset -> sink.on_step_end
+    observation component -> adapter observation -> termination/run facts ->
+    collect output -> bridge output -> [backend due/reset policy] ->
+    env.reset_envs -> adapter.on_reset -> sampler.reset -> output on_reset
 unless the adapter declares otherwise (see the adapter contract for the
 recorded-obs semantics of history-managing adapters).
 Episode resets are per-env: after recording the final step of an env's episode
@@ -247,7 +246,7 @@ parser.add_argument(
 args_cli = parser.parse_args()
 args_cli.headless = True
 
-# collect_cli is the sync output driver: it owns the collect sink/writer/
+# collect_cli is the sync output driver: it owns the collect output/writer/
 # recorder stack.  The runner kind is required at construction and never
 # selected dynamically.
 args_cli.runner_kind = "sync"
@@ -330,7 +329,8 @@ def main():
     try:
         engine.run(stop_when=engine.stop_when)
     finally:
-        # normal path: on_run_end already closed the worker (idempotent);
+        # normal path: the bridge output component already closed the worker
+        # (idempotent);
         # exception path: still DONE + unlink so no zombie segment is left
         run.close()
 

@@ -1107,106 +1107,31 @@ The custom sampler receives the run value view through `bind_values` and
 completed-episode results through `on_episode_end`; both hooks are documented
 in `contracts/command_sampler_contract.md`.
 
-### Custom sink authoring
+### Output stack (no custom sink authoring)
 
-A run config selects its sinks explicitly.  One custom sink may use the
-`sink:` shorthand; an ordered `sinks:` list can mix the built-in collect sink
-with custom factories:
+Core builds a fixed output stack for every `runner="sync"` run: the built-in
+`unigym.components.output.CollectOutputComponent` (record assembly, writer,
+logger, language, recorder) plus
+`unigym.components.bridge.BridgeOutputComponent` (runtime bridge/console).  A
+`runner="external"` run owns no output.
 
-```yaml
-run_name: acme_pick
-sinks:
-  - kind: collect
-  - name: acme
-    factory: "acme_pack.sinks:make_acme_sink"
-    options:
-      target_episodes: 10
-```
+The legacy custom-sink surface is removed with no compatibility alias:
 
-- `sinks:` is the explicit ordered selection; `sink:` is the one-custom-sink
-  shorthand (the two keys are mutually exclusive).
+- `unigym.sink`, `unigym.runner.sinks`, `Sink`, `SinkContext`, `SinkSpec`,
+  `SinkConfig`, `SinkChain`, `CollectSink`, `FanOutSink` and adapter
+  `extra_sinks` no longer exist;
+- a config that declares `sink:` or `sinks:` fails at the construction
+  boundary with a teaching `ConfigError` naming the removed key;
+- `Run(..., sink=...)` / `Run(..., sinks=...)` are config-data overrides and
+  fail at the same boundary;
 - the removed `mode:` and top-level `benchmark:` keys are rejected with
   teaching `ConfigError`s; there is no compatibility alias.
-- `factory` is a `pkg.mod:callable` path in config (a callable is API-only); it
-  is resolved once before env construction and called with exactly one
-  `SinkContext`.
-- the factory signature is `make_sink(ctx: SinkContext) -> Sink`:
 
-```python
-from unigym.runner.sinks import SinkContext
-from unigym.sink import Sink
-
-def make_acme_sink(ctx: SinkContext) -> Sink: ...
-```
-
-- `SinkContext` carries `spec`, `out_dir`, `num_envs`, `policy_dt`, `seed`,
-  `action_groups`, `run_identity`, `options` and `values`.  It carries
-  no live env, writer, logger or bridge.  `values` is the run's write-only
-  `unigym.values.ValuePublisher`; it is never a read view, and `None` means no
-  publisher was provided, so a sink that needs closed loop must fail fast.
-- a sink observes each tick through the read-only boundary view in
-  `bundle["view"]`; the bundle carries no live env.  The view is valid during
-  `on_step` / `on_episode_end` and is `None` at `on_step_end`:
-
-```python
-class AcmeSink:
-    def on_step(self, t: int, bundle) -> None:
-        view = bundle["view"]          # read-only EnvView
-        record = view.record()
-        self.values.publish("acme/probe", value)  # written to the run store
-
-    def on_episode_end(self, env_ids, bundle) -> None: ...
-    def on_step_end(self, t, bundle) -> None: ...
-    def on_run_end(self) -> dict: return {}
-```
-- `bundle["step"]` and `bundle["final_step"]` carry `unigym.evaluation.EnvStepContext` value snapshots; see `contracts/runner_contract.md` for their exact timing.
-- a custom sink may also implement `unigym.sink.TerminalSink` to request
-  per-env episode ends.  Each fact must use `TerminationSource.CUSTOM` and a
-  `custom.<name>` code; a missing `step_index` / `time_s` is stamped with the
-  env's episode-local value, never the global run tick:
-
-```python
-from unigym.core.episode_termination import EpisodeOutcome, Termination, TerminationSource
-
-
-class AcmeSink:
-    # four callbacks omitted
-
-    def drain_terminations(self) -> dict[int, Termination]:
-        due, self._pending = self._pending, {}
-        return {
-            env_id: Termination(
-                EpisodeOutcome.DEADLINE, "custom.budget", TerminationSource.CUSTOM
-            )
-            for env_id in due
-        }
-```
-- publication latency depends on how the consumer reads the value.  The
-  polling path (`ValueView` reads) stays two policy ticks: `on_step(t)` publishes
-  after `env.step(t)`, the sampler's next read is `update(t+1)`, and the command
-  that read produces is first used by `env.step(t+2)`.  A sampler bound to the
-  concrete `ValueStore` may instead subscribe at `bind_values`: a callback fired
-  during `on_step(t)` that mutates the live command buffer in place is acted on
-  by `env.step(t+1)` (one policy tick).  That path requires updating the same
-  buffer the runner holds (the tensor returned by the current `update`, normally
-  `self.cmd`); reassigning a fresh tensor in the callback or returning a
-  detached copy from `update` does not propagate, so the change waits for the
-  next `update` return and the two-tick polling latency.  Samplers bound through
-  `command.module` read the run's live store through `ValueView`; names must be
-  namespaced (`<monitor>/<value>`, `scenario/*`) because the transport has no
-  registry and the last publish by one owner wins.
-- sink composition is explicit: an absent selection keeps one `CollectSink`,
-  the `sink:` shorthand selects that custom sink as the sole sink, and
-  `sinks:` builds the declared ordered list (mixing collect and custom).
-- a custom scoring sink owns its own task validation and reporting; core
-  builds no tasks and selects no built-in scoring sink.
-- core writes no report artifacts and publishes no `bundle["episode_results"]`;
-  the sink owns its scoring and report artifacts.  A sink terminal is an
-  episode-end fact, not an `EpisodeResultView`.
-- the removed `mode:` / `benchmark:` / `env.episode_length_s` keys (including
-  the old timeout fields) are rejected at config parse; core owns no episode
-  clock, so an episode ends only through a sink terminal, an explicit
-  `terminate`, or a backend-owned due mask.
+Core config selects no custom output implementation in this release.  Pack
+output must go through the run value store or caller-owned code, not a core
+sink or output factory.  The transport rules are in
+`contracts/value_store_contract.md`: names are namespaced by the producer,
+first-writer-wins ownership applies, and there is no registry.
 
 ### Live evaluation migration (external terminations)
 

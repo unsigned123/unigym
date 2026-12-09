@@ -4,10 +4,10 @@
 - Owner module: `unigym/values.py`
 
 A `ValueStore` is the one run-scoped, semantics-free transport for managed
-values.  Producers publish tensors or JSON-safe trees; a `CommandSampler` and
-the step boundary read them through the read-only `ValueView` protocol.  A
-custom sink receives the write-only `ValuePublisher` face through
-`SinkContext.values`.  Core owns transport, ownership and boundary validation
+values.  Producers publish tensors or JSON-safe trees; a `CommandSampler`,
+components and output components read them through the read-only `ValueView`
+protocol.  A producer writes through the write-only `ValuePublisher` face.
+Core owns transport, ownership and boundary validation
 only: it never interprets a value name, dtype, trailing shape or JSON structure,
 and it never maps a value to a command or an adapter observation.
 
@@ -228,16 +228,15 @@ subscriptions.
 ## One store per run
 
 `build_live` creates exactly one `ValueStore(num_envs, device)` per live run,
-before `_build_sinks` and before `_build_bridge_and_wiring`:
+before any component and before `_build_bridge_and_wiring`:
 
-- `_build_sinks` receives `values.publisher("sink")` as `SinkContext.values`;
 - the store is owned by the sync runner as `Run.runner.values`;
 - `sampler.bind_values(values)` runs once at the live-instance construction
   seam, before any runner exists;
-- the runner publishes the explicitly selected observations each tick through
-  `values.publisher("observation")`.
-
-A custom sink must not expose the store again as a second provider.
+- the observation component publishes the explicitly selected observations each
+  tick through `values.publisher("observation")`;
+- output components read the store and never expose it again as a second
+  provider.
 
 Direct `ComponentRunner` construction may pass `values=None`; it then creates
 its own store for the backend's `num_envs`.  A `Run` constructs exactly one
@@ -248,15 +247,16 @@ store.
 
 `observations.values` selects canonical, small state observation keys; camera
 and depth keys are rejected when the observation registry is built.  Each tick,
-before the step boundary snapshot and `sink.on_step`, the runner publishes the
-selected values under `obs/<key>` with owner `"observation"`; a selected key
-that has no current value is cleared.  These names are ordinary managed values: they are visible to a
-sampler's `ValueView` and to `bundle["step"].values`.  Cameras and depth are never published.
+before the collect output component appends its record, the observation
+component publishes the selected values under `obs/<key>` with owner
+`"observation"`; a selected key that has no current value is cleared.  These
+names are ordinary managed values visible to a sampler's `ValueView` and to
+output components.  Cameras and depth are never published.
 
 ## Publication timing
 
-The runner order is `env.step(t) -> sampler.update(t) -> sink.on_step(t)`.  A
-custom sink therefore publishes a value after tick `t`'s physics and observation
+The runner order is `env.step(t) -> sampler.update(t) -> collector.on_tick(t)`.
+A producer therefore publishes a value after tick `t`'s physics and observation
 snapshot, and the sampler's next **polling** read is `update(t+1)`.  The command
 returned by that update is written to `obs.command` at `t+1` and is first used
 by `env.step(t+2)`: the polling in-episode closed loop has two policy-tick
@@ -265,7 +265,7 @@ per tick is allowed; last publish by the same owner wins.  Producers must
 namespace names (`<producer>/<value>`); the transport has no registry.
 
 A **subscription** callback runs synchronously inside that publish, still in
-`on_step(t)`.  A control consumer can therefore mutate its live command buffer
+the publisher's `on_tick(t)`.  A control consumer can therefore mutate its live command buffer
 in place and be acted on by `env.step(t+1)`: one policy-tick latency.  This
 holds only when the callback updates the same buffer the runner holds for tick
 `t` (the tensor returned by the current `update`, normally `self.cmd`) and that

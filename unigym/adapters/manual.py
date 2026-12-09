@@ -94,7 +94,3 @@ class ManualAdapter(Adapter):
 
     def bind_env(self, env) -> None:
         """No policy/env binding needed."""
-
-    def extra_sinks(self, env, out_dir) -> list:
-        """No adapter diagnostics."""
-        return []

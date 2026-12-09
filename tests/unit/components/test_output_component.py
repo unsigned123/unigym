@@ -1,4 +1,4 @@
-"""The collect output component reproduces CollectSink from value-store inputs."""
+"""The collect output component writes records from value-store inputs."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from unigym.components.output import (
     ACTION_GROUP_PREFIX,
     ACTION_RAW_VALUE,
     RESET_DUE_VALUE,
-    RESET_STATE_VALUE,
     RUNTIME_ALIVE_VALUE,
     RUNTIME_TERM_METRICS_VALUE,
     CollectOutputComponent,
@@ -26,7 +25,7 @@ from unigym.observation import ObsSnapshot
 from unigym.io.writer import ShardWriter
 from unigym.language.base import LanguageGenerator
 from unigym.logger import DataCollectLogger
-from unigym.runtime.actions import ActionGroupValue, NamedAction, OrderedActionGroup
+from unigym.runtime.actions import NamedAction, OrderedActionGroup
 from unigym.runtime.controllers import ResolvedControl
 from unigym.values import ValueStore
 
@@ -261,18 +260,17 @@ def test_output_component_close_is_idempotent(tmp_path) -> None:
     assert first["total_records"] == num_envs
 
 
-def test_output_component_rejects_a_missing_required_value(tmp_path) -> None:
-    """An absent raw action is a loud error, never a silent zero record."""
+def test_output_component_rejects_a_missing_record_value(tmp_path) -> None:
+    """An absent required record column is a loud error, never a silent zero."""
     num_envs = 1
     store = ValueStore(num_envs=num_envs, device="cpu")
     store.begin_tick(0)
     store.publish("test", f"obs/{OBS_JOINT}", torch.zeros(num_envs, 2))
     store.publish("test", f"obs/{OBS_POS}", torch.ones(num_envs, 3))
     store.publish("test", f"obs/{OBS_LIN}", torch.zeros(num_envs, 3))
-    store.publish("test", f"obs/{OBS_ANG}", torch.zeros(num_envs, 3))
     component = _component(tmp_path, num_envs=num_envs, controls=())
 
-    with pytest.raises(ValueError, match=ACTION_RAW_VALUE):
+    with pytest.raises(ValueError, match=OBS_ANG):
         component.on_tick(_context(store, num_envs, 0))
 
 
@@ -423,152 +421,3 @@ def test_fanout_output_component_closes_every_child_after_an_error() -> None:
     with pytest.raises(RuntimeError, match="close failed: a"):
         fan.on_close(ctx)
     assert calls == ["close:a", "close:b"]
-
-
-def test_collect_output_component_matches_collect_sink_core_records(tmp_path) -> None:
-    """The component reproduces CollectSink records and summary core fields."""
-    from unigym.runner.sinks.collect import CollectSink
-
-    num_envs = 2
-    total_steps = 3
-    sink_dir = tmp_path / "sink"
-    component_dir = tmp_path / "component"
-    sink_dir.mkdir()
-    component_dir.mkdir()
-    sink_writer = ShardWriter(str(sink_dir), shard_steps=100)
-    sink_logger = DataCollectLogger(
-        {}, str(sink_dir), num_envs, total_steps=total_steps, policy_dt=0.02
-    )
-    sink = CollectSink(
-        writer=sink_writer,
-        logger=sink_logger,
-        language_gen=None,
-        lang_interval=1,
-        recorder=None,
-        adapter=None,
-        controls={("arm", "body"): _control()},
-        articulation_facts={ARTICULATION_NAME: {"mass": 1.0}},
-        num_envs=num_envs,
-        total_steps=total_steps,
-        device="cpu",
-        policy_dt=0.02,
-        out_dir=str(sink_dir),
-        seed=7,
-        command_dim=2,
-        action_groups=(_group(),),
-    )
-    component = _component(
-        component_dir,
-        num_envs=num_envs,
-        total_steps=total_steps,
-        controls=(_control(),),
-        action_groups=(_group(),),
-    )
-    store = ValueStore(num_envs=num_envs, device="cpu")
-
-    episode_id = torch.zeros(num_envs, dtype=torch.int64)
-    episode_step = torch.zeros(num_envs, dtype=torch.int64)
-    for tick in range(total_steps):
-        episode_step += 1
-        step_index = episode_step.clone()
-        joint = torch.full((num_envs, 2), float(tick))
-        raw = torch.full((num_envs, 2), float(tick) + 1.0)
-        command = torch.full((num_envs, 2), 0.5)
-        group_values = torch.full((num_envs, 2), float(tick) + 2.0)
-        position = torch.full((num_envs, 3), 1.0)
-        linear = torch.full((num_envs, 3), 0.5)
-        angular = torch.full((num_envs, 3), 0.25)
-        alive = torch.ones(num_envs)
-        term_metrics = {"terminated": 0.0, "fallen": 0.0}
-        due = (0,) if tick == 1 else ()
-        reset_state = {
-            index: {"reset_index": 0, "reset_valid": 0, "reset_reason": "init"}
-            for index in range(num_envs)
-        }
-        record = {
-            OBS_POS: position,
-            OBS_LIN: linear,
-            OBS_ANG: angular,
-            "time_in_episode": step_index.to(torch.float32) * 0.02,
-            "episode_id": episode_id.clone(),
-        }
-        bundle = {
-            "raw": raw,
-            "targets": (),
-            "obs_collect": joint,
-            "record": record,
-            "cmd": command,
-            "action_group_values": [ActionGroupValue(group=_group(), values=group_values)],
-            "alive": alive,
-            "term_metrics": term_metrics,
-            "step_index": step_index,
-            "time_s": step_index.to(torch.float32) * 0.02,
-            "reset_state": reset_state,
-            "view": None,
-        }
-        sink.on_step(tick, bundle)
-
-        _publish_step(
-            store,
-            tick=tick,
-            num_envs=num_envs,
-            due=due,
-            joint=joint,
-            raw=raw,
-            command=command,
-            groups={"body": group_values},
-            alive=alive,
-            term_metrics=term_metrics,
-        )
-        store.publish("test", f"obs/{OBS_POS}", position)
-        store.publish("test", f"obs/{OBS_LIN}", linear)
-        store.publish("test", f"obs/{OBS_ANG}", angular)
-        store.publish(
-            "test",
-            RESET_STATE_VALUE,
-            [{"reset_valid": 0, "reset_reason": "init"} for _ in range(num_envs)],
-        )
-        component.on_tick(_context(store, num_envs, tick))
-
-        if due:
-            sink.on_episode_end(torch.tensor(due), bundle)
-            component.on_reset(_context(store, num_envs, tick, env_ids=due))
-            episode_step[list(due)] = 0
-            episode_id[list(due)] += 1
-        sink.on_step_end(tick, bundle)
-        _finish_tick(store)
-
-    sink_summary = sink.on_run_end()
-    component.on_close(_context(store, num_envs, total_steps))
-
-    with (
-        np.load(os.path.join(str(sink_dir), "shard_0000.npz"), allow_pickle=True) as sink_shard,
-        np.load(
-            os.path.join(str(component_dir), "shard_0000.npz"), allow_pickle=True
-        ) as component_shard,
-    ):
-        assert set(sink_shard.files) == set(component_shard.files)
-        for key in sink_shard.files:
-            np.testing.assert_array_equal(component_shard[key], sink_shard[key], err_msg=key)
-
-    component_summary = component.summary
-    assert component_summary is not None
-    for key in (
-        "num_envs",
-        "steps",
-        "duration_s",
-        "total_records",
-        "shards",
-        "num_episodes",
-        "seed",
-        "policy_dt",
-        "articulations",
-        "command_dim",
-        "language_generator",
-        "language_interval_steps",
-        "camera_enabled",
-        "terminations",
-        "episodes",
-        "stats",
-    ):
-        assert component_summary[key] == sink_summary[key], key

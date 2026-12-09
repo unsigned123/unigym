@@ -1,8 +1,8 @@
 """StepGate: the pause/step state machine behind the runtime debug console.
 
 Replaces the bridge's inline freeze loop (``Bridge._freeze_loop``).
-The bridge parks the engine inside ``sink.on_step`` (a step boundary -- the
-step's physics, obs and recording are already complete) and consults the
+The bridge parks the engine inside its output component's ``on_step`` (a step
+boundary -- the step's physics, obs and recording are already complete) and consults the
 gate:
 
     RUNNING ──pause──▶ PAUSED (engine parked inside wait())

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Protocol
 
 import torch
 
@@ -164,19 +164,6 @@ class Adapter(ABC):
     def bind_env(self, env: AdapterEnv) -> None:
         """Called once by the env backend after perms are ready (hook for adapters
         that need the policy->isaaclab permutation)."""
-
-    def extra_sinks(self, env: AdapterEnv, out_dir: str) -> list[Any]:
-        """Adapter-provided diagnostics sinks (default: none).
-
-        Mounted by collect_cli AHEAD of the standard recording/scoring
-        chain (FanOutSink, construction order) so keys an adapter writes
-        into ``bundle["record"]`` during its own on_step reach the
-        standard sinks in the same step.  The engine stays
-        adapter-agnostic: it never names adapters, it only asks.
-        """
-        # Any: adapter-provided sink objects are opaque drain plugins; the
-        # collect chain composes them structurally (no shared sink base).
-        return []
 
     # ------------------------------------------------------------ #
     # Language states (declarative command mapping — decouples

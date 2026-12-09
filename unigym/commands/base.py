@@ -23,8 +23,8 @@ class CommandSampler(ABC):
 
     Lifecycle hooks: :meth:`bind_values` runs exactly once at the
     live-instance build seam (before any runner exists); :meth:`on_episode_end`
-    runs at every due episode boundary, after the sinks are notified and
-    before ``reset``.  Both default to no-ops so built-in samplers stay
+    runs at every due episode boundary, after the output components are notified
+    and before ``reset``.  Both default to no-ops so built-in samplers stay
     unchanged.
     """
 
@@ -70,10 +70,10 @@ class CommandSampler(ABC):
         """Observe completed-episode results (default: no-op).
 
         ``env_ids`` are the due envs; ``results[env_id]`` is a read-only tuple
-        in result declaration order.  Called after the sinks' ``on_episode_end``
-        and before ``reset``, so a sampler can fold prior-episode results into
-        the next episode's command.  A run whose sink publishes no results
-        passes an empty mapping.
+        in result declaration order.  Called after the output components' episode
+        finalization and before ``reset``, so a sampler can fold prior-episode
+        results into the next episode's command.  A run whose output publishes
+        no results passes an empty mapping.
         """
         return None
 

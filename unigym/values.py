@@ -1,7 +1,7 @@
 """Run-scoped managed value store and immutable boundary snapshots.
 
 A :class:`ValueStore` carries per-env tensors and JSON values published by user
-code, components or sinks.  Core owns transport, ownership and boundary
+code, components or output components.  Core owns transport, ownership and boundary
 validation only: it never interprets a value name, dtype, trailing shape or
 JSON structure.
 

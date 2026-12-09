@@ -20,8 +20,8 @@ Process documents:
 - [Evaluation context contract](contracts/evaluation_contract.md) - the
   read-only, boundary-scoped `EvalContext`/`EnvView` and the live termination
   boundaries; there is no runtime query.
-- [Runner contract](contracts/runner_contract.md) - the sink callback bundle
-  (timeline/reset/termination facts), sink selection and custom sinks.
+- [Runner contract](contracts/runner_contract.md) - the component phase loop,
+  runner kinds, built-in output components and removed sink surface.
 - [Command sampler contract](contracts/command_sampler_contract.md) - sampler
   lifecycle hooks and custom factory authoring.
 - [Value store contract](contracts/value_store_contract.md) - the run-scoped

@@ -23,7 +23,6 @@ from unigym.run._config import (
 )
 from unigym.run._spec.actuation import build_actuation_plans
 from unigym.run._spec.robot import prepare_articulation_models
-from unigym.runner.sinks.declarations import resolve_sink_plan
 from unigym.runtime.action_plan import (
     build_adapter_groups,
     build_adapter_joint_targets,
@@ -40,7 +39,7 @@ from unigym.terminations.config import build_core_termination_group
 
 from .bridge import _build_bridge_and_wiring
 from .env import _build_component_env, _pd_gains_for_controls
-from .output import _build_sinks
+from .output import build_collect_output
 from .robot import build_robot_setup
 
 if TYPE_CHECKING:
@@ -56,7 +55,6 @@ if TYPE_CHECKING:
     from unigym.packs.loader import PackLoader
     from unigym.run.spec import RunConfig
     from unigym.runner.base import Runner
-    from unigym.runner.sinks.declarations import SinkChain
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.actions import OrderedActionGroup
     from unigym.runtime.bridge import Bridge
@@ -74,7 +72,7 @@ class _LiveRun:
     """The live resources one build produces; ``Run`` adopts these fields.
 
     ``bridge`` is ``None`` for an external-only run: that runner owns no
-    collect bridge, sink chain or output stack.
+    collect bridge or output stack.
     """
 
     env: Backend
@@ -126,7 +124,6 @@ class _BuildSections:
     runtime: BackendRuntime
     loader: PackLoader | None
     bridge_config: BridgeConfig | None
-    sink_plan: SinkChain
 
 
 @dataclass(frozen=True)
@@ -180,11 +177,11 @@ def _parse_build_sections(
     sync: SyncConfig,
     cfg: dict[str, JsonValue],
 ) -> _BuildSections:
-    """Parse every section and resolve sink factories before backend and env allocation."""
+    """Parse every build section before backend and env allocation."""
     reject_removed_actuator_sources(cfg)
     loader = spec.pack_runtime
     # The runner kind is frozen in the spec.  Only a sync run owns the collect
-    # output stack (sink/writer/logger/recorder/bridge); an external run leaves
+    # output stack (writer/logger/recorder/bridge); an external run leaves
     # every output to its caller.  ``parse_sync_config`` already rejected an
     # external run configured with output, so this is selection only.
     output_enabled = spec.runner_kind == "sync"
@@ -195,15 +192,6 @@ def _parse_build_sections(
         parse_bridge_config(spec.bridges, config_path=spec.config_path)
         if output_enabled
         else None
-    )
-    # Normalize the sink selection and resolve every custom factory BEFORE any
-    # engine allocation: a bad import path must fail here, never after a
-    # half-built backend.  An external run owns an empty chain.
-    sink_plan = resolve_sink_plan(
-        sinks=sync.sinks,
-        custom_sink=sync.custom_sink,
-        runner_kind=spec.runner_kind,
-        config_path=spec.config_path,
     )
     # Backend selection and pack materialization run only after every section
     # parser has accepted the config, so an invalid config fails before any
@@ -216,7 +204,6 @@ def _parse_build_sections(
         runtime=runtime,
         loader=loader,
         bridge_config=bridge_config,
-        sink_plan=sink_plan,
     )
 
 
@@ -419,7 +406,7 @@ def _build_sync_stack(
     sections: _BuildSections,
     sync: SyncConfig,
 ) -> _SyncStack:
-    """Build the terminations/meta/writer/logger/values/sink/bridge stack."""
+    """Build the terminations/meta/writer/logger/values/bridge stack."""
     spec = primary.spec
     cfg = primary.cfg
     env_cfg = primary.env_cfg
@@ -508,46 +495,11 @@ def _build_sync_stack(
     )
     print(f"[collect] output dir: {out_dir}", flush=True)
 
-    # The run's one value store exists BEFORE the sink build: a custom sink
-    # receives its publisher as the write-only construction context.
-    # Constructing it after would leave a producer with no transport.
+    # The run's one value store exists before any component or bridge is
+    # built: producers publish into it from their first hook.
     from unigym.values import ValueStore
 
     values = ValueStore(primary.num_envs, primary.device)
-    sinks = _build_sinks(
-        spec,
-        cfg,
-        primary.control_plan.controls,
-        {
-            name: articulation_facts(art, control)
-            for name, art in primary.articulations.items()
-            for control in [
-                next(
-                    row
-                    for row in primary.controls
-                    if row.articulation == name and row.role == "body"
-                )
-            ]
-        },
-        primary.adapter,
-        None,
-        writer,
-        logger,
-        primary.language_gen,
-        primary.lang_interval,
-        None,
-        primary.num_envs,
-        primary.total_steps,
-        primary.device,
-        primary.policy_dt,
-        out_dir,
-        primary.seed,
-        primary.command_dim,
-        values.publisher("sink"),
-        sections.sink_plan,
-        action_groups=primary.effective_groups,
-        run_identity=primary.identity,
-    )
     assert sections.bridge_config is not None  # a sync build parsed it
     wiring = _build_bridge_and_wiring(
         spec,
@@ -557,11 +509,7 @@ def _build_sync_stack(
         primary.backend,
         primary.adapter,
         out_dir,
-        sinks["metrics_source"],
-        sinks["sink"],
-        sinks["stop_when"],
         primary.num_envs,
-        sync=sync,
         observation_keys=(
             () if primary.observation_schema is None
             else tuple(primary.observation_schema.record_keys())
@@ -595,12 +543,51 @@ def _observation_component(primary: _PrimaryBuild) -> BackendObservationComponen
 
 def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
     """Construct the one default component runner over the neutral backend."""
+    from unigym.components.bridge import BridgeOutputComponent
     from unigym.runner.sync import ComponentRunner
 
     from .components import build_component_pipeline
 
     backend = primary.backend
     observation = _observation_component(primary)
+    schema = primary.observation_schema
+    if schema is None:  # pragma: no cover - _observation_component enforces it
+        raise RuntimeError("the build produced no observation schema")
+    facts = {
+        name: articulation_facts(art, control)
+        for name, art in primary.articulations.items()
+        for control in [
+            next(
+                row
+                for row in primary.controls
+                if row.articulation == name and row.role == "body"
+            )
+        ]
+    }
+    collect = build_collect_output(
+        writer=stack.writer,
+        logger=stack.logger,
+        adapter=primary.adapter,
+        controls=primary.control_plan.controls,
+        articulation_facts=facts,
+        language_gen=primary.language_gen,
+        lang_interval=primary.lang_interval,
+        num_envs=primary.num_envs,
+        total_steps=primary.total_steps,
+        device=primary.device,
+        policy_dt=primary.policy_dt,
+        out_dir=primary.out_dir,
+        seed=primary.seed,
+        command_dim=primary.command_dim,
+        action_groups=primary.effective_groups,
+        record_values=tuple(schema.record_keys()),
+    )
+    bridge_output = BridgeOutputComponent(
+        bridge=stack.wiring["bridge"],
+        collect=collect,
+        num_envs=primary.num_envs,
+        device=primary.device,
+    )
     sampler = primary.sampler
     if sampler is not None:
         sampler.bind_values(stack.values)
@@ -615,11 +602,10 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         policy_dt=primary.policy_dt,
         decimation=primary.decimation,
         pd_gains=primary.pd_gains,
-        sink=stack.wiring["sink"],
+        outputs=(collect, bridge_output),
         term_group=stack.term_group,
         reset_on_termination=bool(primary.spec.runner.get("reset_on_termination", False)),
-        auto_reset=bool(primary.spec.runner.get("auto_reset", True)),
-        run_identity=primary.identity,
+        device=primary.device,
     )
     runner_cfg = primary.spec.runner
     reset_mask_fn = runner_cfg.get("reset_mask_fn")
@@ -635,7 +621,6 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         auto_reset=bool(runner_cfg.get("auto_reset", True)),
         stop_when=stack.wiring["stop_when"],
         run_identity=primary.identity,
-        sink=stack.wiring["sink"],
     )
 
 
@@ -677,7 +662,7 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
 
     if not sections.output_enabled:
         # External-only build: the caller owns the clock, command, termination
-        # and every output.  No sink/writer/logger/values/bridge stack is
+        # and every output.  No writer/logger/values/bridge stack is
         # allocated, and no collect output dir is created; the neutral backend
         # plus one caller-driven component runner is the whole run.
         seal_runtime()

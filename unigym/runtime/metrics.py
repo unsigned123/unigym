@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
 from unigym._typing import JsonValue
 from unigym.runtime.bridge import (
@@ -51,8 +51,6 @@ from unigym.runtime.bridge import (
 if TYPE_CHECKING:  # pragma: no cover - typing-only
     import torch
 
-    from unigym.runtime.bridge import MetricsSource
-
 __all__ = ["MetricsRing", "MetricsWriter", "read_metrics_block", "RING_CAP"]
 
 RING_CAP = 50  # bounded episode rings (red line §1.3)
@@ -72,6 +70,13 @@ class StepClock(Protocol):
     """
 
     step_dt: float
+
+
+def _object_mapping(value: object) -> Mapping[str, object] | None:
+    """Narrow one opaque bundle field to a string-keyed mapping."""
+    if not isinstance(value, Mapping):
+        return None
+    return cast(Mapping[str, object], value)
 
 
 class MetricsRing:
@@ -125,7 +130,7 @@ class MetricsWriter:
         self.successes = MetricsRing()
         self.last: dict[str, JsonValue] | None = None
 
-    # -- run-side update points (existing sink hooks; runner_contract §3) --
+    # -- run-side update points (output component hooks; runner_contract §3) --
     def note_tick(self, t: int, env: StepClock | None = None) -> None:
         """Timing scalars only (tick-level cost budget: microseconds)."""
         now = time.time()
@@ -155,43 +160,22 @@ class MetricsWriter:
     def note_episode(
         self,
         env_ids: torch.Tensor,
-        bundle: Mapping[str, JsonValue],
-        source: MetricsSource | None = None,
+        bundle: Mapping[str, object],
         *,
         env: StepClock | None = None,
     ) -> None:
         """Episode-level update (the engine's on_episode_end hook)."""
         steps = self._episode_steps(env_ids, bundle, env)
-        scored: list[Mapping[str, JsonValue]] = []
-        if source is not None:
-            try:
-                scored = list(source.metrics_drain() or [])
-            except Exception:  # noqa: BLE001 (telemetry only)
-                scored = []
         reward = success = None
-        directed = False
-        for i, _ in enumerate(env_ids):
-            tel: Mapping[str, JsonValue] = scored[i] if i < len(scored) else {}
-            reward, success = tel.get("reward"), tel.get("success")
-            directed = bool(tel.get("directed"))
+        for _ in env_ids:
             self.rewards.push(reward)
             self.successes.push(success)
         self.last = {
             "reward": reward,
             "success": success,
-            "directed": directed,
+            "directed": False,
             "steps": steps[-1] if steps else None,
         }
-        if source is not None:
-            try:
-                task = source.metrics_task()
-                if task is not None:
-                    self.task = dict(task)
-                progress = source.metrics_progress()
-                if progress is not None:
-                    self.progress = dict(progress)
-            except Exception:  # noqa: BLE001 (telemetry only)
-                pass
         self.set_document(self.document())
 
     # -- document --------------------------------------------------------------
@@ -270,11 +254,13 @@ class MetricsWriter:
 
     @staticmethod
     def _episode_steps(
-        env_ids: torch.Tensor, bundle: Mapping[str, JsonValue], env: StepClock | None
+        env_ids: torch.Tensor, bundle: Mapping[str, object], env: StepClock | None
     ) -> list[int]:
         """Per-ended-env policy step count (time_in_episode / step_dt)."""
-        record = bundle.get("record")
-        times = record.get("time_in_episode") if isinstance(record, Mapping) else None
+        record = _object_mapping(bundle.get("record"))
+        if record is None:
+            return []
+        times = record.get("time_in_episode")
         step_dt = getattr(env, "step_dt", None)
         if times is None or not isinstance(step_dt, (int, float)) or step_dt <= 0:
             return []
