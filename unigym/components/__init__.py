@@ -1,8 +1,10 @@
 """Phase-ordered components driven by the runner over a neutral backend.
 
-The base import exports only the structural protocol, runtime context, registry
-and the bounded debug trace.  Concrete action, observation, condition, reset
-and output components live in their own modules and are not imported here.
+The base import exports the structural protocol, runtime context, registry and
+the bounded debug trace.  The external-component contract adds the frozen
+spec, build context and namespaced value scope.  Concrete action, observation,
+condition, reset and output components live in their own modules and are not
+imported here.
 """
 
 from __future__ import annotations
@@ -23,17 +25,41 @@ from .base import (
     StopRequest,
     SubstepControl,
 )
+from .errors import (
+    ComponentDependencyError,
+    ComponentRegistrationError,
+    ComponentVersionError,
+)
+from .spec import (
+    COMPONENT_API,
+    CORE_COMPONENT_NAMES,
+    ComponentBuildContext,
+    ComponentFactory,
+    ComponentProfile,
+    ComponentSpec,
+    ComponentValueScope,
+)
 
 __all__ = [
     "ActionOverride",
     "BeforeReset",
+    "COMPONENT_API",
+    "CORE_COMPONENT_NAMES",
     "Component",
+    "ComponentBuildContext",
+    "ComponentDependencyError",
+    "ComponentFactory",
     "ComponentHook",
     "ComponentPhase",
+    "ComponentProfile",
     "ComponentRegistry",
+    "ComponentRegistrationError",
     "ComponentResult",
+    "ComponentSpec",
     "ComponentStamp",
     "ComponentTrace",
+    "ComponentValueScope",
+    "ComponentVersionError",
     "DueRequest",
     "RESET_DUE_VALUE",
     "RunnerContext",
