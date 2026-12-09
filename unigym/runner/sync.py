@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import operator
 from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -45,6 +46,7 @@ from unigym.components.base import (
     RunnerContext,
     SubstepControl,
     TerminateNotice,
+    TerminateObserver,
 )
 from unigym.components.control import (
     CONTROL_REQUEST_PREFIX,
@@ -134,6 +136,7 @@ class ComponentRunner:
         action_write_policy: ActionWritePolicy = "last_wins",
         output_dir: str | None = None,
         run_dir: str | None = None,
+        terminate_observers: Sequence[Component] = (),
     ) -> None:
         if not isinstance(backend, Backend):
             raise TypeError(
@@ -156,6 +159,31 @@ class ComponentRunner:
             raise ValueError(f"ComponentRunner decimation must be an int >= 1, got {decimation!r}")
         self.backend = backend
         self.components = ComponentRegistry(components)
+        # Output components and external observers both expose ``on_terminate``
+        # with different signatures.  The build marks its external components
+        # so the explicit boundary can finalize outputs and then notify them.
+        if isinstance(terminate_observers, (str, bytes)) or not isinstance(
+            terminate_observers, Sequence
+        ):
+            raise TypeError(
+                "ComponentRunner terminate_observers must be a Sequence[Component], "
+                f"got {type(terminate_observers).__name__}"
+            )
+        component_ids = {id(component) for component in components}
+        observer_ids: set[int] = set()
+        for observer in terminate_observers:
+            if id(observer) not in component_ids:
+                raise ValueError(
+                    "ComponentRunner terminate_observers must be among the "
+                    "registered components; "
+                    f"{getattr(observer, 'name', type(observer).__name__)!r} is not"
+                )
+            if id(observer) in observer_ids:
+                raise ValueError(
+                    "ComponentRunner terminate_observers contains a duplicate component"
+                )
+            observer_ids.add(id(observer))
+        self._terminate_observer_ids = frozenset(observer_ids)
         self.total_steps = total_steps
         self.decimation = decimation
         if values is None:
@@ -342,7 +370,15 @@ class ComponentRunner:
         *,
         reset: bool,
     ) -> ComponentStepResult:
-        """End the named episodes through the transitional explicit boundary."""
+        """End the named episodes through the explicit terminate boundary.
+
+        The order is fixed: emit the due facts, finalize each output
+        ``TerminateNotice``, notify each external ``TerminateObserver`` with the
+        per-env ``reason`` mapping, then either reset the ids or mark them
+        closed.  A notification is read-only: its action writer and control
+        request channel are unbound, and it runs after output has recorded the
+        boundary.
+        """
         if not isinstance(reset, bool):
             raise TypeError(f"terminate reset must be a bool, got {reset!r}")
         ids = self._normalize_ids(env_ids, none_means_all=False)
@@ -372,7 +408,11 @@ class ComponentRunner:
                 self._emit_fact(TERMINATION_DUE_VALUE, ids, t)
                 self._emit_fact(RESET_DUE_VALUE, ids, t)
                 ctx = self._make_context(t, ids)
+                reason: Mapping[int, Termination] = MappingProxyType(dict(terminations))
+                observer_ids = self._terminate_observer_ids
                 for component in self.components.lifecycle():
+                    if id(component) in observer_ids:
+                        continue
                     if isinstance(component, TerminateNotice):
                         self._run_hook(
                             component,
@@ -380,6 +420,18 @@ class ComponentRunner:
                             component.on_terminate,
                             ctx,
                         )
+                for component in self.components.lifecycle():
+                    if id(component) not in observer_ids:
+                        continue
+                    if not isinstance(component, TerminateObserver):
+                        continue
+                    self._run_terminate_observer(
+                        component,
+                        component.on_terminate,
+                        ctx,
+                        ids,
+                        reason,
+                    )
                 if reset:
                     self._run_reset(ids, t)
                 else:
@@ -507,6 +559,38 @@ class ComponentRunner:
                 self._control_dispatcher.unbind()
             if binding_hook is not None:
                 self._action_recorder.unbind()
+
+    def _run_terminate_observer(
+        self,
+        component: Component,
+        callback: Callable[[RunnerContext, tuple[int, ...], Mapping[int, Termination]], None],
+        ctx: RunnerContext,
+        env_ids: tuple[int, ...],
+        reason: Mapping[int, Termination],
+    ) -> None:
+        """Run one read-only external terminate notification and stamp it."""
+        trace = self._trace
+        try:
+            callback(ctx, env_ids, reason)
+        except BaseException:
+            if trace is not None:
+                trace.record(
+                    component=component.name,
+                    phase=component.phase,
+                    hook="on_terminate",
+                    tick=ctx.tick,
+                    result="error",
+                )
+            raise
+        else:
+            if trace is not None:
+                trace.record(
+                    component=component.name,
+                    phase=component.phase,
+                    hook="on_terminate",
+                    tick=ctx.tick,
+                    result="ok",
+                )
 
     def _run_reset(self, env_ids: tuple[int, ...], tick: int) -> None:
         """Run the locked reset order for one final env-id selection."""

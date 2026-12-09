@@ -17,18 +17,18 @@ In scope:
   order preserved when no dependencies exist;
 - manifest `providers` items with `kind: component` and dynamic registration
   through `unigym.pack_api.register_component`;
-- run-config selection by component name or registered component profile.
+- run-config selection by component name or registered component profile;
+- a read-only external `on_terminate(ctx, env_ids, reason)` notification on the
+  explicit terminate boundary.
 
 Out of scope:
 
 - dynamic unload, hot swap or process isolation;
 - custom tick phases or replacement of a core component;
 - external output resources; core collect output remains the only record
-  writer;
-- external `TerminateNotice`/`on_terminate` (the explicit terminate boundary
-  stays output-only), `on_tick_override`, `due_requests` and a component-level
-  `stop_when`; these removed control-flow hooks are rejected at the build
-  boundary;
+  writer and the output `TerminateNotice` finalization stays core-owned;
+- `on_tick_override`, `due_requests` and a component-level `stop_when`; these
+  removed control-flow hooks are rejected at the build boundary;
 - a general pack dependency resolver.
 
 ## `ComponentSpec`
@@ -232,10 +232,11 @@ Rules:
 `SPEC` resolves names/profiles.  `ASSEMBLE` calls each selected factory once,
 validates the returned component against its spec (name, phase, priority,
 `requires` and the three request capabilities) and against the hook access
-matrix below.  `before_substep`, `before_reset` and `after_reset` are available
-to component API v2 code; `on_tick_override`, `due_requests`, `stop_when` and
-`on_terminate` are rejected by name.  External components are appended to the
-built-in stack; the `ComponentRegistry` then orders and validates them.  An
+matrix below.  `before_substep`, `before_reset`, `after_reset` and the
+read-only `on_terminate` notification are available to component API v2 code;
+`on_tick_override`, `due_requests` and `stop_when` are rejected by name.
+External components are appended to the built-in stack; the
+`ComponentRegistry` then orders and validates them.  An
 after-step component that can request `terminal`/`reset` must precede the first
 output component; the build raises `ComponentOrderError` otherwise.
 
@@ -271,7 +272,7 @@ but the runner-owned control-flow shape stays unambiguous.
 | `on_tick_override` | reject | none | no runner hook exists |
 | `due_requests` | reject | none | no runner hook exists |
 | `stop_when` | reject as a component attribute | none; caller/runner `stop_when` stays | no runner hook exists |
-| `on_terminate` | reject external | none | output-only core `TerminateNotice` boundary |
+| `on_terminate` | allow external as notification | callable `on_terminate(ctx, env_ids, reason)`; read-only | after the termination decision and every output `TerminateNotice` finalization, before any reset; action writer and control requests unbound |
 
 Rules:
 
@@ -296,9 +297,20 @@ Rules:
   `may_request_stop`) and are drained only at the runner's safe points.  Use
   `ctx.control_requests` for terminal/reset/stop, and the caller-level
   `ExternalRunner.run(stop_when=...)` for caller stop.
-- External runs own no output stack, so there is no external `on_terminate`
-  notification.  A caller requests `terminal`/`reset` through the typed
-  request channel and owns its own episode output/finalization.
+- `on_terminate(ctx, env_ids, reason)` is the read-only external notification
+  for the explicit `ComponentRunner.terminate` boundary.  It runs after the
+  termination decision and after every output component has finalized the
+  record, and before any reset.  `reason` is a read-only mapping from each
+  notified env id to its core `Termination` fact.  The observer may read
+  values and the backend and write its own files; it must not mutate control,
+  reset the backend, replace the output record, or request terminal/reset/stop.
+  `ctx.action_writer` and `ctx.control_requests` are unbound during the
+  notification, so an action write or control request fails instead of
+  changing the run.
+- The output `TerminateNotice` hook keeps its one-argument finalize signature
+  and is core-owned; external components receive only the notification
+  signature.  A component that exposes `on_terminate` must therefore accept
+  `(ctx, env_ids, reason)`.
 
 ## Failure modes
 
@@ -311,8 +323,9 @@ Rules:
 | unknown selected name | config `SPEC` | `ConfigError` |
 | missing selected dependency | config `SPEC` | `ConfigError` |
 | unknown/duplicate/self/cycle/later-phase dependency | registry | `ComponentDependencyError` |
-| external exposed `on_tick_override`/`due_requests`/`stop_when`/`on_terminate` | build | `ComponentRegistrationError` |
-| `before_substep`/`before_reset` present but not callable | build | `ComponentRegistrationError` |
+| external exposed `on_tick_override`/`due_requests`/`stop_when` | build | `ComponentRegistrationError` |
+| `before_substep`/`before_reset`/`on_terminate` present but not callable | build | `ComponentRegistrationError` |
+| action write or control request during an `on_terminate` notification | runtime | `ActionWriteContextError` / `ControlRequestError` |
 | `before_substep` on an `after_step` component | build / registry | `ComponentRegistrationError` / `ValueError` |
 | request capability mirror mismatch | build | `ComponentRegistrationError` |
 | requester ordered after output | build | `ComponentOrderError` |

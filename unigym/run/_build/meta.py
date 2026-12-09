@@ -630,6 +630,7 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
         run_identity=primary.identity,
         output_dir=primary.out_dir,
         run_dir=primary.out_dir,
+        terminate_observers=external_components,
     )
 
 
@@ -662,7 +663,13 @@ def _build_external_runner(primary: _PrimaryBuild) -> Runner:
         pd_gains=primary.pd_gains,
         external_components=external_components,
     )
-    return ExternalRunner(primary.backend, pipeline, action_component=action, values=values)
+    return ExternalRunner(
+        primary.backend,
+        pipeline,
+        action_component=action,
+        values=values,
+        terminate_observers=external_components,
+    )
 
 
 def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:

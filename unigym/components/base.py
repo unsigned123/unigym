@@ -6,8 +6,9 @@ signed ``priority`` (higher runs earlier) and exactly three required runtime
 hooks: ``on_tick``, ``after_reset`` and ``on_close``.  Software-PD / control
 components may additionally expose ``before_substep``; state-writer components
 may additionally expose ``before_reset`` to run before the built-in
-runner-owned canonical ``backend.on_reset``.  The optional hooks are
-capabilities, not tick phases.
+runner-owned canonical ``backend.on_reset``.  External components may
+additionally expose ``on_terminate`` as a read-only explicit-terminate
+notification.  The optional hooks are capabilities, not tick phases.
 
 :class:`RunnerContext` is the complete per-hook runtime context: the engine
 owner :class:`~unigym.backend_contract.Backend`, the ``ValueStore`` transport,
@@ -25,7 +26,7 @@ into a bounded trace, not a result channel.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, runtime_checkable
 
@@ -37,6 +38,7 @@ from unigym.values import ValueStore
 if TYPE_CHECKING:
     from unigym.components.action_write import ActionTrace, ActionWriter
     from unigym.components.control import ControlRequestChannel
+    from unigym.core.episode_termination import Termination
 
 __all__ = [
     "BeforeReset",
@@ -51,6 +53,7 @@ __all__ = [
     "RunnerContext",
     "SubstepControl",
     "TerminateNotice",
+    "TerminateObserver",
 ]
 
 #: The runner-owned one-tick reset-due event name read by output components.
@@ -335,6 +338,27 @@ class TerminateNotice(Protocol):
 
     def on_terminate(self, ctx: RunnerContext) -> None:
         """Finalize the named envs from the last observed tick before reset."""
+        ...
+
+
+@runtime_checkable
+class TerminateObserver(Protocol):
+    """Optional external capability: read-only explicit-terminate notification.
+
+    The runner calls an external observer after every output component has
+    finalized the boundary and before any reset runs.  The observer may read
+    values and the backend and write its own files; the action writer and
+    control-request channel are unbound, so it cannot mutate control, request a
+    reset/terminal/stop, reset the backend or replace the output record.
+    """
+
+    def on_terminate(
+        self,
+        ctx: RunnerContext,
+        env_ids: tuple[int, ...],
+        reason: Mapping[int, Termination],
+    ) -> None:
+        """Observe the explicit termination decision for the named envs."""
         ...
 
 

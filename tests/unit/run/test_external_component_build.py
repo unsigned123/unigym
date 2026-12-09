@@ -91,7 +91,7 @@ def test_factory_identity_mismatch_fails_the_build() -> None:
 
 @pytest.mark.parametrize(
     "capability",
-    ["on_tick_override", "due_requests", "stop_when", "on_terminate"],
+    ["on_tick_override", "due_requests", "stop_when"],
 )
 def test_removed_core_capabilities_are_rejected_by_name(capability: str) -> None:
     """An external component may not expose any removed core control hook."""
@@ -105,6 +105,21 @@ def test_removed_core_capabilities_are_rejected_by_name(capability: str) -> None
 
     with pytest.raises(ComponentRegistrationError, match=capability):
         _build(ValueStore(num_envs=1, device="cpu"))
+
+
+def test_external_component_may_expose_the_terminate_notification() -> None:
+    """on_terminate is an allowed read-only external notification hook."""
+
+    class _Observer(_Component):
+        def on_terminate(self, ctx, env_ids, reason):
+            return None
+
+    _register(lambda context: _Observer())
+
+    components = _build(ValueStore(num_envs=1, device="cpu"))
+
+    assert len(components) == 1
+    assert callable(getattr(components[0], "on_terminate", None))
 
 
 def test_factory_exception_fails_the_build_as_a_config_error() -> None:
@@ -230,7 +245,7 @@ def test_external_before_substep_on_after_step_component_is_rejected() -> None:
         _build(ValueStore(num_envs=1, device="cpu"))
 
 
-@pytest.mark.parametrize("hook", ["before_substep", "before_reset"])
+@pytest.mark.parametrize("hook", ["before_substep", "before_reset", "on_terminate"])
 def test_non_callable_optional_hook_is_rejected(hook: str) -> None:
     """A present but non-callable optional hook is not an absent hook."""
     leaky_type = type("_NotCallable", (_BeforeStepComponent,), {hook: 5})

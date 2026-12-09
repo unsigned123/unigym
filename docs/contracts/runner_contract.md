@@ -132,12 +132,22 @@ breaks before the next tick.  Every after-step component that can request
 
 For external components, the build is the authorization boundary: a callable
 `before_substep` is legal only on a `before_step` component, a callable
-`before_reset` is a state-only pre-reset writer, and the removed
-`on_tick_override`, `due_requests`, component-level `stop_when` and
-`on_terminate` hooks are rejected by name before the runner starts.  Component
-early stop is a typed `stop` request; caller stop stays on
-`ExternalRunner.run(stop_when=...)`.  See `external_components.md` for the full
-hook matrix.
+`before_reset` is a state-only pre-reset writer, and a callable `on_terminate`
+is a read-only explicit-terminate notification.  The removed `on_tick_override`,
+`due_requests` and component-level `stop_when` hooks are rejected by name
+before the runner starts.  Component early stop is a typed `stop` request;
+caller stop stays on `ExternalRunner.run(stop_when=...)`.  See
+`external_components.md` for the full hook matrix.
+
+The explicit `ComponentRunner.terminate(env_ids, terminations, *, reset)`
+boundary emits the due facts, finalizes every output `TerminateNotice`, then
+notifies every registered external `TerminateObserver` with
+`on_terminate(ctx, env_ids, reason)`, and only then resets the ids or marks
+them closed.  The notification `reason` is a read-only mapping from each env id
+to its `Termination`; the action writer and control-request channel are unbound,
+so a notification cannot mutate control, request a reset/terminal/stop, reset
+the backend or replace the output record.  Component terminal requests do not
+call `on_terminate`; they finalize through the normal after-step output path.
 
 `ComponentStepResult` is values-centric: `t`, `values` (the tick's envelope
 snapshot), `reset_env_ids` and `stopped`.  Observations, actions and records

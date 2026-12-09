@@ -35,8 +35,10 @@ class ExternalRunner:
     """A Runner whose clock is advanced explicitly by the caller.
 
     ``action_fn`` is optional and only powers :meth:`run`; a manual loop can
-    drive :meth:`step` directly.  The runner owns the backend through its
-    component loop and closes it exactly once.
+    drive :meth:`step` directly.  ``terminate_observers`` names the external
+    components eligible for the explicit terminate notification, which the
+    wrapped component runner dispatches.  The runner owns the backend through
+    its component loop and closes it exactly once.
     """
 
     def __init__(
@@ -48,6 +50,7 @@ class ExternalRunner:
         action_fn: ActionFn | None = None,
         values: ValueStore | None = None,
         run_dir: str | None = None,
+        terminate_observers: Sequence[Component] = (),
     ) -> None:
         if not isinstance(action_component, CallerActionComponent):
             raise TypeError(
@@ -64,6 +67,7 @@ class ExternalRunner:
             values=values,
             output_dir=None,
             run_dir=run_dir,
+            terminate_observers=terminate_observers,
         )
         self.action_fn = action_fn
 

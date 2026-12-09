@@ -153,7 +153,6 @@ _EXTERNAL_FORBIDDEN_CAPABILITIES = (
     "on_tick_override",
     "due_requests",
     "stop_when",
-    "on_terminate",
 )
 
 
@@ -197,7 +196,7 @@ def _validate_external_component(component: object, spec: ComponentSpec) -> None
                 "ExternalRunner.run(stop_when=...) for caller stop, and the "
                 "caller action component for actions)"
             )
-    for hook in ("before_substep", "before_reset"):
+    for hook in ("before_substep", "before_reset", "on_terminate"):
         callback = getattr(component, hook, None)
         if callback is not None and not callable(callback):
             raise ComponentRegistrationError(
