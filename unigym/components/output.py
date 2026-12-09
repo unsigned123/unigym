@@ -56,7 +56,7 @@ import numpy as np
 import torch
 
 from unigym._typing import JsonValue
-from unigym.components.base import ComponentPhase, RunnerContext
+from unigym.components.base import RESET_DUE_VALUE, ComponentPhase, RunnerContext
 from unigym.runtime.actions import OrderedActionGroup
 from unigym.runtime.controllers import ControlKey, ResolvedControl
 from unigym.values import ValueStore
@@ -89,8 +89,6 @@ ACTION_RAW_VALUE = "action/raw"
 ACTION_COMMAND_VALUE = "action/command"
 #: Authored action group value prefix (``action/group/<articulation>/<group>``).
 ACTION_GROUP_PREFIX = "action/group/"
-#: One-tick reset-due event emitted by the runner before ``after_step``.
-RESET_DUE_VALUE = "runtime/reset_due"
 #: Optional per-env reset facts published by the runner.
 RESET_STATE_VALUE = "runtime/reset_state"
 #: Optional per-env alive mask for the step metric.

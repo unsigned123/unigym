@@ -365,3 +365,38 @@ transport is documented in `value_store_contract.md`.
 Core-neutral rule: the runner and core sinks never use Gymnasium
 `terminated/truncated` vocabulary.  An upper task layer maps core outcomes
 later.
+
+## Component phase loop (transitional)
+
+`unigym.runner.ComponentRunner` is the phase-loop driver over the neutral
+`unigym.backend_contract.Backend`; it is not wired into `Run` yet and the
+legacy `SyncRunner`/`EnvBackend` path stays live until the composition
+cutover.
+
+One policy tick is:
+
+```text
+value_store.begin_tick(t)
+before_step components (descending priority, registration tie order)
+[before_substep -> backend.step(1)] * decimation
+due facts -> temporary runner reset policy
+emit runtime/reset_due (event, due env ids)
+after_step components (descending priority, registration tie order)
+[auto reset: before_reset -> backend.on_reset -> on_reset -> clear]
+value_store.end_tick()
+```
+
+The reset order is locked: the runner finalizes the due set, runs optional
+`before_reset` state writers, calls the canonical `backend.on_reset`, runs the
+components' `on_reset` hooks, then clears runner-owned per-episode values.  A
+component that needs derived state after its own pre-reset writes calls
+`backend.on_reset(ctx.env_ids)` itself.
+
+Every hook receives one `RunnerContext` whose closed field set is `backend`,
+`value_store`, `tick`, `env_ids`, `component_count` and an optional debug
+`ComponentTrace`.  `before_step`/`after_step` see all env ids; `on_reset` sees
+the normalized due ids; `on_close` sees all env ids.  Components publish
+results through the value store; hooks return `None`.  The runner owns
+`backend.step`, `backend.on_reset` and `backend.close`; no component may call
+them.  `ComponentRunner.close` is idempotent and always attempts the backend
+close after component close hooks.

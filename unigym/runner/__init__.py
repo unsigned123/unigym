@@ -13,27 +13,33 @@ from typing import TYPE_CHECKING
 from unigym._typing import JsonValue
 from unigym.sink import ResetAwareSink, Sink, StoppingSink, TerminalSink
 
-from .base import Runner, StepResult
+from .base import ComponentStepResult, Runner, StepResult
 
 if TYPE_CHECKING:
     from unigym.env.backends.base import EnvBackend
 
     from .external import ActionFn, ExternalRunner
     from .sinks import CollectSink
-    from .sync import SyncRunner
+    from .sync import ComponentRunner, SyncRunner
 
 
-def __getattr__(name: str) -> type[SyncRunner] | type[ExternalRunner] | type[CollectSink]:
+def __getattr__(
+    name: str,
+) -> type[SyncRunner] | type[ComponentRunner] | type[ExternalRunner] | type[CollectSink]:
     """Resolve the concrete runner/sink classes on first access (PEP 562).
 
-    Keeping ``SyncRunner``, ``ExternalRunner`` and ``CollectSink`` lazy means
-    importing a runner declaration does not execute ``runner.sync`` or the
-    torch-backed collect sink at package import time.
+    Keeping ``SyncRunner``, ``ComponentRunner``, ``ExternalRunner`` and
+    ``CollectSink`` lazy means importing a runner declaration does not execute
+    ``runner.sync`` or the torch-backed collect sink at package import time.
     """
     if name == "SyncRunner":
         from .sync import SyncRunner
 
         return SyncRunner
+    if name == "ComponentRunner":
+        from .sync import ComponentRunner
+
+        return ComponentRunner
     if name == "ExternalRunner":
         from .external import ExternalRunner
 
@@ -96,6 +102,8 @@ def make_runner(
 
 __all__ = [
     "CollectSink",
+    "ComponentRunner",
+    "ComponentStepResult",
     "ExternalRunner",
     "ResetAwareSink",
     "Runner",

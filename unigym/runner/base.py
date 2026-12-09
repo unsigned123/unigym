@@ -20,6 +20,7 @@ import torch
 if TYPE_CHECKING:
     from unigym.env.obs import ObsSnapshot
     from unigym.runtime.actions import NamedAction
+    from unigym.values import ValueSnapshot
 
 
 Record = Mapping[str, torch.Tensor]
@@ -35,6 +36,22 @@ class StepResult:
     record: Record
     reset_env_ids: torch.Tensor
     terminated: torch.Tensor | None
+
+
+@dataclass(frozen=True, slots=True)
+class ComponentStepResult:
+    """The values-centric product of one component phase-loop tick.
+
+    This is the transitional result of the ComponentRunner path.  The legacy
+    :class:`StepResult` stays on the ``SyncRunner``/``EnvBackend`` path until
+    the C6 cutover; new code consumes observations, actions and records from
+    the value store instead of per-tick adapter objects.
+    """
+
+    t: int
+    values: ValueSnapshot
+    reset_env_ids: tuple[int, ...]
+    stopped: bool = False
 
 
 @runtime_checkable

@@ -2,9 +2,11 @@
 
 A component is a unit of runtime behavior driven by the runner in a fixed
 order.  It declares one tick ``phase`` (``before_step`` or ``after_step``), a
-signed ``priority`` (higher runs earlier) and exactly three runtime hooks:
-``on_tick``, ``on_reset`` and ``on_close``.  Software-PD / control components
-may additionally expose ``before_substep``.
+signed ``priority`` (higher runs earlier) and exactly three required runtime
+hooks: ``on_tick``, ``on_reset`` and ``on_close``.  Software-PD / control
+components may additionally expose ``before_substep``; state-writer components
+may additionally expose ``before_reset`` to run before the runner's canonical
+``backend.on_reset``.  The optional hooks are capabilities, not tick phases.
 
 :class:`RunnerContext` is the complete per-hook runtime context: the engine
 owner :class:`~unigym.backend_contract.Backend`, the ``ValueStore`` transport,
@@ -30,6 +32,7 @@ from unigym.backend_contract import Backend
 from unigym.values import ValueStore
 
 __all__ = [
+    "BeforeReset",
     "Component",
     "ComponentHook",
     "ComponentPhase",
@@ -37,21 +40,30 @@ __all__ = [
     "ComponentResult",
     "ComponentStamp",
     "ComponentTrace",
+    "RESET_DUE_VALUE",
     "RunnerContext",
+    "StopRequest",
     "SubstepControl",
 ]
+
+#: The runner-owned one-tick reset-due event name read by output components.
+RESET_DUE_VALUE = "runtime/reset_due"
 
 #: The two tick phases a component may participate in.
 ComponentPhase: TypeAlias = Literal["before_step", "after_step"]
 
 #: A hook invocation name used only by the debug trace.
-ComponentHook: TypeAlias = Literal["on_tick", "on_reset", "on_close", "before_substep"]
+ComponentHook: TypeAlias = Literal[
+    "on_tick", "on_reset", "on_close", "before_substep", "before_reset"
+]
 
 #: The debug-only outcome of one hook invocation.
 ComponentResult: TypeAlias = Literal["ok", "error"]
 
 _COMPONENT_PHASES: frozenset[str] = frozenset({"before_step", "after_step"})
-_COMPONENT_HOOKS: frozenset[str] = frozenset({"on_tick", "on_reset", "on_close", "before_substep"})
+_COMPONENT_HOOKS: frozenset[str] = frozenset(
+    {"on_tick", "on_reset", "on_close", "before_substep", "before_reset"}
+)
 _COMPONENT_RESULTS: frozenset[str] = frozenset({"ok", "error"})
 
 
@@ -248,6 +260,31 @@ class SubstepControl(Protocol):
         ...
 
 
+@runtime_checkable
+class BeforeReset(Protocol):
+    """Optional pre-reset state-writer capability.
+
+    This is an internal reset capability, not a fifth public component phase.
+    The runner calls it for every component that declares it after the due set
+    is final and before the canonical ``backend.on_reset``.  Components that
+    need derived state refreshed after their writes still call
+    ``backend.on_reset(ctx.env_ids)`` themselves before reading it.
+    """
+
+    def before_reset(self, ctx: RunnerContext) -> None:
+        """Write episode state before the runner's backend reset."""
+        ...
+
+
+@runtime_checkable
+class StopRequest(Protocol):
+    """Optional early-run-stop capability polled by the runner's ``run`` loop."""
+
+    def stop_when(self) -> bool:
+        """Return ``True`` when the run should end after the current tick."""
+        ...
+
+
 def _validate_component(component: object) -> None:
     name = getattr(component, "name", None)
     if not isinstance(name, str) or not name.strip():
@@ -342,6 +379,14 @@ class ComponentRegistry:
     def before_substep(self) -> Component | None:
         """Return the single component that declares ``before_substep``, if any."""
         return self._before_substep_component
+
+    def before_reset(self) -> tuple[Component, ...]:
+        """Return the pre-reset writers in shared lifecycle order."""
+        return tuple(
+            component
+            for component in self._ordered
+            if callable(getattr(component, "before_reset", None))
+        )
 
     def __len__(self) -> int:
         return len(self._ordered)
