@@ -53,7 +53,7 @@ class _Source:
         del raw, ctx
         return self.actions
 
-    def after_reset(self, ctx: RunnerContext) -> None:
+    def on_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:
