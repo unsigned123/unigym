@@ -4,8 +4,8 @@ Status: frozen at `unigym.backend_contract.CONTRACT_API_VERSION = 1`.
 
 The neutral backend contract makes a backend a pure steppable physics engine.
 It is engine-free: importing `unigym.backend_contract` loads neither a simulator
-nor torch.  The one supported implementation is `MujocoBackend`, consumed by
-`NeutralEnv` through this contract.
+nor torch.  The one supported implementation is `MujocoBackend`, owned by the
+component runner and consumed directly by the built-in components.
 
 Design record:
 `unigym-plan/plans/drafts/backend-contract-design-brief.md` (B1:
@@ -261,11 +261,10 @@ re-entrancy invariant violations.
 
 ## Compatibility and migration
 
-- The neutral `EnvBackend` surface (`unigym.env.backends.base`) is the
-  torch-facing layer above this contract; `NeutralEnv` is its only
-  implementation.
-- The backend no longer performs episode resets, observation refresh or
-  policy-order mapping: that is runner/env-owned above this contract.
+- The component runner owns this contract; its action, observation, reset and
+  output components read and write the backend directly.
+- The backend no longer performs observation refresh or policy-order mapping:
+  that is component-owned above this contract.
 - The import gate is a `pyproject.toml` forbidden contract for `unigym.*`
   layers plus a subprocess meta test that also forbids the external engine
   roots (`torch`, `mujoco`, `omni`), because import-linter 2.15 needs

@@ -294,18 +294,20 @@ class ControlActionComponent:
                 num_envs=num_envs,
             )
         actions = self._source.postprocess(raw, ctx)
-        self._apply(ctx, raw, command, actions)
+        self._apply(ctx, raw, command, actions, publish_command=self._command_source is not None)
 
     def on_tick_override(
         self,
         ctx: RunnerContext,
         actions: Sequence[NamedAction],
+        command: torch.Tensor | None = None,
     ) -> None:
         """Lower and write caller-supplied actions for this tick.
 
         This is the transitional external-driver seam: no action source is
-        consulted, ``action/raw`` is cleared, and the authoring projection is
-        still published for output consumers.
+        consulted, ``action/raw`` is cleared, and the caller's command (when
+        supplied) is published for observation/output consumers.  The
+        authoring projection is still published.
         """
         if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
             raise TypeError(
@@ -318,8 +320,13 @@ class ControlActionComponent:
                     "ActionComponent override entries must be NamedAction, "
                     f"got {type(entry).__name__}"
                 )
+        checked = _require_payload_tensor(
+            command,
+            field="ActionComponent override command",
+            num_envs=ctx.backend.settings.num_envs,
+        )
         self._require_capabilities(ctx.backend)
-        self._apply(ctx, None, None, actions)
+        self._apply(ctx, None, checked, actions, publish_command=True)
 
     def _apply(
         self,
@@ -327,6 +334,8 @@ class ControlActionComponent:
         raw: torch.Tensor | None,
         command: torch.Tensor | None,
         actions: Sequence[NamedAction],
+        *,
+        publish_command: bool,
     ) -> None:
         """Lower, write and publish one tick's already-selected actions."""
         targets = self._lower(ctx, actions)
@@ -335,7 +344,7 @@ class ControlActionComponent:
         self._write_native_targets(ctx, targets)
         if self._has_software_pd:
             self._write_software_pd(ctx, targets)
-        self._publish(ctx, raw, command, actions)
+        self._publish(ctx, raw, command, actions, publish_command=publish_command)
 
     def before_substep(self, ctx: RunnerContext) -> None:
         """Rewrite software-PD torque before one engine substep."""
@@ -458,13 +467,15 @@ class ControlActionComponent:
         raw: torch.Tensor | None,
         command: torch.Tensor | None,
         actions: Sequence[NamedAction],
+        *,
+        publish_command: bool,
     ) -> None:
         publisher = ctx.value_store.publisher("action")
         if raw is None:
             publisher.clear("action/raw")
         else:
             publisher.publish("action/raw", raw)
-        if self._command_source is not None:
+        if publish_command:
             if command is None:
                 publisher.clear("action/command")
             else:

@@ -133,7 +133,6 @@ def test_conformance_imports_no_private_production_names():
 def test_conformance_imports_the_fake_only_from_support_backend():
     """Conformance imports fakes only from the declared support fake modules."""
     allowed = {
-        "tests._support.fakes.backend",
         "tests._support.fakes.backend_contract",
     }
     offenders = []

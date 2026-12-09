@@ -290,7 +290,7 @@ def _minimal_cfg(
 
 def _observation_section(value: JsonValue) -> JsonValue:
     """Normalize an ``observations=`` constructor value to a config mapping."""
-    from unigym.env.obs import ObservationConfig
+    from unigym.observation import ObservationConfig
 
     if isinstance(value, ObservationConfig):
         return value.to_mapping()

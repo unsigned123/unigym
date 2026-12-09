@@ -75,7 +75,7 @@ class Inspector:
     mapping).
 
     Args:
-        env: EnvBackend or None.
+        env: Backend or None.
         adapter: Adapter or None (eval namespace entry).
         out_dir: npz dump root (``<out_dir>/inspect/req_<rid>.npz``);
             ``None`` falls back to ``./data_out`` (documented default --

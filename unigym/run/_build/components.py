@@ -3,7 +3,7 @@
 This module is the C6 cutover seam: it turns the already-resolved build facts
 into the three runtime components (action, observation, output) plus the two
 transitional helpers the neutral backend needs (the reset state writer and the
-explicit command producer).  It constructs no ``Env`` and no ``EnvBackend``.
+explicit command producer).  It constructs no ``Env`` layer.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from unigym.adapters.base import Adapter
     from unigym.commands.base import CommandSampler
     from unigym.core.identity import RunIdentity
-    from unigym.env.obs import ObsSnapshot, ObservationRegistry
+    from unigym.observation import ObsSnapshot, ObservationRegistry
     from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
 
 __all__ = [
@@ -43,6 +43,7 @@ __all__ = [
     "SamplerCommandComponent",
     "build_adapter_env",
     "build_component_pipeline",
+    "build_external_pipeline",
 ]
 
 
@@ -693,3 +694,53 @@ def build_component_pipeline(
     components.append(adapter_observation)
     components.append(output)
     return _Pipeline(components=tuple(components), output=output)
+
+
+class _ExternalActionSource:
+    """A placeholder action source for the caller-driven external runner.
+
+    The external runner always supplies its tick actions through the action
+    owner's override hook, so this source is never asked to act.
+    """
+
+    def act(self, ctx: RunnerContext) -> torch.Tensor | None:
+        del ctx
+        raise RuntimeError(
+            "the external runner has no policy source; pass actions to "
+            "ExternalRunner.step(actions)"
+        )
+
+    def postprocess(
+        self,
+        raw: torch.Tensor | None,
+        ctx: RunnerContext,
+    ) -> Sequence[NamedAction]:
+        del raw, ctx
+        return ()
+
+    def on_reset(self, ctx: RunnerContext) -> None:
+        del ctx
+
+    def on_close(self, ctx: RunnerContext) -> None:
+        del ctx
+
+
+def build_external_pipeline(
+    *,
+    articulations: Mapping[str, ArticulationRuntime],
+    controls: Sequence[ControlRuntime],
+    action_groups: Sequence[OrderedActionGroup],
+    observation_component: BackendObservationComponent,
+    decimation: int,
+    pd_gains: Mapping[tuple[str, str], tuple[float, float]],
+) -> tuple[Component, ...]:
+    """Build the no-output component stack for a caller-driven external run."""
+    action = ControlActionComponent(
+        controls={(control.articulation, control.name): control for control in controls},
+        action_groups=action_groups,
+        source=_ExternalActionSource(),
+        decimation=decimation,
+        pd_gains=pd_gains,
+    )
+    reset = BackendResetComponent(articulations=articulations)
+    return (reset, action, observation_component)

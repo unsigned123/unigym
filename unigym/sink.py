@@ -1,6 +1,6 @@
 """The public Sink protocol: the runner's one consumer extension seam.
 
-``SyncRunner`` drives the four required callbacks in a fixed order; a sink
+The runner layer drives the four required callbacks in a fixed order; a sink
 consumes that callback stream and owns everything consumer-side (recording,
 scoring, reporting).  A sink never owns a second physics loop
 or mutates the backend.
@@ -29,7 +29,7 @@ __all__ = [
 
 @runtime_checkable
 class Sink(Protocol):
-    """The stable consumer contract; callbacks are driven by ``SyncRunner`` only."""
+    """The stable consumer contract; callbacks are driven by the runner layer only."""
 
     def on_step(self, t: int, bundle: dict[str, object]) -> None:
         """Consume one pre-reset engine step."""

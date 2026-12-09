@@ -109,7 +109,7 @@ class StepGate:
         all keep working on the frozen state.  ``stop_fn``: park must end
         (closed / shutdown_requested).
 
-        ``env`` is the EnvBackend (may be None).  Freeze-period rendering
+        ``env`` is the Backend (may be None).  Freeze-period rendering
         fix (console contract §frozen-phase rendering): when the env exposes a kit
         simulator + scene (the isaaclab backend: ``env.sim`` /
         ``env.scene``), the park loop calls ``sim.render()`` AND

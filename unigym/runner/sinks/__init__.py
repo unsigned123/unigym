@@ -1,4 +1,4 @@
-"""Sinks: consumers of the SyncRunner callback stream.
+"""Sinks: consumers of the runner callback stream.
 
 These exports are the core collect/fan-out composition helpers and the
 construction-side sink declarations.  A custom sink selected through ``sinks:``

@@ -136,7 +136,7 @@ class Console:
 
     Args:
         bridge: the run's :class:`~unigym.runtime.bridge.Bridge`.
-        env: EnvBackend (eval namespace + freeze-period render; optional --
+        env: Backend (eval namespace + freeze-period render; optional --
             queries degrade explicitly when absent).
         adapter: Adapter (eval namespace; may be None).
         out_dir: npz dump root (default: the bridge's ``out_dir`` =

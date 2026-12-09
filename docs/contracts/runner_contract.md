@@ -12,19 +12,21 @@ active runner object, not a selector method.
   `DataCollectLogger`, `ValueStore` and bridge wiring are allocated at build
   time.
 - `external` owns no output.  It constructs one standalone `ExternalRunner`
-  over the env and nothing else: no sink, writer, logger, collect output dir
-  or bridge stack.  The caller owns commands, termination, reset and output.
+  over the neutral backend and a reset/action/observation component stack:
+  no sink, writer, logger, collect output dir or bridge stack.  The caller
+  owns commands, termination, reset and output.
   Configuring `sink:`/`sinks:` or bridge wiring (`--serve-state-dir`,
   `--run-log`, `--pause`) with `runner="external"` fails fast with a teaching
   `ConfigError` instead of silently half-building.
 - `Run.step(actions=None, command=None)`: for `external`, `actions` is
-  required and `command` is forwarded to `env.step(..., cmd=command)`; no auto
-  reset or termination evaluation happens.  For `sync`, `command` is rejected
-  and `actions=None` uses the adapter clock.  `Run.steps` is sync-only.
+  required and `command` is published through the action owner's override
+  hook; no auto reset or termination evaluation happens.  For `sync`,
+  `command` is rejected and `actions=None` uses the adapter clock.
+  `Run.steps` is sync-only.
 
 ## Runner surface ownership
 
-`SyncRunner` is control flow plus the resources it executes with; it does not
+`ComponentRunner` is control flow plus the resources it executes with; it does not
 own a run-config blob, output-path copies or duplicates of env facts.
 
 - The env owns the world facts `num_envs`, `controls` and `action_groups`.
@@ -32,10 +34,10 @@ own a run-config blob, output-path copies or duplicates of env facts.
   second copy; there is no dynamic `getattr` fallback for them.
 - Adapter policy metadata is runner-owned.  The build computes
   `adapter_groups` and the selected `adapter_joint_targets` partition and passes
-  them to `SyncRunner`; `env.adapter_groups` / `env.adapter_joint_targets` do
+  them to `ComponentRunner`; `env.adapter_groups` / `env.adapter_joint_targets` do
   not exist on a built run.
 - `Run` owns the immutable `RunIdentity`.  The build computes it once and
-  passes the same object explicitly to `SyncRunner` and to every
+  passes the same object explicitly to `ComponentRunner` and to every
   `SinkContext`; `run.env` never carries a `run_identity` attribute.  The
   bundle's `run_identity` and a custom sink's `ctx.run_identity` are that
   object.
@@ -47,11 +49,11 @@ own a run-config blob, output-path copies or duplicates of env facts.
 - `total_steps` is a scalar constructor input.  The runner accepts no `cfg` or
   `out_dir`; the `Run` build owns that path.
 
-The semi-public `SyncRunner` constructor changed accordingly.  It is an
-internal construction surface: callers should use `SyncRunner.from_build` or
+The semi-public `ComponentRunner` constructor changed accordingly.  It is an
+internal construction surface: callers should use `ComponentRunner.from_build` or
 `Run`, not the constructor directly.
 
-The `SyncRunner` callback stream is the single source of episode facts.  The
+The `ComponentRunner` callback stream is the single source of episode facts.  The
 `bundle` handed to sinks carries:
 
 ```text
@@ -61,7 +63,7 @@ terminated    (N,) bool, live term-group mask (never sink terminals)
 alive         (N,) bool, not terminated and finite policy observation
 term_metrics  per-group/total termination firing fractions
 reset_state   {env_id: reset validity/reason state}
-              (the due ids are StepResult.reset_env_ids, not a bundle key)
+              (the due ids are ComponentStepResult.reset_env_ids, not a bundle key)
 terminations  {env_id: EpisodeTermination}   # term group
               plus the sink drain merged on this tick (see below)
 step_index    (N,) int64 episode-local tick per env; each env advances once per
@@ -138,7 +140,7 @@ with a fresh post-`on_step` snapshot.  The timing is fixed:
 
 The public contract is `unigym.sink.Sink`.  It is re-exported as `unigym.Sink`
 and `unigym.runner.Sink`.  It has exactly four required callbacks, driven only
-by `SyncRunner`:
+by `ComponentRunner`:
 
 - `on_step(t, bundle)` — pre-reset data side.
 - `on_episode_end(env_ids, bundle)` — episode-end data side, before the reset
@@ -149,7 +151,7 @@ by `SyncRunner`:
 A sink may additionally implement an optional capability protocol:
 
 - `unigym.sink.StoppingSink` — `stop_when() -> bool` declares a sink-owned
-  early stop decision.  `SyncRunner.run` polls it at the top of every step;
+  early stop decision.  `ComponentRunner.run` polls it at the top of every step;
   stopping the run remains the runner's job.
 - `unigym.sink.TerminalSink` — `drain_terminations() -> Mapping[int,
   Termination]` declares one-shot per-env terminal facts.  A terminal sink is
@@ -212,9 +214,11 @@ Lifecycle:
 6. The runner captures the NEXT episode's pre-policy-step sample from
    `env.obs.snapshot()` and the backend's `ResetOutcome`.
 
-`StepResult.reset_env_ids` is the final due set (backend due ∪ sink terminals ∪
-reset policy).  `StepResult.terminated` remains the core term-group mask and
-never includes sink terminal env ids.
+`ComponentStepResult.reset_env_ids` is the final due set (backend due ∪ sink
+terminals ∪ reset policy).  The result is values-centric: there is no
+`terminated` field.  A legacy output component observes the term-group mask
+through its internal bundle, but the public runner result exposes only `t`,
+`values`, `reset_env_ids` and `stopped`.
 
 ## Custom sinks
 
@@ -354,9 +358,8 @@ joint order.
 `build_live` creates the run's one `ValueStore` **before** `_build_sinks`
 and before `_build_bridge_and_wiring`.  `_build_sinks` hands
 `values.publisher("sink")` to `SinkContext.values`, and the built sync runner
-owns the store as `run.runner.values`; `sampler.bind_env(env)` and
-`sampler.bind_values(values)` run at the live-instance construction seam,
-before the runner exists.  `SyncRunner` never binds, and a `Run` constructs
+owns the store as `run.runner.values`; `sampler.bind_values(values)` runs at
+the live-instance construction seam, before the runner exists.  `ComponentRunner` never binds, and a `Run` constructs
 exactly one runner kind, so nothing can rebind the store later.  A custom sink
 must not expose the store as a provider.  The
 command-sampler lifecycle is documented in `command_sampler_contract.md`; the
@@ -369,11 +372,12 @@ later.
 ## Component phase loop (default sync build)
 
 `unigym.runner.ComponentRunner` is the phase-loop driver over the neutral
-`unigym.backend_contract.Backend`.  A `runner="sync"` build now composes the
+`unigym.backend_contract.Backend`.  A `runner="sync"` build composes the
 neutral backend, the built-in action/observation components and one output
-component, and `Run.env` exposes that backend.  `NeutralEnv`/`SyncRunner`
-remain importable but are no longer selected by the default sync build; the
-legacy external path keeps its `EnvBackend` face until the external cutover.
+component; a `runner="external"` build composes the same backend with the
+action, observation and reset components but no output stack.  `Run.env` and
+`Run.backend` both expose that backend.  The legacy `EnvBackend`, `NeutralEnv`
+and old `ComponentRunner` are deleted.
 
 One policy tick is:
 

@@ -1,5 +1,5 @@
 """unigym main entry: read the yaml, assemble the env backend + adapter +
-sampler + runner; SyncRunner drives the rollout, CollectSink consumes
+sampler + runner; the component runner drives the rollout, CollectSink consumes
 and persists it.
 
 Generic usage:
@@ -8,7 +8,7 @@ Generic usage:
 This script is a thin CLI: yaml parsing + builder wiring (robot profile /
 adapter / env backend / sampler / terminations / language / writer / logger /
 sink / runner).  The rollout control flow lives in
-``unigym.runner.sync.SyncRunner``; everything consumer-side lives in the
+``unigym.runner.sync.ComponentRunner``; everything consumer-side lives in the
 selected sinks -- the built-in ``runner.sinks.collect.CollectSink``
 (recording and logging) and any custom sink declared by the run config; see
 docs/contracts/runner_contract.md.
@@ -37,7 +37,7 @@ Reset policy (yaml ``runner:`` section, optional):
 Backend dispatch: the yaml ``env.backend`` key selects the collection backend
 (required, canonical only; ``mujoco`` is the sole N1 backend); the env is
 composed by ``unigym.run._build.build_live`` through
-``unigym.env.backends.build_neutral_env`` and talks to the engine only through
+the neutral backend composition and talks to the engine only through
 the neutral backend contract (docs/contracts/backend_contract.md).
 """
 

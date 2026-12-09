@@ -33,5 +33,5 @@ Consumers:
 - `tests/conftest.py` exposes it as the `tiny_mjcf` fixture, which copies the
   file into each test's `tmp_path` so tests can write artifacts beside it
   without touching the tracked asset;
-- `tests/backends/mujoco/` builds a real `NeutralEnv` over a `MujocoBackend`
+- `tests/backends/mujoco/` builds a real `MujocoBackend` and component pipeline
   from the fixture.

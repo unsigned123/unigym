@@ -1,14 +1,14 @@
-"""ExternalRunner: a standalone, caller-driven env driver.
+"""ExternalRunner: a caller-driven component runner with no output stack.
 
-The runner borrows one :class:`~unigym.env.backends.base.EnvBackend` and owns
-only the tick clock.  It has no adapter, sampler, termination, sink, writer,
-logger or value store: the caller owns the command, the termination decision
-and every output.
+The runner owns one neutral :class:`~unigym.backend_contract.Backend` and a
+small component stack (reset writer, action owner and observation component).
+It has no adapter policy clock, termination group, sink, writer, logger or
+output directory: the caller owns the command, the reset decision and every
+output.
 
-:meth:`step` forwards a caller-supplied ``Sequence[NamedAction]`` (and an
-optional command tensor) straight to ``env.step``.  It never auto-resets and
-never evaluates termination; the returned :class:`StepResult` always carries
-``terminated=None``.
+:meth:`step` supplies a ``Sequence[NamedAction]`` (and an optional command) to
+the action owner's override hook, then advances exactly one component tick.  It
+never auto-resets due rows and never evaluates termination.
 """
 
 from __future__ import annotations
@@ -18,10 +18,12 @@ from typing import TYPE_CHECKING, TypeAlias
 
 import torch
 
-from unigym.runner.base import StepResult
+from unigym.backend_contract import Backend
+from unigym.components.base import Component
+from unigym.runner.base import ComponentStepResult
+from unigym.runner.sync import ComponentRunner
 
 if TYPE_CHECKING:
-    from unigym.env.backends.base import EnvBackend
     from unigym.runtime.actions import NamedAction
 
 ActionFn: TypeAlias = Callable[[int], Sequence["NamedAction"]]
@@ -31,48 +33,48 @@ class ExternalRunner:
     """A Runner whose clock is advanced explicitly by the caller.
 
     ``action_fn`` is optional and only powers :meth:`run`; a manual loop can
-    drive :meth:`step` directly.  Both the env and the output are borrowed:
-    :meth:`close` is intentionally a no-op.
+    drive :meth:`step` directly.  The runner owns the backend through its
+    component loop and closes it exactly once.
     """
 
     def __init__(
         self,
-        env: EnvBackend,
+        backend: Backend,
+        components: Sequence[Component],
         *,
         action_fn: ActionFn | None = None,
     ) -> None:
-        self.env = env
+        self._runner = ComponentRunner(
+            backend,
+            components,
+            total_steps=0,
+            auto_reset=False,
+            initial_reset=False,
+        )
         self.action_fn = action_fn
-        self._tick = 0
+
+    @property
+    def backend(self) -> Backend:
+        """The backend this runner owns."""
+        return self._runner.backend
 
     @property
     def ticks_done(self) -> int:
         """Number of completed :meth:`step` calls (resets do not advance it)."""
-        return int(self._tick)
+        return int(self._runner.ticks_done)
 
     def step(
         self,
         actions: Sequence[NamedAction],
         command: torch.Tensor | None = None,
-    ) -> StepResult:
-        """Advance one env step with caller-supplied named actions.
+    ) -> ComponentStepResult:
+        """Advance one policy tick with caller-supplied named actions."""
+        return self._runner.tick(actions_override=actions, command_override=command)
 
-        The command is forwarded verbatim to ``env.step(actions, cmd=command)``.
-        No reset and no termination evaluation happens here; ``due`` rows are
-        reported through ``reset_env_ids`` for the caller to act on.
-        """
-        step = self.env.step(actions, cmd=command)
-        t = int(self._tick)
-        self._tick = t + 1
-        return StepResult(
-            t=t,
-            obs=step.obs,
-            record=step.record,
-            reset_env_ids=step.reset_env_ids,
-            terminated=None,
-        )
-
-    def tick(self, actions_override: Sequence[NamedAction] | None = None) -> StepResult:
+    def tick(
+        self,
+        actions_override: Sequence[NamedAction] | None = None,
+    ) -> ComponentStepResult:
         """Advance one tick from explicit actions (there is no adapter path)."""
         if actions_override is None:
             raise RuntimeError(
@@ -81,27 +83,12 @@ class ExternalRunner:
             )
         return self.step(actions_override)
 
-    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> StepResult:
+    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> ComponentStepResult:
         """Reset every env (``None``) or the named rows; never advances the clock."""
-        if env_ids is None:
-            reset_ids = self.env.reset_all()
-        else:
-            ids = torch.as_tensor(env_ids, dtype=torch.int64, device=self.env.device).reshape(-1)
-            reset_ids = self.env.reset_envs(ids)
-        return StepResult(
-            t=int(self._tick),
-            obs=self.env.obs.snapshot(),
-            record=self.env.record(),
-            reset_env_ids=reset_ids,
-            terminated=None,
-        )
+        return self._runner.reset(env_ids)
 
     def run(self, stop_when: Callable[[], bool] | None = None) -> dict:
-        """Drive ``action_fn(t)`` steps until an explicit ``stop_when`` is true.
-
-        There is no sink summary: the caller owns output, so this returns an
-        empty mapping.  Both ``action_fn`` and ``stop_when`` are required.
-        """
+        """Drive ``action_fn(t)`` steps until an explicit ``stop_when`` is true."""
         if self.action_fn is None:
             raise RuntimeError(
                 "ExternalRunner.run() needs an action_fn (t -> "
@@ -114,8 +101,9 @@ class ExternalRunner:
                 "there is no built-in step budget or sink terminal"
             )
         while not stop_when():
-            self.step(self.action_fn(int(self._tick)))
+            self.step(self.action_fn(int(self.ticks_done)))
         return {}
 
     def close(self) -> None:
-        """No-op: the env is owned by ``Run`` and the caller owns output."""
+        """Close the component loop and the backend it owns."""
+        self._runner.close()

@@ -279,17 +279,17 @@ The identical joint names are unambiguous because routing is keyed by
 
 ### Option 1: `ExternalRunner` with two self-describing values
 
-`ExternalRunner` is a standalone, caller-driven env driver. It forwards the
-caller's `Sequence[NamedAction]` (and an optional command tensor) straight to
-`env.step`; it has no adapter, termination or output stack. The backend still
-requires every required control joint to be covered, and the tuple order is
-irrelevant.
+`ExternalRunner` is a standalone, caller-driven component runner. It forwards
+the caller's `Sequence[NamedAction]` (and an optional command tensor) through
+the action owner's override hook; it has no adapter policy, termination or
+output stack. The action component still requires every required control joint
+to be covered, and the tuple order is irrelevant.
 
 ```python
 from unigym.runner import ExternalRunner
 from unigym.runtime.actions import NamedAction
 
-runner = ExternalRunner(env)
+runner = ExternalRunner(backend, components)  # reset + action + observation
 runner.step(
     (
         NamedAction(
@@ -311,7 +311,7 @@ runner.step(
 Swapping the two entries does not change routing. `u_go1` and `u_go2` are
 `(num_envs, 12)` tensors in `GO_JOINTS` order.
 
-### Option 2: `SyncRunner` with one composite adapter owning both groups
+### Option 2: `ComponentRunner` with one composite adapter owning both groups
 
 Bind both `(articulation, group)` identities to one adapter. The adapter owns
 the **joints** of those groups; its `postprocess_action` returns one
@@ -341,8 +341,8 @@ class GoLegsPolicy(Adapter):
         )
 ```
 
-`SyncRunner.from_instance` accepts exactly one adapter key in
-`env.adapter_groups`; several groups under that one adapter are supported.
+The build accepts exactly one adapter key in `env.adapter_groups`; several
+groups under that one adapter are supported.
 Validation is against the adapter's joint partition, so one entry per group,
 several groups merged into one same-articulation/kind entry, and a group split
 across entries all remain legal as long as every owned joint is addressed
@@ -360,7 +360,7 @@ policies = (
 ```
 
 This is a legal partition: each group has exactly one owner and every group has
-an owner. However, the current `SyncRunner` is a single-adapter loop. A run
+an owner. However, the current `ComponentRunner` is a single-adapter loop. A run
 whose `env.adapter_groups` has more than one adapter is refused with a teaching
 error. The currently supported multi-policy shape is therefore:
 
@@ -369,7 +369,7 @@ error. The currently supported multi-policy shape is therefore:
 - `ExternalRunner`, where the caller runs each policy and supplies the combined
   action tuple.
 
-A true multi-policy `SyncRunner` with separate per-adapter action providers is
+A true multi-policy `ComponentRunner` with separate per-adapter action providers is
 not implemented.
 
 ## Action groups are not actuation groups
@@ -528,7 +528,7 @@ consumer:
 - `OrderedActionConfig.flatten` requires every template group to be matched
   exactly once by `(articulation, joint-name set, kind)`, any tuple order and a
   per-entry permutation.
-- `SyncRunner` requires exactly the adapter-owned `(articulation, joint)`
+- `ComponentRunner` requires exactly the adapter-owned `(articulation, joint)`
   columns, each addressed once, with `kind` matching the owning control's
   target.
 - A backend requires every required control joint to be covered; an

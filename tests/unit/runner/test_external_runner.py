@@ -1,62 +1,87 @@
-"""The external runner is a standalone env driver: no policy/output stack."""
+"""The external runner owns a component loop with no policy/output stack."""
 
 from __future__ import annotations
-
-from collections.abc import Sequence
 
 import pytest
 import torch
 
-from tests._support.fakes.backend import ARTICULATION_NAME, FakeBackend
-from unigym.runner.base import StepResult
+from tests._support.fakes.backend_contract import ARTICULATION_NAME, JOINT_NAMES, FakeSceneBackend
+from unigym.components.observation import BackendObservationComponent
+from unigym.observation import ObservationConfig, build_observation_schema
+from unigym.run._build.components import build_external_pipeline
+from unigym.runner.base import ComponentStepResult
 from unigym.runner.external import ExternalRunner
-from unigym.runner.sync import SyncRunner
+from unigym.runner.sync import ComponentRunner
 from unigym.runtime.actions import NamedAction
+from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime
+
+
+def _runner(backend: FakeSceneBackend | None = None, **kwargs) -> ExternalRunner:
+    backend = FakeSceneBackend() if backend is None else backend
+    control = ControlRuntime(
+        name="body",
+        adapter="manual",
+        articulation=ARTICULATION_NAME,
+        joint_names=JOINT_NAMES,
+        q0=tuple(0.0 for _ in JOINT_NAMES),
+        drive="position_servo",
+        target="position",
+        required=True,
+        role="body",
+    )
+    runtime = ArticulationRuntime(
+        name=ARTICULATION_NAME,
+        root="fixed",
+        joint_names=JOINT_NAMES,
+        q0=torch.zeros(len(JOINT_NAMES)),
+        foot_bodies=(),
+    )
+    observations = ObservationConfig(robot=(ARTICULATION_NAME,), command=True)
+    schema = build_observation_schema(
+        observations,
+        full_joint_names={ARTICULATION_NAME: JOINT_NAMES},
+        policy_joint_names={ARTICULATION_NAME: JOINT_NAMES},
+    )
+    components = build_external_pipeline(
+        articulations={ARTICULATION_NAME: runtime},
+        controls=(control,),
+        action_groups=(),
+        observation_component=BackendObservationComponent(
+            observations=observations,
+            schema=schema,
+            num_envs=backend.settings.num_envs,
+            device="cpu",
+        ),
+        decimation=1,
+        pd_gains={},
+    )
+    return ExternalRunner(backend, components, **kwargs)
 
 
 def _actions(value: float = 0.0, num_envs: int = 1) -> tuple[NamedAction, ...]:
     return (
         NamedAction(
             ARTICULATION_NAME,
-            torch.full((num_envs, 1), value, dtype=torch.float32),
-            ("shoulder",),
+            torch.full((num_envs, len(JOINT_NAMES)), value, dtype=torch.float32),
+            JOINT_NAMES,
             "position",
         ),
     )
 
 
-class _CommandRecorder(FakeBackend):
-    """FakeBackend that records the exact ``cmd`` argument handed to ``step``."""
-
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
-        self.commands: list[torch.Tensor | None] = []
-
-    def step(
-        self,
-        actions: Sequence[NamedAction],
-        raw_action: torch.Tensor | None = None,
-        cmd: torch.Tensor | None = None,
-    ):
-        self.commands.append(cmd)
-        return super().step(actions, raw_action=raw_action, cmd=cmd)
-
-
-def test_external_runner_is_not_a_sync_runner() -> None:
-    """The driver shares the structural protocol only, not the class tree."""
-    env = FakeBackend()
+def test_external_runner_is_not_the_component_runner_class() -> None:
+    """The driver wraps the component loop behind its own public class."""
+    runner = _runner()
     try:
-        runner = ExternalRunner(env)
-        assert not isinstance(runner, SyncRunner)
+        assert not isinstance(runner, ComponentRunner)
     finally:
-        env.close()
+        runner.close()
 
 
 def test_external_runner_has_no_policy_or_output_stack() -> None:
-    """Adapter/termination/sink/writer/recorder/value/replay state is gone."""
-    env = FakeBackend()
+    """Adapter/termination/sink/writer/recorder/value/replay state is absent."""
+    runner = _runner()
     try:
-        runner = ExternalRunner(env)
         for forbidden in (
             "adapter",
             "sampler",
@@ -71,110 +96,121 @@ def test_external_runner_has_no_policy_or_output_stack() -> None:
         ):
             assert not hasattr(runner, forbidden), forbidden
     finally:
-        env.close()
+        runner.close()
 
 
-def test_step_forwards_the_command_to_env_step() -> None:
-    """The caller's command tensor reaches ``env.step(..., cmd=...)`` verbatim."""
-    env = _CommandRecorder()
+def test_step_publishes_the_caller_command() -> None:
+    """The caller's command reaches the action-owned value envelope."""
     command = torch.tensor([[0.25]], dtype=torch.float32)
+    runner = _runner()
     try:
-        result = ExternalRunner(env).step(_actions(0.1), command=command)
-        assert env.commands == [command]
+        result = runner.step(_actions(0.1), command=command)
         assert result.t == 0
-        assert result.terminated is None
+        envelope = result.values.get("action/command")
+        assert envelope is not None
+        assert torch.equal(envelope.payload, command)
     finally:
-        env.close()
+        runner.close()
 
 
 def test_step_does_not_auto_reset_a_due_row() -> None:
-    """A backend-prepared due row is reported, never reset by the runner."""
-    env = FakeBackend(due_rows=(0,))
+    """A backend due row is reported, never reset by the runner."""
+    runner = _runner()
     try:
-        runner = ExternalRunner(env)
         result = runner.step(_actions(0.1))
-
-        assert result.reset_env_ids.tolist() == [0]
-        assert result.terminated is None
-        assert env.record()["episode_id"].tolist() == [0]
-        assert env.record()["time_in_episode"].tolist() == [1.0]
+        assert result.reset_env_ids == ()
         assert runner.ticks_done == 1
     finally:
-        env.close()
+        runner.close()
 
 
 def test_tick_requires_explicit_actions() -> None:
     """There is no adapter clock: ``tick(None)`` is a teaching error."""
-    env = FakeBackend()
+    runner = _runner()
     try:
-        runner = ExternalRunner(env)
         with pytest.raises(RuntimeError, match="actions"):
             runner.tick()
         with pytest.raises(RuntimeError, match="actions"):
             runner.tick(None)
         assert runner.ticks_done == 0
     finally:
-        env.close()
+        runner.close()
 
 
 def test_reset_returns_a_step_result_without_advancing_the_clock() -> None:
-    """Reset runs the env chain and reports ids; it is not a tick."""
-    env = FakeBackend(num_envs=2)
+    """Reset runs the reset phase and reports ids; it is not a tick."""
+    backend = FakeSceneBackend(num_envs=2)
+    runner = _runner(backend)
     try:
-        runner = ExternalRunner(env)
         result = runner.reset([1])
 
-        assert isinstance(result, StepResult)
-        assert result.reset_env_ids.tolist() == [1]
-        assert result.terminated is None
-        assert env.record()["episode_id"].tolist() == [0, 1]
+        assert isinstance(result, ComponentStepResult)
+        assert result.reset_env_ids == (1,)
         assert runner.ticks_done == 0
 
         runner.step(_actions(0.1, num_envs=2))
         assert runner.ticks_done == 1
         all_rows = runner.reset()
-        assert all_rows.reset_env_ids.tolist() == [0, 1]
+        assert all_rows.reset_env_ids == (0, 1)
         assert runner.ticks_done == 1
     finally:
-        env.close()
-
-
-def test_close_is_a_noop_and_the_env_stays_usable() -> None:
-    """The env is borrowed by the runner and owned by ``Run``."""
-    env = FakeBackend()
-    try:
-        runner = ExternalRunner(env)
         runner.close()
+
+
+def test_close_closes_the_owned_backend() -> None:
+    """The runner owns the backend it was built with."""
+    runner = _runner()
+    runner.close()
+    with pytest.raises(RuntimeError, match="closed"):
         runner.step(_actions(0.1))
-        assert runner.ticks_done == 1
+
+
+def test_external_runner_does_not_auto_reset() -> None:
+    """The caller owns reset; stepping never triggers an implicit reset."""
+
+    class _ResetRecorder(FakeSceneBackend):
+        def __init__(self) -> None:
+            super().__init__()
+            self.resets: list[tuple[int, ...]] = []
+
+        def on_reset(self, env_ids) -> None:
+            self.resets.append(tuple(int(env_id) for env_id in env_ids))
+            super().on_reset(env_ids)
+
+    backend = _ResetRecorder()
+    runner = _runner(backend)
+    try:
+        runner.step(_actions(0.1))
+        assert backend.resets == []
+
+        runner.reset([0])
+        assert backend.resets == [(0,)]
     finally:
-        env.close()
+        runner.close()
 
 
 def test_run_requires_action_fn() -> None:
     """A manual runner has no rollout source without ``action_fn``."""
-    env = FakeBackend()
+    runner = _runner()
     try:
         with pytest.raises(RuntimeError, match="action_fn"):
-            ExternalRunner(env).run(stop_when=lambda: True)
+            runner.run(stop_when=lambda: True)
     finally:
-        env.close()
+        runner.close()
 
 
 def test_run_requires_an_explicit_stop_when() -> None:
     """With an action_fn, ``run`` still refuses a hidden step budget."""
-    env = FakeBackend()
+    runner = _runner(action_fn=lambda _t: _actions(0.1))
     try:
-        runner = ExternalRunner(env, action_fn=lambda _t: _actions(0.1))
         with pytest.raises(RuntimeError, match="stop_when"):
             runner.run()
     finally:
-        env.close()
+        runner.close()
 
 
 def test_run_drives_action_fn_until_stop_and_has_no_sink_summary() -> None:
     """The loop calls ``action_fn(t)`` and returns an empty mapping."""
-    env = FakeBackend()
     seen: list[int] = []
 
     def action_fn(t: int) -> tuple[NamedAction, ...]:
@@ -184,12 +220,12 @@ def test_run_drives_action_fn_until_stop_and_has_no_sink_summary() -> None:
     def stop_when() -> bool:
         return len(seen) >= 3
 
+    runner = _runner(action_fn=action_fn)
     try:
-        runner = ExternalRunner(env, action_fn=action_fn)
         summary = runner.run(stop_when=stop_when)
 
         assert summary == {}
         assert seen == [0, 1, 2]
         assert runner.ticks_done == 3
     finally:
-        env.close()
+        runner.close()

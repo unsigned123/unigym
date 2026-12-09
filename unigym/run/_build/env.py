@@ -1,4 +1,4 @@
-"""Backend env compile and command/language sampler construction."""
+"""Neutral backend compile and command/language sampler construction."""
 
 from __future__ import annotations
 
@@ -18,26 +18,15 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from unigym.adapters.base import Adapter
-    from unigym.backends.compose import BackendRuntime, BuiltBackend
+    from unigym.backends.compose import BuiltBackend
     from unigym.commands.base import CommandSampler
-    from unigym.env.obs import ObservationConfig, ObservationSchema
-    from unigym.language.base import LanguageGenerator
-    from unigym.robots.base import RobotProfile
     from unigym.actuators.ir import ResolvedActuationGroup
+    from unigym.language.base import LanguageGenerator
+    from unigym.observation import ObservationConfig, ObservationSchema
+    from unigym.robots.base import RobotProfile
     from unigym.run.spec import RunConfig
     from unigym.runtime.actions import OrderedActionGroup
-    from unigym.runtime.controllers import ControlRuntime, ControlSet
-
-    from ._shared import RunEnv
-
-
-class _EnvBundle(TypedDict):
-    env: RunEnv
-    sampler: CommandSampler | None
-    command_dim: int
-    policy_dt: float
-    language_gen: LanguageGenerator | None
-    lang_interval: int
+    from unigym.runtime.controllers import ControlRuntime
 
 
 class _ComponentEnvBundle(TypedDict):
@@ -145,12 +134,8 @@ def _pd_gains_for_controls(
     return gains
 
 
-def _reject_neutral_unsupported(
-    cfg: dict[str, JsonValue],
-    *,
-    spec: RunConfig,
-) -> None:
-    """Fail fast for features the MuJoCo NeutralEnv does not serve in N1."""
+def _reject_component_unsupported(cfg: dict[str, JsonValue], *, spec: RunConfig) -> None:
+    """Fail fast for features the neutral component path does not serve in N1."""
     checks = (
         (bool(cfg.get("cameras")), "cameras"),
         (bool(cfg.get("contacts")), "contacts"),
@@ -162,83 +147,16 @@ def _reject_neutral_unsupported(
     for requested, feature in checks:
         if requested:
             raise NotImplementedError(
-                f"the mujoco NeutralEnv path does not support {feature} in N1; "
+                f"the mujoco component path does not support {feature} in N1; "
                 "no compatibility fallback is provided"
             )
     observations = spec.observations
     for section in ("contact", "object", "camera", "site"):
         if getattr(observations, section):
             raise NotImplementedError(
-                f"the mujoco NeutralEnv path does not support observations.{section} "
+                f"the mujoco component path does not support observations.{section} "
                 "in N1"
             )
-
-
-def _build_neutral_mujoco(
-    spec: RunConfig,
-    cfg: dict[str, JsonValue],
-    env_cfg: dict[str, JsonValue],
-    device: str,
-    num_envs: int,
-    profile: RobotProfile,
-    profiles: Mapping[str, RobotProfile],
-    controls: Sequence[ControlRuntime] | None,
-    actuation_plans: Mapping[str, tuple[ResolvedActuationGroup, ...]] | None,
-    observations: ObservationConfig | None,
-    action_groups: Sequence[OrderedActionGroup] = (),
-    control_plan: ControlSet | None = None,
-) -> RunEnv:
-    """Compose the neutral MuJoCo env from the declared provider scene."""
-    from unigym.env.backends import build_neutral_env
-    from unigym.env.obs import ObservationConfig as _ObservationConfig
-    from unigym.scenes.providers import build_scene_from_provider
-
-    if controls is None or not controls:
-        raise NotImplementedError(
-            "the mujoco NeutralEnv path requires explicit control runtimes"
-        )
-    params = env_cfg.get("params")
-    if not isinstance(params, dict):
-        params = {}
-    provider = params.get("scene_provider")
-    if not isinstance(provider, str) or not provider:
-        raise NotImplementedError(
-            "the mujoco NeutralEnv path requires a scene provider "
-            "(scene_preset); arbitrary world_base MJCF composition was removed "
-            "in N1"
-        )
-    raw_provider_params = params.get("scene_provider_params")
-    provider_params = _config_dict(raw_provider_params) or {}
-    raw_preset = params.get("scene_provider_preset")
-    preset = str(raw_preset) if raw_preset is not None else None
-    scene = build_scene_from_provider(
-        provider,
-        provider_params,
-        preset=preset,
-    )
-    if observations is None:
-        raw_obs = cfg.get("observations")
-        observations = _ObservationConfig.from_mapping(raw_obs)
-    declared = tuple(config.name for config in spec.articulations)
-    if tuple(observations.robot) != declared:
-        raise NotImplementedError(
-            "the mujoco NeutralEnv path requires observations.robot to name "
-            f"exactly the declared articulation(s) {declared}; got "
-            f"{observations.robot!r}"
-        )
-    return build_neutral_env(
-        scene=scene,
-        articulations=spec.articulations,
-        profiles=profiles,
-        controls=controls,
-        observations=observations,
-        decimation=_config_int(env_cfg.get("decimation", 4)),
-        sim_dt=_config_float(env_cfg.get("sim_dt", 0.005)),
-        num_envs=num_envs,
-        pd_gains=_pd_gains_for_controls(controls, actuation_plans),
-        action_groups=action_groups,
-        control_plan=control_plan,
-    )
 
 
 def _build_sampler_parts(
@@ -291,25 +209,6 @@ def _build_sampler_parts(
     }
 
 
-def _build_sampler_bundle(
-    spec: RunConfig,
-    cfg: dict[str, JsonValue],
-    env: RunEnv,
-    num_envs: int,
-    device: str,
-    policy_dt: float | None,
-    adapter: Adapter,
-) -> _EnvBundle:
-    """Build the command sampler + language generator around a live env."""
-    parts = _build_sampler_parts(spec, cfg, num_envs, device, policy_dt, adapter)
-    return {"env": env, **parts}
-
-
-def _reject_component_unsupported(cfg: dict[str, JsonValue], *, spec: RunConfig) -> None:
-    """Fail fast for features the neutral component path does not serve in N1."""
-    _reject_neutral_unsupported(cfg, spec=spec)
-
-
 def _build_component_env(
     spec: RunConfig,
     cfg: dict[str, JsonValue],
@@ -317,6 +216,7 @@ def _build_component_env(
     *,
     device: str,
     num_envs: int,
+    backend_name: str,
     profiles: Mapping[str, RobotProfile],
     observations: ObservationConfig | None,
     controls: Sequence[ControlRuntime] | None,
@@ -326,11 +226,15 @@ def _build_component_env(
 ) -> _ComponentEnvBundle:
     """Compose the neutral backend and the observation/reset build facts."""
     from unigym.backends.compose import build_backend
-    from unigym.env.obs import ObservationConfig as _ObservationConfig
-    from unigym.env.obs import build_observation_schema
+    from unigym.observation import ObservationConfig as _ObservationConfig
+    from unigym.observation import build_observation_schema
     from unigym.scenes.providers import build_scene_from_provider
 
-    del device
+    del device, action_groups
+    from unigym.registration import RegistrationPhase, at_least_phase
+
+    at_least_phase(RegistrationPhase.BACKEND_BUILD)
+    materialize_pack_actuators(spec.pack_runtime, backend_name)
     if controls is None or not controls:
         raise NotImplementedError(
             "the mujoco component path requires explicit control runtimes"
@@ -400,55 +304,3 @@ def _build_component_env(
         "schema": schema,
         **parts,
     }
-
-def _build_env_and_sampler(
-    spec: RunConfig,
-    cfg: dict[str, JsonValue],
-    env_cfg: dict[str, JsonValue],
-    runtime: BackendRuntime,
-    device: str,
-    num_envs: int,
-    profile: RobotProfile,
-    adapter: Adapter,
-    policy_dt: float | None = None,
-    controls: Sequence[ControlRuntime] | None = None,
-    profiles: Mapping[str, RobotProfile] | None = None,
-    actuation_plans: Mapping[str, tuple[ResolvedActuationGroup, ...]] | None = None,
-    observations: ObservationConfig | None = None,
-    action_groups: Sequence[OrderedActionGroup] = (),
-    control_plan: ControlSet | None = None,
-) -> _EnvBundle:
-    """Step 3: env compile + sampler/language wiring."""
-    from unigym.registration import RegistrationPhase, at_least_phase
-
-    at_least_phase(RegistrationPhase.BACKEND_BUILD)
-    if runtime.spec.name != "mujoco":
-        raise NotImplementedError(
-            f"env backend {runtime.spec.name!r} has no neutral build path; "
-            "only 'mujoco' is a canonical backend"
-        )
-    materialize_pack_actuators(spec.pack_runtime, runtime.spec.name)
-    _reject_neutral_unsupported(cfg, spec=spec)
-    env = _build_neutral_mujoco(
-        spec,
-        cfg,
-        env_cfg,
-        device,
-        num_envs,
-        profile,
-        profiles or {},
-        controls,
-        actuation_plans,
-        observations,
-        action_groups,
-        control_plan,
-    )
-    return _build_sampler_bundle(
-        spec,
-        cfg,
-        env,
-        num_envs,
-        device,
-        policy_dt,
-        adapter,
-    )

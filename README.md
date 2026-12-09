@@ -9,7 +9,7 @@
 **Neutral robot simulation with one explicit contract.**
 
 Define robots, scenes, actions and runs once. The N1 core executes them on
-MuJoCo through the neutral `NeutralEnv` adapter, with explicit configuration
+MuJoCo through the neutral `Backend` and component pipeline, with explicit configuration
 and no hidden backend aliases.
 
 [Quickstart](#quickstart) · [Packages](https://github.com/unsigned123/unigym-packages) · [Backends](#backends) · [Documentation](#documentation) · [Examples](https://github.com/unsigned123/unigym/tree/main/examples)
@@ -62,8 +62,8 @@ Next steps:
 ## Why UniGym
 
 - **One explicit contract.**
-  Define robot, scene, action and run behavior once; the N1 neutral adapter
-  serves the MuJoCo path without hidden fallbacks.
+  Define robot, scene, action and run behavior once; the N1 neutral backend
+  and component pipeline serve the MuJoCo path without hidden fallbacks.
 
 - **Explicit and inspectable.**
   Packs, resources and run configuration are explicit. `unigym pack show`
@@ -98,7 +98,7 @@ The core stays framework-only; packages depend on a compatible core version.
 
 | Backend | Install | Status |
 |---|---|---|
-| `mujoco` | base install | Supported, CPU (`NeutralEnv`) |
+| `mujoco` | base install | Supported, CPU (`Backend`) |
 
 The N1 core is asset-agnostic: use your own MJCF, or load assets from an
 explicit pack. MuJoCo Warp and Isaac Lab backends were removed from this line;
@@ -119,7 +119,7 @@ Version `1.0.0` will mark the stable contract.
 
 What works today:
 
-- The MuJoCo `NeutralEnv` backend path on CPU
+- The MuJoCo `Backend` and component-runner path on CPU
 - Explicit pack discovery, inspection and activation
 - Manual adapter, external runner and config-driven runs
 - Observation, action, runner and evaluation contracts

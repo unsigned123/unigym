@@ -7,7 +7,7 @@ from dataclasses import fields
 
 import torch
 
-from unigym.env.obs import (
+from unigym.observation import (
     ObservationConfig,
     ObservationRegistry,
     ObservationSchema,

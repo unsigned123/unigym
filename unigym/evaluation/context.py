@@ -21,7 +21,7 @@ import numpy as np
 import torch
 
 from .._typing import JsonValue
-from ..env.obs import ObsSnapshot
+from ..observation import ObsSnapshot
 from ..runtime.controllers import (
     ArticulationRuntime,
     ControlKey,

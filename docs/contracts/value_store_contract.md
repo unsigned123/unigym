@@ -232,17 +232,17 @@ before `_build_sinks` and before `_build_bridge_and_wiring`:
 
 - `_build_sinks` receives `values.publisher("sink")` as `SinkContext.values`;
 - the store is owned by the sync runner as `Run.runner.values`;
-- `sampler.bind_env(env)` and `sampler.bind_values(values)` run once at the
-  live-instance construction seam, before any runner exists;
+- `sampler.bind_values(values)` runs once at the live-instance construction
+  seam, before any runner exists;
 - the runner publishes the explicitly selected observations each tick through
   `values.publisher("observation")`.
 
 A custom sink must not expose the store again as a second provider.
 
-Direct `SyncRunner` construction may pass `values=None`; it then creates no
-store and every step boundary carries an empty `StepValues`.  A `Run`
-constructs exactly one runner kind, so there is no later runner selection that
-could rebind the store.
+Direct `ComponentRunner` construction may pass `values=None`; it then creates
+its own store for the backend's `num_envs`.  A `Run` constructs exactly one
+runner kind, so there is no later runner selection that could rebind the
+store.
 
 ## Selected observation publication
 

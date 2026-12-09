@@ -183,7 +183,6 @@ tests/
 │   ├── commands/
 │   ├── contact_contract/
 │   ├── core/
-│   ├── env/
 │   ├── evaluation/              # read-only live evaluation context
 │   ├── initializers/
 │   ├── packs/
@@ -208,7 +207,7 @@ unigym/runtime/actions.py        -> tests/unit/runtime/test_action_spec.py
 unigym/runtime/controllers.py    -> tests/unit/runtime/test_controllers.py
 unigym/terminations/articulation.py
                                   -> tests/unit/terminations/test_articulation.py
-unigym/env/neutral.py            -> tests/unit/env/test_neutral_env.py
+unigym/observation/__init__.py    -> tests/unit/core/test_obs_atomic.py
 unigym/backends/mujoco/scene.py  -> tests/backends/mujoco/test_builder.py
 ```
 
@@ -254,7 +253,6 @@ Applied once by `tests/_support/markers.py`, called from the root
 | `domain_initializers` | `tests/unit/initializers/**` |
 | `domain_evaluation` | `tests/unit/evaluation/**` |
 | `domain_packs` | `tests/unit/packs/**` (stored pack model and pack-set index) |
-| `domain_env` | `tests/unit/env/**` |
 | `backend_agnostic` | no specific backend |
 | `backend_mujoco` | `tests/backends/mujoco/**` or conformance fixture |
 | `fast` | smoke/unit/contract/meta without resource markers |

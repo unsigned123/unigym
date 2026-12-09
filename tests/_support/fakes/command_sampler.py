@@ -34,9 +34,6 @@ class RecordingSampler(CommandSampler):
         self.value_views: list[ValueView] = []
         self.episode_calls: list = []
 
-    def bind_env(self, env) -> None:
-        self.bound_envs.append(env)
-
     def bind_values(self, values: ValueView) -> None:
         self.value_views.append(values)
 

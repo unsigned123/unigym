@@ -2,7 +2,7 @@
 
 The sink is built by a factory outside core code, injected by API and by config,
 and sees the full runner lifecycle.  The manual adapter has no policy forward,
-so the loop drives the output-owning ``SyncRunner`` through its explicit
+so the loop drives the output-owning ``ComponentRunner`` through its explicit
 ``tick(actions_override=...)`` hook, never a hand-rolled simulation.
 """
 

@@ -10,7 +10,7 @@ import torch
 from unigym.components.action import ControlActionComponent
 from unigym.components.base import RunnerContext
 from unigym.components.observation import BackendObservationComponent
-from unigym.env.obs import ObservationConfig, build_observation_schema
+from unigym.observation import ObservationConfig, build_observation_schema
 from unigym.runtime.actions import NamedAction
 from unigym.runtime.controllers import ControlRuntime
 from unigym.values import ValueStore

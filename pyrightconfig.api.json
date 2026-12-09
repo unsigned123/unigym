@@ -7,7 +7,7 @@
     "unigym/runtime/actions.py",
     "unigym/adapters/base.py",
     "unigym/scenes/articulation.py",
-    "unigym/env/backends/base.py"
+    "unigym/components/base.py"
   ],
   "reportUnknownParameterType": "error",
   "reportUnknownArgumentType": "error",

@@ -41,7 +41,6 @@ from unigym.runtime.controls import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing-only
-    from unigym.env.backends.base import EnvBackend
     from unigym.robots.base import RobotProfile
     from unigym.scenes.articulation import (
         ArticulationConfig,
@@ -59,15 +58,12 @@ __all__ = [
     "ResolvedControl",
     "ControlSet",
     "articulation_facts",
-    "body_control_for",
-    "body_controls",
     "build_control_plan",
     "build_control_runtimes",
     "control_key",
     "control_rows",
     "controls_by_key",
     "drive_for_target_laws",
-    "single_articulation_runtime",
     "strategy_for_drive",
     "validate_action_coverage",
     "validate_policy_bindings",
@@ -803,14 +799,6 @@ def build_control_runtimes(
     return out
 
 
-def single_articulation_runtime(env: EnvBackend) -> ArticulationRuntime:
-    """The one articulation runtime (a cardinality fact, no primary rank)."""
-    arts: Mapping[str, ArticulationRuntime] = getattr(env, "articulations", None) or {}
-    if len(arts) != 1:
-        raise RuntimeError(f"expected exactly one articulation, found {sorted(arts)}")
-    return next(iter(arts.values()))
-
-
 def control_rows(
     controls: Mapping[tuple[str, str], ControlRuntime] | Sequence[ControlRuntime] | None,
 ) -> list[ControlRuntime]:
@@ -820,20 +808,3 @@ def control_rows(
     if isinstance(controls, Mapping):
         return list(controls.values())
     return list(controls)
-
-
-def body_controls(env: EnvBackend) -> list[ControlRuntime]:
-    """The explicit body control groups (one per articulation)."""
-    return [c for c in (env.controls or {}).values() if c.role == "body"]
-
-
-def body_control_for(env: EnvBackend, articulation: str) -> ControlRuntime:
-    """The explicit body control group of one articulation (or its first)."""
-    controls = list((env.controls or {}).values())
-    for control in controls:
-        if control.articulation == articulation and control.role == "body":
-            return control
-    for control in controls:
-        if control.articulation == articulation:
-            return control
-    raise RuntimeError(f"articulation {articulation!r} has no control group")

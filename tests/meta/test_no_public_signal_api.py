@@ -27,7 +27,7 @@ _CONSUMERS = (
     "unigym.evaluation.step",
     "unigym.commands.base",
     "unigym.values",
-    "unigym.env.obs",
+    "unigym.observation",
 )
 
 #: Drop stale editable-install mappings (for example a shared venv pointing at

@@ -17,7 +17,7 @@ from unigym.runtime.actions import (
     OrderedActionConfig,
     PolicyBinding,
 )
-from unigym.runtime.controllers import ControlRuntime, body_controls
+from unigym.runtime.controllers import ControlRuntime
 
 
 def _binding(groups, adapter="a", control_dt=None):
@@ -57,15 +57,6 @@ def _spec(*groups):
             _binding(((group.articulation, group.name),), adapter="a") for group in groups
         ),
     )
-
-
-def test_body_role_selects_the_body_row_not_the_name():
-    """Body selection uses the explicit role, not articulation-name equality."""
-    body = _runtime("legs", "body")
-    aux = _runtime("arm", "aux")
-    env = SimpleNamespace(controls={("arm", "legs"): body, ("arm", "arm"): aux})
-
-    assert body_controls(env) == [body]
 
 
 def test_build_adapter_groups_partitions_policies_by_identity():

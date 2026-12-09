@@ -5,14 +5,10 @@ from __future__ import annotations
 from argparse import Namespace
 
 import pytest
-import torch
 
-from tests._support.fakes.backend import FakeBackend
 from unigym.errors import ConfigError
 from unigym.terminations.config import build_core_termination_group
 from unigym.run.spec import build_spec
-from unigym.runner.external import ExternalRunner
-from unigym.runtime.actions import NamedAction
 
 
 def _group(spec):
@@ -87,31 +83,6 @@ def test_external_mode_builds_an_empty_termination_group(terminations):
     assert spec.termination_mode == "external"
     assert spec.runner == {"auto_reset": False, "reset_on_termination": False}
     assert len(_group(spec)) == 0
-
-
-def test_external_mode_core_step_has_no_termination_evaluation():
-    """The external driver owns termination: the mode has no core group and None."""
-    spec = build_spec(_external_cfg(), _args())
-    term_group = _group(spec)
-    env = FakeBackend()
-    try:
-        runner = ExternalRunner(env)
-        result = runner.step(
-            (
-                NamedAction(
-                    articulation="arm",
-                    values=torch.zeros(1, 1),
-                    joint_names=("shoulder",),
-                    kind="position",
-                ),
-            )
-        )
-
-        assert len(term_group) == 0
-        assert result.terminated is None
-        assert runner.ticks_done == 1
-    finally:
-        env.close()
 
 
 @pytest.mark.parametrize(

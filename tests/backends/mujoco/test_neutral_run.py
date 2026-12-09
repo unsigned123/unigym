@@ -1,4 +1,4 @@
-"""The MuJoCo run composition builds a NeutralEnv over the declared scene."""
+"""The MuJoCo run composition builds the neutral backend over the declared scene."""
 
 from __future__ import annotations
 

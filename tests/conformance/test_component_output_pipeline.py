@@ -17,7 +17,7 @@ from unigym.components.output import (
     ACTION_RAW_VALUE,
     CollectOutputComponent,
 )
-from unigym.env.obs import ObservationConfig, build_observation_schema
+from unigym.observation import ObservationConfig, build_observation_schema
 from unigym.io.writer import ShardWriter
 from unigym.logger import DataCollectLogger
 from unigym.runtime.actions import NamedAction, OrderedActionGroup

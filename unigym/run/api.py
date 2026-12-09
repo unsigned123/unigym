@@ -22,11 +22,10 @@ Three construction forms share the ONE ``build_spec`` -> ``build_live`` path
 
 The live and static surfaces are deliberately separate:
 
-* ``run.env`` -- the live engine owner (sync: the neutral ``Backend``;
-  external: the legacy env adapter until that cutover);
-* ``run.backend`` -- the neutral ``Backend`` for a sync run;
+* ``run.env`` -- the live engine owner (the neutral ``Backend``);
+* ``run.backend`` -- the same neutral ``Backend``;
 * ``run.runner`` -- the active runner object for the construction kind
-  (sync: component pipeline; external: caller-driven clock only);
+  (sync: component pipeline; external: caller-driven component loop);
 """
 
 from __future__ import annotations
@@ -65,11 +64,10 @@ if TYPE_CHECKING:
 
     from unigym.backend_contract import Backend
     from unigym.core.identity import RunIdentity
-    from unigym.env.backends.base import EnvBackend
     from unigym.packs.loader import PackLoader
     from unigym.robots.base import RobotProfile
     from unigym.run._spec.inputs import _FromConfigKwargs
-    from unigym.runner.base import ComponentStepResult, Runner, StepResult
+    from unigym.runner.base import ComponentStepResult, Runner
     from unigym.runner.sync_config import SyncConfig
     from unigym.runtime.actions import NamedAction, OrderedActionConfig, PolicyBinding
     from unigym.runtime.bridge import Bridge
@@ -124,7 +122,7 @@ class Run:
             env steps with no output stack).
         world: A :class:`unigym.world.World` declaration.
         observations: The run's ``observations:`` declaration mapping (or an
-            :class:`~unigym.env.obs.ObservationConfig`).
+            :class:`~unigym.observation.ObservationConfig`).
         adapter: ``None`` (ManualAdapter) / a registered adapter name.
         robot: A complete :class:`~unigym.robots.base.RobotProfile`, a
             registered robot name, or a robot declaration mapping
@@ -215,7 +213,7 @@ class Run:
 
                 raise ConfigError(
                     f"Run({removed}=...) was removed in N1; the MuJoCo "
-                    "NeutralEnv path serves no world_base or camera surface"
+                    "component path serves no world_base or camera surface"
                 )
         if cfg is None and world is None:
             from unigym.errors import ConfigError
@@ -303,7 +301,7 @@ class Run:
         )
         self._spec: RunConfig | None = None
         self._sync_config: SyncConfig | None = None
-        self._env: Backend | EnvBackend | None = None
+        self._env: Backend | None = None
         self._runner: Runner | None = None
         self._identity: RunIdentity | None = None
         self._bridge: Bridge | None = None
@@ -614,13 +612,8 @@ class Run:
         return spec
 
     @property
-    def env(self) -> Backend | EnvBackend:
-        """The live engine owner (builds on first access).
-
-        A sync run exposes the neutral :class:`Backend`; the legacy external
-        path still exposes its ``EnvBackend`` adapter until the external
-        runner cutover.
-        """
+    def env(self) -> Backend:
+        """The live engine owner (builds on first access)."""
         if self._env is None:
             self.build()
         env = self._env
@@ -630,16 +623,8 @@ class Run:
 
     @property
     def backend(self) -> Backend:
-        """The neutral backend of a sync run (builds on first access)."""
-        from unigym.backend_contract import Backend
-
-        env = self.env
-        if not isinstance(env, Backend):
-            raise RuntimeError(
-                "the external runner still owns the legacy env adapter; "
-                "runner='sync' exposes Run.backend"
-            )
-        return env
+        """The neutral backend of the run (builds on first access)."""
+        return self.env
 
     @property
     def runner(self) -> Runner:
@@ -669,11 +654,11 @@ class Run:
     # ------------------------------------------------------------------ #
     # live faces
     # ------------------------------------------------------------------ #
-    def reset(self, env_ids: Sequence[int] | None = None) -> StepResult | ComponentStepResult:
+    def reset(self, env_ids: Sequence[int] | None = None) -> ComponentStepResult:
         """Reset the named envs (all when *None*) via the active runner.
 
         Returns:
-            The runner's :class:`~unigym.runner.base.StepResult`.
+            The runner's :class:`~unigym.runner.base.ComponentStepResult`.
         """
         return self.runner.reset(env_ids)
 
@@ -681,12 +666,12 @@ class Run:
         self,
         actions: Sequence[NamedAction] | None = None,
         command: torch.Tensor | None = None,
-    ) -> StepResult | ComponentStepResult:
-        """Advance one tick and return its step result.
+    ) -> ComponentStepResult:
+        """Advance one tick and return its values-centric step result.
 
-        The external driver requires ``actions`` and forwards ``command`` to
-        ``env.step``; the sync runner reads its command from the adapter and
-        rejects a caller-supplied ``command``.
+        The external driver requires ``actions`` and supplies ``command`` to
+        the action owner's override hook; the sync runner reads its command
+        from the adapter/sampler and rejects a caller-supplied ``command``.
 
         Args:
             actions: ``Sequence[NamedAction]`` for this tick.  Required for
@@ -718,8 +703,8 @@ class Run:
             return runner.tick()
         return runner.tick(actions_override=actions)
 
-    def steps(self, n: int | None = None) -> Iterator[StepResult | ComponentStepResult]:
-        """Yield ``StepResult`` objects for *n* ticks (remaining by default).
+    def steps(self, n: int | None = None) -> Iterator[ComponentStepResult]:
+        """Yield ``ComponentStepResult`` objects for *n* ticks (remaining by default).
 
         Args:
             n: Number of ticks.  ``None`` yields until the spec's

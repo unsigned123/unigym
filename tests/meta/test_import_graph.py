@@ -149,15 +149,15 @@ def test_bindings_and_compose_import_no_engine() -> None:
 
 
 @pytest.mark.subprocess
-def test_runner_sinks_package_is_lazy_and_sync_still_resolves() -> None:
+def test_runner_sinks_package_is_lazy_and_component_runner_still_resolves() -> None:
     """Importing the sinks package does not execute ``runner.sync``."""
     code = (
         "import sys\n"
         "import unigym.runner.sinks\n"
         "assert 'unigym.runner.sync' not in sys.modules\n"
         "assert 'unigym.runner.sinks.collect' not in sys.modules\n"
-        "from unigym.runner import SyncRunner\n"
-        "assert SyncRunner.__name__ == 'SyncRunner'\n"
+        "from unigym.runner import ComponentRunner\n"
+        "assert ComponentRunner.__name__ == 'ComponentRunner'\n"
     )
     result = _run_python(code)
     assert result.returncode == 0, result.stderr
@@ -188,6 +188,21 @@ def test_run_spec_imports_neither_runner_nor_the_sink_protocol() -> None:
     )
     result = _run_python(code)
     assert result.returncode == 0, result.stderr
+
+
+def test_removed_env_backend_layer_is_not_importable() -> None:
+    """The EnvBackend/NeutralEnv layer is deleted, not aliased or shimmed."""
+    import importlib
+
+    for name in (
+        "unigym.env",
+        "unigym.env.neutral",
+        "unigym.env.obs",
+        "unigym.env.backends",
+        "unigym.env.backends.base",
+    ):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(name)
 
 
 def test_registry_facade_is_removed() -> None:

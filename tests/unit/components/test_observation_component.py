@@ -15,7 +15,7 @@ from unigym.components.observation import (
     BackendObservationComponent,
     ObservationComponent,
 )
-from unigym.env.obs import (
+from unigym.observation import (
     ObsConfigError,
     ObservationConfig,
     ObservationSchema,

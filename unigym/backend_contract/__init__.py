@@ -6,9 +6,8 @@ exposes immutable capability/settings plus pure scene, articulation and prop
 descriptors.  It has no observation, query, policy-timing or reset-selection
 concept.
 
-Importing this package must load neither a physics engine nor torch.  The older
-``unigym.env.backends`` contract stays live until the runner is cut over; new
-code imports from here.
+Importing this package must load neither a physics engine nor torch.  New code
+imports from here.
 """
 
 from __future__ import annotations

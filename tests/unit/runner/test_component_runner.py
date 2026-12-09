@@ -157,7 +157,13 @@ class _OverrideProbe(_Probe):
     def before_substep(self, ctx: RunnerContext) -> None:
         del ctx
 
-    def on_tick_override(self, ctx: RunnerContext, actions: Sequence[NamedAction]) -> None:
+    def on_tick_override(
+        self,
+        ctx: RunnerContext,
+        actions: Sequence[NamedAction],
+        command=None,
+    ) -> None:
+        del command
         self.ticks.append(ctx.tick)
         self.actions.append(tuple(actions))
 

@@ -1,9 +1,9 @@
 """Canonical backend names for the one supported engine.
 
 The retired multi-backend trait vocabulary (layout, camera, contact, director,
-model-edit, query and native-handle traits) was removed with the NeutralEnv
-cutover.  The neutral backend contract owns the capabilities an env actually
-serves; this module only owns the canonical build spelling.
+model-edit, query and native-handle traits) was removed with the component
+cutover.  The neutral backend contract owns the capabilities a backend serves;
+this module only owns the canonical build spelling.
 
 This module is **stdlib-only** and imports no backend module.
 """

@@ -1,6 +1,6 @@
 # Documentation
 
-N1 status: the supported runtime is the MuJoCo `NeutralEnv` path only.
+N1 status: the supported runtime is the MuJoCo `Backend` component pipeline only.
 The retired model-edit, runtime-query, native-handle, contact-manager and
 watcher contracts were removed with their runtime surfaces; stale documents
 for those features are deleted rather than kept as misleading history.
@@ -30,7 +30,7 @@ Process documents:
 - [Backend contract (v1)](contracts/backend_contract.md) - the neutral,
   engine-free `unigym.backend_contract` package: explicit typed read/write
   methods, capability bools, dtype/frame/order/stale/reset rules and the
-  `NeutralEnv` layer above it.
+  component runner and built-in components above it.
 - [Report templates](templates/) - design brief, completion, review and blocked
   reports.
 
@@ -43,4 +43,4 @@ Usage documents:
 - [World and `World.flat()`](world.md) - World/EnvSpec ownership, the inline
   flat-ground declaration and the removed `world_base` surface.
 - [State-write contract](state_write_contract.md) - world-frame, wxyz,
-  name-addressed root/joint writes and settle ordering on `NeutralEnv`.
+  name-addressed root/joint writes and lifecycle ordering on `Backend`.

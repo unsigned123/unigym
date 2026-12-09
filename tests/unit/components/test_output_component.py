@@ -22,7 +22,7 @@ from unigym.components.output import (
     FanOutOutputComponent,
 )
 from unigym.adapters.base import Adapter, AdapterEnv
-from unigym.env.obs import ObsSnapshot
+from unigym.observation import ObsSnapshot
 from unigym.io.writer import ShardWriter
 from unigym.language.base import LanguageGenerator
 from unigym.logger import DataCollectLogger

@@ -655,8 +655,6 @@ def test_action_routing_source_has_no_action_specific_face_terminology():
     root = Path(__file__).resolve().parents[3]
     files = (
         "unigym/runtime/controllers.py",
-        "unigym/env/backends/base.py",
-        "unigym/run/_build/_shared.py",
         "unigym/run/_build/robot.py",
         "unigym/run/_build/env.py",
         "unigym/run/_build/output.py",

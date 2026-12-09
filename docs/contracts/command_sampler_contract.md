@@ -15,7 +15,6 @@ episode-to-episode feedback) itself.  Core does not define a `phase`,
 class CommandSampler(ABC):
     def reset(self, env_ids=None) -> torch.Tensor: ...
     def update(self, step_dt: float, cmd: torch.Tensor) -> torch.Tensor: ...
-    def bind_env(self, env: EnvBackend) -> None: ...
     def bind_values(self, values: ValueView) -> None: ...
     def on_episode_end(self, env_ids, results) -> None: ...
 ```
@@ -24,15 +23,8 @@ class CommandSampler(ABC):
 
 ## Lifecycle
 
-- `bind_env(env)` is called exactly once by `build_live` (the one
-  live-instance construction seam) after the env and sampler exist and before
-  the sync runner exists.  `SyncRunner` never binds.  A `Run` is constructed
-  with exactly one runner kind (`runner="sync"` or `runner="external"`), so
-  there is no later runner selection that could rebind.  The binding is never
-  serialized.  The env is a read-only view (`env.obs`, `env.num_envs`,
-  `env.device`).
-- `bind_values(values)` is called exactly once immediately after `bind_env`, at
-  the same build seam and before any runner exists.  The argument is the run's
+- `bind_values(values)` is called exactly once at the live-instance build
+  seam, before any runner exists.  The argument is the run's
   live read-only `ValueView` (`docs/contracts/value_store_contract.md`).  The
   default is a no-op; a sampler that consumes values stores the view and
   interprets names and dtypes itself.  Core never maps a value to a command.

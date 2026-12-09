@@ -3,7 +3,7 @@
 The component runs in the ``after_step`` phase with ``priority = 1000`` so the
 observation values are published before output components read them.  It reads
 only through :class:`~unigym.backend_contract.Backend` and maintains the
-existing typed :class:`~unigym.env.obs.ObservationRegistry` semantics for the
+existing typed :class:`~unigym.observation.ObservationRegistry` semantics for the
 N1 robot/base leaves plus the selected ``command``/``prev_action`` slots.
 
 Only explicitly selected ``observations.values`` are published, under
@@ -25,7 +25,7 @@ import torch
 from unigym.backend_contract import BackendArticulation
 from unigym.components.base import ComponentPhase, RunnerContext
 from unigym.core import quat
-from unigym.env.obs import (
+from unigym.observation import (
     ObservationConfig,
     ObservationRegistry,
     ObservationSchema,

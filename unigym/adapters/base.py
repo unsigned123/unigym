@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 import torch
 
-from ..env.obs import ObservationRegistry, ObsSnapshot
+from ..observation import ObservationRegistry, ObsSnapshot
 from ..runtime.actions import NamedAction
 
 

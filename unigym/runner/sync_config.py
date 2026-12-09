@@ -1,4 +1,4 @@
-"""SyncRunner build configuration: output, replay and sink declarations.
+"""Sync build configuration: output, replay and sink declarations.
 
 The sync runner owns everything a run writes.  This module is the single
 owner of the ``sink:`` / ``sinks:`` grammar, the ``output_root`` /
@@ -8,7 +8,7 @@ config data and its CLI namespace; it never imports a
 :class:`~unigym.run.spec.RunConfig` builder at runtime.
 
 ``SyncConfig`` is immutable build-boundary data.  It is not stored on
-``SyncRunner``: the build consumes it, constructs the resources it names and
+the runner: the build consumes it, constructs the resources it names and
 ``Run`` drops it after a successful build.
 """
 

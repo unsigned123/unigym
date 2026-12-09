@@ -1,5 +1,5 @@
 # ruff: noqa: D102
-"""Typed, config-declared observation system owned by the environment.
+"""Typed, config-declared observation system owned by the observation component.
 
 The run config declares the observation sources once::
 
@@ -12,9 +12,9 @@ The run config declares the observation sources once::
       command: true
       prev_action: true
 
-The environment then publishes exactly those sources through an
-:class:`ObservationRegistry` (``env.obs``).  Adapters and tasks read typed
-views (``env.obs.robot("go2").joint_pos``) and never string-index a cache.
+The observation component publishes exactly those sources through an
+:class:`ObservationRegistry`.  Adapters and tasks read typed views
+(``registry.robot("go2").joint_pos``) and never string-index a cache.
 Canonical artifact keys (``articulation/...``, ``contact/...``,
 ``object/...``, ``site/...``) exist only at the serializer/meta boundary.
 
@@ -926,7 +926,7 @@ class ObsSnapshot:
 # registry
 # --------------------------------------------------------------------------- #
 class ObservationRegistry:
-    """The environment-owned observation registry (``env.obs``)."""
+    """The observation component's typed registry."""
 
     def __init__(
         self,

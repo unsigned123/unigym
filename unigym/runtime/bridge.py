@@ -27,7 +27,7 @@ is born PAUSED so the engine parks at the FIRST step boundary.
 Foreground/backstage decoupling for long collection runs
 (docs/contracts/runtime_contract.md is the contract twin of this module):
 
-* The main thread (the SyncRunner step loop) is the ONLY sim visitor.
+* The main thread (the component runner step loop) is the ONLY sim visitor.
   The Bridge mounts as a Sink (via FanOutSink, zero engine changes); every
   step ``on_step -> tick``:
     ① status block seqlock write

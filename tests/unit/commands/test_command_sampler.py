@@ -48,10 +48,9 @@ class _SubscribingSampler(_ConstantSampler):
 
 
 def test_command_sampler_lifecycle_hooks_default_to_no_ops():
-    """bind_env and on_episode_end are optional no-ops for built-in samplers."""
+    """on_episode_end is an optional no-op for built-in samplers."""
     sampler = _ConstantSampler()
 
-    assert sampler.bind_env(object()) is None
     assert sampler.on_episode_end(torch.tensor([0]), {}) is None
 
 

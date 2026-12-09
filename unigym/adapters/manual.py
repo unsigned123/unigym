@@ -71,7 +71,7 @@ class ManualAdapter(Adapter):
         """Never legal: ExternalRunner passes actions straight through."""
         raise RuntimeError(
             "ManualAdapter.act must never be called; drive "
-            "ExternalRunner.step(actions) / SyncRunner.tick(actions_override) "
+            "ExternalRunner.step(actions) / ComponentRunner.tick(actions_override) "
             "instead"
         )
 
@@ -79,14 +79,14 @@ class ManualAdapter(Adapter):
         """Never legal: external drivers bypass adapter postprocessing.
 
         The contract is explicit action sequences handed straight to
-        ``ExternalRunner.step`` / ``SyncRunner.tick(actions_override=...)``;
+        ``ExternalRunner.step`` / ``ComponentRunner.tick(actions_override=...)``;
         silently returning a tensor where the base promises named joint
         batches would hide a caller bug.
         """
         raise NotImplementedError(
             "ManualAdapter.postprocess_action must never be called; pass a "
             "sequence of NamedAction to ExternalRunner.step(actions) / "
-            "SyncRunner.tick(actions_override) instead"
+            "ComponentRunner.tick(actions_override) instead"
         )
 
     def on_reset(self, env_ids) -> None:

@@ -638,7 +638,7 @@ is the run-level spawn authority; when it is absent, an explicit
 fallback is `0.0`.
 
 Contact groups, runtime props and runtime contact sensors are not
-served by the N1 MuJoCo `NeutralEnv` path.  A config that declares `contacts:`
+served by the N1 MuJoCo component path.  A config that declares `contacts:`
 or `objects:` fails fast with a teaching error; there is no contact-manager
 compatibility surface.
 
@@ -1103,7 +1103,7 @@ command:
 - a bad reference, a non-callable target or a wrong return type fails at build
   with a teaching error.
 
-The custom sampler receives the live env once through `bind_env` and
+The custom sampler receives the run value view through `bind_values` and
 completed-episode results through `on_episode_end`; both hooks are documented
 in `contracts/command_sampler_contract.md`.
 

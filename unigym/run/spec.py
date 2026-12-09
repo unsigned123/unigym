@@ -31,7 +31,7 @@ from unigym._typing import (
 from unigym.capabilities.specs import backend_spec, validate_backend_options
 from unigym.capabilities.traits import CANONICAL_BACKENDS, known_backends
 from unigym.core.paths import expand_placeholders
-from unigym.env.obs import ObservationConfig, ObsConfigError
+from unigym.observation import ObservationConfig, ObsConfigError
 from unigym.runtime.actions import (
     OrderedActionConfig,
     PolicyBinding,
@@ -783,7 +783,7 @@ def build_spec(
     # reset policy (docs/contracts/runner_contract.md §5): a backend-owned due
     # mask drives the reset; reset_on_termination merges terminated rows.
     # runner.reset_mask_fn is a reserved key (not deserialized here; inject via
-    # SyncRunner).
+    # component runner).
     runner_cfg = _require_config(cfg.get("runner") or {}, "runner")
     termination_mode = _parse_termination_mode(cfg, runner_cfg, args.config)
     _reject_removed_episode_clock(env_cfg, args.config)

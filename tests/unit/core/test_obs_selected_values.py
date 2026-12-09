@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from unigym.env.obs import (
+from unigym.observation import (
     ObsConfigError,
     ObservationConfig,
     ObservationRegistry,

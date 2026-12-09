@@ -411,7 +411,7 @@ def test_run_step_external_requires_actions_and_has_no_steps_loop(tmp_path: Path
             run.step()
         result = run.step((NamedAction.zeros(1, "tiny", _JOINTS, "position"),))
         assert result.t == 0
-        assert result.terminated is None
+        assert result.reset_env_ids == ()
         with pytest.raises(RuntimeError, match="Run.step"):
             next(run.steps())
     finally:

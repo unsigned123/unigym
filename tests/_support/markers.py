@@ -43,7 +43,6 @@ UNIT_DOMAIN_MARKERS: dict[str, str] = {
     "initializers": "domain_initializers",
     "evaluation": "domain_evaluation",
     "packs": "domain_packs",
-    "env": "domain_env",
 }
 
 BACKEND_MARKERS: dict[str, str] = {

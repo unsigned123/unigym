@@ -5,7 +5,7 @@ The component is the migration port of
 phase with ``priority = 0`` (lower than ``ObservationComponent`` so the
 observation values it reads are fresh) and consumes only the run-scoped
 ``ValueStore`` plus the build-owned output resources passed at construction.  It
-never sees an ``Env``, ``EnvBackend``, ``Adapter`` action plan or observation
+never sees an ``Env``, adapter action plan or observation
 plan at runtime, and it never writes the backend, resets, steps, terminates or
 decides a reset.
 

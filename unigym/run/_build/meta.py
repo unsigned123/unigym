@@ -16,7 +16,6 @@ from unigym.actuators.ir import validate_drive_law_matrix
 from unigym.assets.plan import build_asset_plan
 from unigym.backends.compose import backend_runtime
 from unigym.core.identity import build_run_identity, initializer_reset_seed
-from unigym.env.backends.base import assert_run_env_ownership
 from unigym.logger import DataCollectLogger
 from unigym.run._config import (
     _config_float,
@@ -40,7 +39,7 @@ from unigym.runtime.controllers import (
 from unigym.terminations.config import build_core_termination_group
 
 from .bridge import _build_bridge_and_wiring
-from .env import _build_component_env, _build_env_and_sampler, _pd_gains_for_controls
+from .env import _build_component_env, _pd_gains_for_controls
 from .output import _build_sinks
 from .robot import build_robot_setup
 
@@ -49,8 +48,9 @@ if TYPE_CHECKING:
     from unigym.backend_contract import Backend
     from unigym.backends.compose import BackendRuntime
     from unigym.commands.base import CommandSampler
+    from unigym.components.observation import BackendObservationComponent
     from unigym.core.identity import RunIdentity
-    from unigym.env.obs import ObservationConfig, ObservationSchema
+    from unigym.observation import ObservationConfig, ObservationSchema
     from unigym.io.writer import ShardWriter
     from unigym.language.base import LanguageGenerator
     from unigym.packs.loader import PackLoader
@@ -66,7 +66,6 @@ if TYPE_CHECKING:
     from unigym.values import ValueStore
 
     from ..api import Run
-    from ._shared import RunEnv
     from .bridge import _WiringBundle
 
 
@@ -78,7 +77,7 @@ class _LiveRun:
     collect bridge, sink chain or output stack.
     """
 
-    env: Backend | RunEnv
+    env: Backend
     runner: Runner
     bridge: Bridge | None
     out_dir: str | None
@@ -145,8 +144,7 @@ class _PrimaryBuild:
     total_steps: int
     seed: int
     out_dir: str
-    env: RunEnv | None
-    backend: Backend | None
+    backend: Backend
     articulations: Mapping[str, ArticulationRuntime]
     observation_config: ObservationConfig | None
     observation_schema: ObservationSchema | None
@@ -290,7 +288,7 @@ def _build_primary(
     total_steps = spec.total_steps
     # reset policy (docs/contracts/runner_contract.md §5): no clock due exists;
     # reset_on_termination merges terminated rows.  runner.reset_mask_fn is
-    # a reserved key (not deserialized here; inject via SyncRunner).
+    # a reserved key (not deserialized here; inject via the runner).
 
     env_params = env_cfg.get("params")
     scene_provider = isinstance(env_params, dict) and env_params.get("scene_provider") is not None
@@ -307,7 +305,6 @@ def _build_primary(
     robot = build_robot_setup(
         spec, cfg, runtime, device, num_envs, asset_plan
     )
-    profile = robot["profile"]
     profiles = robot["profiles"]
     adapter = robot["adapter"]
     policy_dt = robot["policy_dt"]
@@ -333,62 +330,29 @@ def _build_primary(
         validate_drive_law_matrix(plan, [c for c in control_runtimes if c.articulation == art_name])
     control_plan = build_control_plan(control_runtimes)
     effective_groups = build_effective_action_groups(spec.action_spec, control_runtimes)
-    env: RunEnv | None
-    backend: Backend | None = None
-    articulations: Mapping[str, ArticulationRuntime]
-    observation_config: ObservationConfig
-    observation_schema: ObservationSchema
-    if sections.output_enabled:
-        component_built = _build_component_env(
-            spec,
-            cfg,
-            env_cfg,
-            device=device,
-            num_envs=num_envs,
-            profiles=profiles,
-            observations=spec.observations,
-            controls=control_runtimes,
-            adapter=adapter,
-            policy_dt=policy_dt,
-            action_groups=effective_groups,
-        )
-        env = None
-        backend = component_built["built"].backend
-        articulations = component_built["built"].articulations
-        observation_config = component_built["observations"]
-        observation_schema = component_built["schema"]
-        sampler = component_built["sampler"]
-        command_dim = component_built["command_dim"]
-        resolved_policy_dt = component_built["policy_dt"]
-        language_gen = component_built["language_gen"]
-        lang_interval = component_built["lang_interval"]
-    else:
-        built = _build_env_and_sampler(
-            spec,
-            cfg,
-            env_cfg,
-            runtime,
-            device,
-            num_envs,
-            profile,
-            adapter,
-            policy_dt=policy_dt,
-            controls=control_runtimes,
-            profiles=profiles,
-            actuation_plans=actuation_plans,
-            observations=spec.observations,
-            action_groups=effective_groups,
-            control_plan=control_plan,
-        )
-        env = built["env"]
-        articulations = env.articulations
-        observation_config = env.observations
-        observation_schema = env.obs.schema
-        sampler = built["sampler"]
-        command_dim = built["command_dim"]
-        resolved_policy_dt = built["policy_dt"]
-        language_gen = built["language_gen"]
-        lang_interval = built["lang_interval"]
+    component_built = _build_component_env(
+        spec,
+        cfg,
+        env_cfg,
+        device=device,
+        num_envs=num_envs,
+        backend_name=runtime.spec.name,
+        profiles=profiles,
+        observations=spec.observations,
+        controls=control_runtimes,
+        adapter=adapter,
+        policy_dt=policy_dt,
+        action_groups=effective_groups,
+    )
+    backend = component_built["built"].backend
+    articulations = component_built["built"].articulations
+    observation_config = component_built["observations"]
+    observation_schema = component_built["schema"]
+    sampler = component_built["sampler"]
+    command_dim = component_built["command_dim"]
+    resolved_policy_dt = component_built["policy_dt"]
+    language_gen = component_built["language_gen"]
+    lang_interval = component_built["lang_interval"]
     adapter_groups = build_adapter_groups(spec.policies)
     adapter_joint_targets = build_adapter_joint_targets(
         spec.action_spec,
@@ -408,8 +372,6 @@ def _build_primary(
         if prop_groups:
             owned = tuple(adapter_groups.get(spec.adapter_name, ()))
             adapter_groups[spec.adapter_name] = owned + prop_groups
-    if env is not None:
-        assert_run_env_ownership(env)
     identity = _build_identity(
         spec,
         articulations=articulations,
@@ -419,7 +381,6 @@ def _build_primary(
         seed=seed,
         policy_dt=resolved_policy_dt,
         schema=observation_schema,
-        model_revision=int(getattr(env, "model_revision", 0) or 0),
     )
     return _PrimaryBuild(
         spec=spec,
@@ -433,7 +394,6 @@ def _build_primary(
         total_steps=total_steps,
         seed=seed,
         out_dir=out_dir,
-        env=env,
         backend=backend,
         articulations=articulations,
         observation_config=observation_config,
@@ -570,7 +530,7 @@ def _build_sync_stack(
             ]
         },
         primary.adapter,
-        primary.env,
+        None,
         writer,
         logger,
         primary.language_gen,
@@ -617,24 +577,30 @@ def _build_sync_stack(
     )
 
 
+def _observation_component(primary: _PrimaryBuild) -> BackendObservationComponent:
+    """Build the one observation component shared by the runner paths."""
+    from unigym.components.observation import BackendObservationComponent
+
+    observations = primary.observation_config
+    schema = primary.observation_schema
+    if observations is None or schema is None:
+        raise RuntimeError("the build produced no observation contract")
+    return BackendObservationComponent(
+        observations=observations,
+        schema=schema,
+        num_envs=primary.num_envs,
+        device=primary.device,
+    )
+
+
 def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
     """Construct the one default component runner over the neutral backend."""
-    from unigym.components.observation import BackendObservationComponent
     from unigym.runner.sync import ComponentRunner
 
     from .components import build_component_pipeline
 
     backend = primary.backend
-    if backend is None:
-        raise RuntimeError("the sync component build has no backend")
-    if primary.observation_config is None or primary.observation_schema is None:
-        raise RuntimeError("the sync component build has no observation contract")
-    observation = BackendObservationComponent(
-        observations=primary.observation_config,
-        schema=primary.observation_schema,
-        num_envs=primary.num_envs,
-        device=primary.device,
-    )
+    observation = _observation_component(primary)
     sampler = primary.sampler
     if sampler is not None:
         sampler.bind_values(stack.values)
@@ -673,6 +639,23 @@ def _build_runner(primary: _PrimaryBuild, stack: _SyncStack) -> Runner:
     )
 
 
+def _build_external_runner(primary: _PrimaryBuild) -> Runner:
+    """Construct the caller-driven component runner with no output stack."""
+    from unigym.runner.external import ExternalRunner
+
+    from .components import build_external_pipeline
+
+    pipeline = build_external_pipeline(
+        articulations=primary.articulations,
+        controls=primary.controls,
+        action_groups=primary.effective_groups,
+        observation_component=_observation_component(primary),
+        decimation=primary.decimation,
+        pd_gains=primary.pd_gains,
+    )
+    return ExternalRunner(primary.backend, pipeline)
+
+
 def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
     """Construct every live resource of one run from ``spec`` + ``sync``."""
     from unigym.registration import RegistrationPhase, at_least_phase, seal_runtime
@@ -695,30 +678,23 @@ def build_live(spec: RunConfig, sync: SyncConfig) -> _LiveRun:
     if not sections.output_enabled:
         # External-only build: the caller owns the clock, command, termination
         # and every output.  No sink/writer/logger/values/bridge stack is
-        # allocated, and no collect output dir is created; the env plus one
-        # standalone ExternalRunner is the whole run.
-        from unigym.runner.external import ExternalRunner
-
-        env = primary.env
-        if env is None:
-            raise RuntimeError("the external build produced no legacy env")
+        # allocated, and no collect output dir is created; the neutral backend
+        # plus one caller-driven component runner is the whole run.
         seal_runtime()
         return _LiveRun(
-            env=env,
-            runner=ExternalRunner(env),
+            env=primary.backend,
+            runner=_build_external_runner(primary),
             bridge=None,
             out_dir=primary.out_dir,
             identity=primary.identity,
+            env_owned_by_runner=True,
         )
 
     stack = _build_sync_stack(primary, sections, sync)
     seal_runtime()
     runner = _build_runner(primary, stack)
-    backend = primary.backend
-    if backend is None:
-        raise RuntimeError("the sync build produced no backend")
     return _LiveRun(
-        env=backend,
+        env=primary.backend,
         runner=runner,
         bridge=stack.wiring["bridge"],
         out_dir=primary.out_dir,

@@ -129,30 +129,21 @@ def test_external_run_owns_no_output_stack_or_output_dir(tmp_path: Path) -> None
         run.close()
 
 
-def test_external_step_requires_actions_and_forwards_the_command(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Run.step dispatches to ExternalRunner and hands the command to env.step."""
+def test_external_step_requires_actions_and_publishes_the_command(tmp_path: Path) -> None:
+    """Run.step dispatches to ExternalRunner and publishes the caller command."""
     run = _run(tmp_path, runner="external", inspect=False)
     try:
         run.build()
         with pytest.raises(RuntimeError, match="actions"):
             run.step()
 
-        seen: list[torch.Tensor | None] = []
-        env_step = run.env.step
-
-        def probe(actions, *, raw_action=None, cmd=None):
-            seen.append(cmd)
-            return env_step(actions, raw_action=raw_action, cmd=cmd)
-
-        monkeypatch.setattr(run.env, "step", probe)
         command = torch.tensor([[0.25]], dtype=torch.float32)
         result = run.step((_action(),), command=command)
 
         assert result.t == 0
-        assert result.terminated is None
-        assert seen == [command]
+        envelope = result.values.get("action/command")
+        assert envelope is not None
+        assert torch.equal(envelope.payload, command)
     finally:
         run.close()
 
