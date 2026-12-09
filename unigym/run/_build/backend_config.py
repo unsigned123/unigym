@@ -49,12 +49,13 @@ class _BackendConfigCollector:
         self._body_info = self._body_info or config.body_info
         self._point_info = self._point_info or config.point_info
         self._point_detail = self._point_detail or config.point_detail
-        if not config.bodies:
-            self._all_bodies = True
-        elif not self._all_bodies:
-            for body in config.bodies:
-                if body not in self._bodies:
-                    self._bodies.append(body)
+        if config.body_info or config.point_info:
+            if not config.bodies:
+                self._all_bodies = True
+            elif not self._all_bodies:
+                for body in config.bodies:
+                    if body not in self._bodies:
+                        self._bodies.append(body)
         if config.point_info:
             if not self._point_requested:
                 self._point_requested = True

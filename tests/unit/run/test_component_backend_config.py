@@ -238,6 +238,19 @@ def test_malformed_standalone_request_fails_with_the_component_name(
         _run((ComponentSelection("acme.reward"),))
 
 
+def test_noop_request_does_not_widen_a_sibling_body_filter() -> None:
+    """A callback that requests nothing does not turn a sibling filter into all bodies."""
+    _register("acme.a", lambda build: build.request_contact_capture())
+    _register(
+        "acme.b",
+        lambda build: build.request_contact_capture(body_info=True, bodies=("x",)),
+    )
+
+    assert _run((ComponentSelection("acme.a"), ComponentSelection("acme.b"))) == (
+        BackendContactConfig(body_info=True, bodies=("x",))
+    )
+
+
 def test_no_contact_request_returns_none() -> None:
     """A pass with no contact request (or no callback) yields no backend config."""
     _register("acme.reward", lambda build: None)
