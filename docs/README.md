@@ -40,7 +40,7 @@ Usage documents:
   (robot, selected values, command/prev_action), snapshots and artifact keys.
 - [Actions](actions.md) - joint-addressed runtime values, authoring templates,
   per-joint routing/coverage and policy ownership rules.
-- [World and `World.flat()`](world.md) - World/EnvSpec ownership, the inline
+- [World and `World.flat()`](world.md) - World/RunConfig ownership, the inline
   flat-ground declaration and the removed `world_base` surface.
 - [State-write contract](state_write_contract.md) - world-frame, wxyz,
   name-addressed root/joint writes and lifecycle ordering on `Backend`.

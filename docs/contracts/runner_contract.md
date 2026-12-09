@@ -47,8 +47,9 @@ packs must not import the removed sink surface.
 `ComponentRunner` is control flow plus the resources it executes with; it does
 not own a run-config blob, output-path copies or duplicates of env facts.
 
-- The backend owns the world facts `num_envs`, controls and action groups.
-  The runner reads them from the backend when it needs them and never caches a
+- The backend owns `num_envs` and the articulation/prop descriptors. Controls
+  and action groups are build-time runtime descriptors passed to components;
+  the runner reads only backend `settings` for its env shape and never caches a
   second copy.
 - `Run` owns the immutable `RunIdentity`.  The build computes it once and
   passes the same object explicitly to `ComponentRunner`; `run.env` never
@@ -96,10 +97,11 @@ Every hook receives one `RunnerContext` whose closed field set is `backend`,
 the normalized due ids; `on_close` sees all env ids.  Components publish
 results through the value store; hooks return `None`.  The runner owns
 `backend.step`, the reset/terminate decision and `backend.close`; the built-in
-`ResetComponent` owns the canonical `backend.on_reset`, and no other component
-may step, reset or close the backend in the main path.  `ComponentRunner.close`
-is idempotent and always attempts the backend close after component close
-hooks.
+`ResetComponent` owns the canonical `backend.on_reset`.  No other component may
+step or close the backend, and no other component owns the canonical reset; a
+reset state writer may call `backend.on_reset(ctx.env_ids)` for its own derived
+state.  `ComponentRunner.close` is idempotent and always attempts the backend
+close after component close hooks.
 
 `ComponentStepResult` is values-centric: `t`, `values` (the tick's envelope
 snapshot), `reset_env_ids` and `stopped`.  Observations, actions and records

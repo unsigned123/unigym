@@ -341,8 +341,8 @@ class GoLegsPolicy(Adapter):
         )
 ```
 
-The build accepts exactly one adapter key in `env.adapter_groups`; several
-groups under that one adapter are supported.
+The build accepts exactly one adapter key in its `adapter_groups` mapping;
+several groups under that one adapter are supported.
 Validation is against the adapter's joint partition, so one entry per group,
 several groups merged into one same-articulation/kind entry, and a group split
 across entries all remain legal as long as every owned joint is addressed
@@ -361,8 +361,8 @@ policies = (
 
 This is a legal partition: each group has exactly one owner and every group has
 an owner. However, the current `ComponentRunner` is a single-adapter loop. A run
-whose `env.adapter_groups` has more than one adapter is refused with a teaching
-error. The currently supported multi-policy shape is therefore:
+whose build `adapter_groups` mapping has more than one adapter is refused with
+a teaching error. The currently supported multi-policy shape is therefore:
 
 - one composite adapter that owns both groups' joints and returns the
   corresponding `NamedAction` entries, or
@@ -416,7 +416,7 @@ cover joints that belong to several action groups.
 `ControlRuntime` remains the derived **physical/build-time plan**: one row per
 authored action group today, carrying articulation, joint names, target, drive,
 q0, addresses and backend strategy. Its `(articulation, name)` key is a
-physical control-row label for `env.controls` / actuator feeds. It is **not** an
+physical control-row label for backend actuator feeds. It is **not** an
 action identity, and backend routing never uses it to match an action column;
 routing always uses the addressed joint.
 

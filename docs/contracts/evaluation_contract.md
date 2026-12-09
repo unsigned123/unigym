@@ -160,8 +160,9 @@ converted into an empty result or a default.
 
 The termination boundary is:
 
-- termination: vector view, after `env.step` and the observation snapshot,
-  before reset; pre-reset state. `Termination.check(ctx)` returns a bool
+- termination: vector view, after the runner's engine step and the observation
+  snapshot, before reset; pre-reset state. `Termination.check(ctx)` returns a
+  bool
   `(num_envs,)` mask on the context device; `TerminationGroup` evaluates each
   term once and validates every mask. The termination component closes its
   per-tick view at reset/close; no sink bundle is involved.

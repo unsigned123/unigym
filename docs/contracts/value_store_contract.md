@@ -255,23 +255,30 @@ output components.  Cameras and depth are never published.
 
 ## Publication timing
 
-The runner order is `env.step(t) -> sampler.update(t) -> collector.on_tick(t)`.
-A producer therefore publishes a value after tick `t`'s physics and observation
-snapshot, and the sampler's next **polling** read is `update(t+1)`.  The command
-returned by that update is written to `obs.command` at `t+1` and is first used
-by `env.step(t+2)`: the polling in-episode closed loop has two policy-tick
-latency from the observed view to the acting command.  Publishing more than once
-per tick is allowed; last publish by the same owner wins.  Producers must
-namespace names (`<producer>/<value>`); the transport has no registry.
+Per tick the component order is: `before_step` action -> engine substeps ->
+`after_step` `action:command` (`sampler.update`) -> observation ->
+`condition` -> output components.
+
+A value published after tick `t`'s physics and observation snapshot is first
+seen by the sampler's next **polling** read in `update(t+1)`.  The command
+returned by that update is published as `action/command` for tick `t+1` and is
+first written to the backend by the `before_step` action of `t+2`: the polling
+in-episode closed loop has two policy-tick latency from the observed view to
+the acting command.  Publishing more than once per tick is allowed; last publish
+by the same owner wins.  Producers must namespace names
+(`<producer>/<value>`); the transport has no registry.
 
 A **subscription** callback runs synchronously inside that publish, still in
-the publisher's `on_tick(t)`.  A control consumer can therefore mutate its live command buffer
-in place and be acted on by `env.step(t+1)`: one policy-tick latency.  This
-holds only when the callback updates the same buffer the runner holds for tick
-`t` (the tensor returned by the current `update`, normally `self.cmd`) and that
-`update` returns the owned buffer rather than a copy.  Reassigning a fresh
-tensor in the callback does not propagate to the runner; the new value then
-waits for the next `update` return and the polling path's two-tick latency.
+the publisher's hook.  A control consumer can mutate its live command buffer in
+place, but `action/command` publishes an isolated copy when it runs; a mutation
+after that publish is first carried by the next tick's `update`, while a
+publisher ordered before `action:command` is carried by the current tick's
+publish.  This holds only when the callback updates the same buffer the runner
+holds for tick `t` (the tensor returned by the current `update`, normally
+`self.cmd`) and that `update` returns the owned buffer rather than a copy.
+Reassigning a fresh tensor in the callback does not propagate to the runner; the
+new value then waits for the next `update` return and the polling path's
+two-tick latency.
 
 ## Out of scope
 

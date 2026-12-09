@@ -168,9 +168,10 @@ tests/
 │   ├── factories.py
 │   ├── assertions.py
 │   ├── fakes/
-│   │   ├── backend.py
-│   │   ├── runner.py            # shared fake Runner seam
-│   │   └── transport.py         # only when a real boundary needs it
+│   │   ├── backend_contract.py  # FakeSceneBackend for conformance
+│   │   ├── closing.py           # close-only lifecycle fault injection
+│   │   ├── command_sampler.py   # sampler factory seam
+│   │   └── step_clock.py        # bridge/metrics step clock
 │   └── packs/
 ├── smoke/
 ├── unit/
@@ -181,6 +182,7 @@ tests/
 │   ├── backend_contract/
 │   ├── backends/                # framework-level registry tests only
 │   ├── commands/
+│   ├── components/              # phase-ordered runtime components
 │   ├── contact_contract/
 │   ├── core/
 │   ├── evaluation/              # read-only live evaluation context
@@ -696,9 +698,10 @@ for internal `unigym` modules. Use the real source and pyright.
 Initial budget:
 
 ```text
-tests/_support/fakes/backend.py     # one fake backend for conformance
-tests/_support/fakes/clock.py       # only if time is a boundary
-tests/_support/fakes/transport.py   # only if a transport boundary appears
+tests/_support/fakes/backend_contract.py  # one fake backend for conformance
+tests/_support/fakes/closing.py           # close-only lifecycle fault injection
+tests/_support/fakes/command_sampler.py   # sampler factory seam
+tests/_support/fakes/step_clock.py        # bridge/metrics step clock
 ```
 
 A new fake requires:

@@ -28,8 +28,8 @@ store/bridge, while the sync runner builds the component runner.  It also
 proves the removed `sink:` / `sinks:` config grammar fails fast with a teaching
 error for every runner kind.
 
-`test_run_session_baseline.py` covers the neutral env/session lifecycle, state
-writes and the built-in component pipeline (`action`, `observation`,
+`test_run_session_baseline.py` covers the neutral backend/session lifecycle,
+state writes and the built-in component pipeline (`action`, `observation`,
 `output:collect`, `output:bridge`).
 
 ## Run explicitly

@@ -3,8 +3,9 @@
 - Status: active
 - Owner module: `unigym/commands/`
 
-A `CommandSampler` owns the per-env command vector written into
-`obs.command`; it is the only control channel visible to the adapter.  The
+A `CommandSampler` owns the per-env command vector published as
+`action/command`; the observation component surfaces it to the adapter as its
+`command` slot, which is the only control channel visible to the adapter.  The
 sampler may also own higher-level lifecycle state (multi-stage commands,
 episode-to-episode feedback) itself.  Core does not define a `phase`,
 `TaskSignal` or task-event concept.
@@ -88,25 +89,30 @@ never published.
 
 ## Value timing
 
-The runner order is `env.step(t) -> sampler.update(t) -> collector.on_tick(t)`.
-A producer publishes after tick `t`'s physics and observation snapshot, so the
-sampler's first polling read of that value is `update(t+1)`.  The command
-returned by `update(t+1)` is written to `obs.command` at `t+1` and is first
-used by `env.step(t+2)`:
-in-episode polling closed loop has two policy-tick latency from the observed
-view to the acting command.  This is the fixed sampler placement; a publisher
-cannot shorten the polling path from its callback.
+Per tick the component order is: `before_step` action (writes control targets)
+-> engine substeps -> `after_step` `action:command` (runs `sampler.update`)
+-> `action:observation`/`observation` -> `condition` -> output components.
+
+A producer that publishes after tick `t`'s physics and observation snapshot is
+first seen by the sampler's polling read in `update(t+1)`.  The command returned
+by that update is published as `action/command` for tick `t+1` and is first
+written to the backend by the `before_step` action of `t+2`: the polling
+in-episode closed loop has two policy-tick latency from the observed view to
+the acting command.  This is the fixed sampler placement; a publisher cannot
+shorten the polling path from its callback.
 
 A sampler may instead subscribe through the concrete `ValueStore` at
 `bind_values` (the `ValueView` parameter does not expose `subscribe`).  A
-subscriber callback fired by a publisher during `on_tick(t)` can mutate the
-sampler's live command buffer **in place**, and `env.step(t+1)` then uses the
-new command: the subscription path has one policy-tick latency.  This works
-only when the callback updates the same buffer the runner currently holds —
-the tensor returned by the current tick's `update` (normally `self.cmd`).
-Reassigning a fresh tensor in the callback does not propagate to the runner, and
-neither does an `update` that returns a detached copy instead of the owned
-buffer.  Pin that alias in tests.
+callback runs synchronously inside the publisher's hook and may mutate the
+sampler's live command buffer **in place**.  `action/command` publishes an
+isolated copy when it runs, so a mutation made after that publish is first
+carried by the next tick's `update`; a mutation from a publisher ordered before
+`action:command` in the same tick is carried by the current tick's publish.
+This works only when the callback updates the same buffer the runner currently
+holds — the tensor returned by the current tick's `update` (normally
+`self.cmd`).  Reassigning a fresh tensor in the callback does not propagate to
+the runner, and neither does an `update` that returns a detached copy instead of
+the owned buffer.  Pin that alias in tests.
 
 Episode feedback the sampler relies on must be folded into its own state in
 `on_episode_end`; core does not publish a separate episode-result channel.

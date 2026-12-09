@@ -9,7 +9,7 @@ A `World` owns the **environment only**:
 - static scene primitives added through `World.add`.
 
 A `World` never owns a robot, a spawn pose, an action layout or a policy
-binding. Those tables belong to the `Run` / `EnvSpec` layer:
+binding. Those tables belong to the `Run` / `RunConfig` layer:
 
 - robot identity and asset (`Run(robot=<RobotProfile>, ...)`),
 - root spawn (`Run(..., spawn={"pos": ...})`),

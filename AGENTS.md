@@ -200,8 +200,8 @@ contract, not decoration.
   non-obvious type, `Protocol` member, and `TypedDict` field must have explicit
   parameter and return annotations.
 - Public API examples: `Run`, `RunConfig`, `ArticulationConfig`,
-  `ControlRuntime`, `NamedAction`, `Adapter`, `EnvBackend`, camera/contact
-  protocols, and registry factories.
+  `ControlRuntime`, `NamedAction`, `Adapter`, `Backend`, `Component`,
+  `RunnerContext`, `ValueStore`, and registry factories.
 - Internal local variables are inferred; do not add annotation noise unless the
   type is genuinely non-obvious.
 
@@ -242,8 +242,8 @@ consumer and no operation is performed on it. It is never a stand-in for
 
 Use, in order:
 
-1. a concrete type or a common base class (`Mapping`, `Sequence`, `CameraRig`,
-   `EnvBackend`, ...);
+1. a concrete type or a common base class (`Mapping`, `Sequence`, `Backend`,
+   ...);
 2. `Protocol` for duck-typed boundaries;
 3. `TypedDict` for config/record mappings that are read by key;
 4. `JsonValue` for raw JSON/config trees before validation;

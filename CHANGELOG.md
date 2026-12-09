@@ -2,22 +2,50 @@
 
 ## v0.111.0 - Unreleased
 
-Breaking: the N1 core executes one neutral MuJoCo path.
+Breaking: the N1 core runs one component phase loop over one neutral backend.
+
+This is a breaking `0.x` minor. Package metadata is `0.111.0`; the release tag and
+this note use `v0.111.0` (see `AGENTS.md` §5.1).
 
 - `mujoco` is the only canonical backend. MuJoCo Warp and Isaac Lab backends,
   their CI lanes/jobs and their test directories were removed.
-- `NeutralEnv` is the sole MuJoCo `EnvBackend`, composed over the neutral
-  `unigym.backend_contract.Backend`. The old MuJoCo env and shared mjfamily
-  paths are gone.
-- The internal `unigym.backends.mujoco_next` package was promoted to
-  `unigym.backends.mujoco`; its tests were renamed accordingly.
-- Camera, contact-group, prop, director, model-IR, query, native handle,
-  watchers, daemon, trace and simulation-facade surfaces were removed
-  from the neutral path. Removed CLI commands fail fast with a teaching error
-  instead of importing a deleted module.
-- `EnvBackend` is trimmed to the neutral surface: one articulation in N1,
-  explicit state writes, named-action stepping, typed observations and a
-  tensor-only record. Unsupported features fail before engine construction.
+- `unigym.runner.ComponentRunner` owns exactly one
+  `unigym.backend_contract.Backend` directly. The backend owns the engine,
+  typed reads/writes, `step`, `on_reset` and `close`. There is no `Env`,
+  `EnvBackend`, `NeutralEnv`, step-adapter or `unigym.env` package.
+- Components run in two tick phases (`before_step`, `after_step`) ordered by a
+  signed `priority` (higher first; registration order breaks ties) and expose
+  `on_tick`, `on_reset` and `on_close`. Optional `before_substep`,
+  `before_reset`, `ActionOverride`, `DueRequest`, `TerminateNotice` and
+  `StopRequest` capabilities cover software PD, pre-reset state writes, the
+  external driver, due requests and early stop without adding public phases.
+- The runtime context is the closed
+  `RunnerContext(backend, value_store, tick, env_ids, component_count,
+  debug_stamps)`. It carries no adapter, sink, env, term group, action plan,
+  observation plan or free-form metadata mapping.
+- `ValueStore` is the only inter-component value/event channel. It publishes
+  frozen `ValueEnvelope`/`ValueMetadata` records with `level`/`event` lifetime,
+  first-writer-wins ownership and copy-on-read isolation. The envelope reads
+  are `latest`, `snapshot_envelopes`, `events` and `subscribe_envelopes`; the
+  transitional payload reads (`get`, `snapshot`/`StepValues`, `subscribe`)
+  remain for not-yet-migrated consumers. There is no event bus.
+- Built-in components: `ControlActionComponent` (`action`, `before_step`, 0),
+  `SamplerCommandComponent` (`action:command`, `after_step`, 1100),
+  `BackendObservationComponent` (`observation`, `after_step`, 1000),
+  `AdapterObservationComponent` (`action:observation`, `after_step`, 900),
+  `ConditionComponent` (`condition`, `after_step`, 500),
+  `CollectOutputComponent` (`output:collect`, `after_step`, 0),
+  `BridgeOutputComponent` (`output:bridge`, `after_step`, -1000) and
+  `ResetComponent` (`reset`, `before_step`, very low priority; owns the
+  canonical `before_reset` -> `backend.on_reset`).
+- `condition` evaluates the configured `TerminationGroup` from the
+  `runtime/record/*` envelopes and publishes `runtime/alive`,
+  `runtime/term_metrics`, `runtime/reset_state`, `condition/<name>` events and
+  `runtime/termination_due`. The runner keeps the final reset decision and
+  emits `runtime/reset_due`.
+- Observation types live in `unigym.observation`. `EnvView`/`EvalContext` (used
+  by `condition`) and the standalone `EnvStepContext` remain the read-only
+  evaluation boundary.
 - The scene-artifact writer/digest surface and its `--no-artifacts` /
   `artifacts_dir` knobs were removed. N1 writes no `scene.json`,
   `resolution.json`, `payload_index.json`, `composed.xml` or `compile.json`
@@ -25,13 +53,28 @@ Breaking: the N1 core executes one neutral MuJoCo path.
 - CI, `ci/compat.toml`, test selectors, marker tables and documentation now
   describe only the `d0`, `integration` and `mujoco` lanes.
 
+### Removed API migration
+
+| Removed / old | Replacement |
+| --- | --- |
+| `unigym.env` package, `NeutralEnv` | build a `Backend` plus components through `unigym.run._build`; `run.backend` (also `run.env`) exposes the backend |
+| `EnvBackend` (`unigym.env.backends.base`) | `unigym.backend_contract.Backend` |
+| `unigym.runner.sync.SyncRunner` | `unigym.runner.ComponentRunner` |
+| `StepResult` (`obs`/`record`/`terminated`) | `ComponentStepResult(t, values, reset_env_ids, stopped)`; read `obs/*`, `action/*` and records from the value store |
+| `unigym.sink`, `unigym.runner.sinks`, `Sink`, `CollectSink`, `FanOutSink`, `ResetAwareSink`, `StoppingSink`, `TerminalSink`, `SinkContext`, `SinkSpec`, `SinkConfig`, `SinkChain`, adapter `extra_sinks` | `CollectOutputComponent` / `FanOutOutputComponent` in `unigym.components.output`; output resources are build-owned and passed at construction |
+| `sink:` / `sinks:` config keys, `Run(..., sink=...)`, `Run(..., sinks=...)` | deleted; core always builds the collect output component, and removed keys fail fast with `ConfigError` |
+| `env.obs` registry / `step.obs` / `step.record` / `compute_obs(obs, env)` | `BackendObservationComponent` publishes `obs/<key>` and `runtime/record/<key>`; read them from the value store |
+| `run.env.set_root_state` / `set_joint_state` / `settle` | `run.backend.write_root_state` / `write_articulation_joint_state` |
+| `runner.sync_config` `sink:` grammar | `SyncConfig` keeps only output paths and `--replay*`; removed sink keys fail fast |
+| `unigym.make`, `unigym.runner.gym`, `Run.gym()`, `SimulationBuilder` | removed; build a Gymnasium facade outside core on `Run`/`Backend`/`NamedAction` |
+| `Run.select_runner`, `Run.external`, `Run.cfg` | `Run(..., runner="sync" \| "external")`, `run.runner`, `run.spec.cfg` |
 
 Breaking: config blueprint vocabulary is unified as `XxxConfig`.
 
 - Declaration blueprints are renamed to `XxxConfig`; the runtime product keeps
   its bare name. No compatibility aliases are provided.
-- Resolved results lose the `Plan` vocabulary: `ControlSet` (still reachable as
-  `env.control_plan`), `ScenePresetResolution` and `SinkChain`.
+- Resolved results lose the `Plan` vocabulary: `ControlSet` and
+  `ScenePresetResolution`.
 - `SyncOutputSpec` is folded into `SyncConfig` output fields (`out_dir`,
   `output_root`).
 - The daemon request DTO `core.run_ops.RunSpec` becomes `RunStartConfig`, so
@@ -46,180 +89,81 @@ Migration:
 | `ArticulationSpec` / `JointSpec` | `ArticulationConfig` / `JointConfig` |
 | `ProviderParamSpec` | `ProviderParamConfig` |
 | `OrderedActionSpec` | `OrderedActionConfig` |
-| `SinkSpec` / `CollectSinkSpec` | `SinkConfig` / `CollectSinkConfig` |
-| `ProbeRequest` / `CollisionPairSpec` | `ProbeConfig` / `CollisionPairConfig` |
 | `AssetPlan` / `SpawnSpec` | `AssetResolver` / `SpawnCommand` |
-| `ResolvedControlPlan` / `ScenePlan` / `SinkPlan` | `ControlSet` / `ScenePresetResolution` / `SinkChain` |
+| `ResolvedControlPlan` / `ScenePlan` | `ControlSet` / `ScenePresetResolution` |
 | `SyncOutputSpec` | `SyncConfig` output fields |
-
-Breaking: run build responsibility and config ownership moved to domain owners.
-
-- `RunConfig` no longer has `props`, `contacts`, `director` or `terminations`.
-  Sections that remain supported stay in `spec.cfg` and are parsed by their
-  owners; the removed constructor keywords go with the fields.
-- `build_live` is now orchestration only: it parses/validates every section
-  before env allocation, then calls owner parsers and owner factories in a
-  fixed order.  Domain parsers receive explicit sections, never `RunConfig` or
-  the whole run config.
-- Section parsers/factories and their owners:
-  - `runtime.bridge_config.parse_bridge_config` / `build_bridge`;
-  - `terminations.config.build_core_termination_group`;
-  - `env.lighting.resolve_effective_lighting`;
-  - `runner.sinks.declarations.resolve_sink_plan` / `SinkChain`,
-    `runner.sinks.collect.build_collect_sink` and
-    `runner.sinks.selection` stop/metric helpers;
-  - `core.identity.build_run_identity` / `world_id` /
-    `initializer_reset_seed`;
-  - `assets.plan.build_asset_plan`;
-  - `env.backends.base.assert_run_env_ownership`;
-  - `packs.actuators.materialize_pack_actuators`;
-  - `actuators.config.reject_removed_actuator_sources`.
-- Programmatic authoring and the spec freeze moved out of the private build
-  package: `unigym.run._build.assembly` -> `unigym.run._spec.assembly` and
-  `unigym.run._build.spec_inputs` -> `unigym.run._spec.inputs`.  Pure config
-  narrowing helpers live in `unigym.run._config`.  There is no re-export shim
-  for the old paths.
-- The private build package keeps only composition: `_shared.RunEnv`, `meta`,
-  `env`, `robot`, `output` and `bridge`.
-
-Migration:
-
-| Old | New |
-|---|---|
-| `spec.props` / `spec.contacts` / `spec.director` / `spec.terminations` | removed in N1; the neutral path has no prop, contact-group or director section |
-| `from unigym.run._build.assembly import ...` | `from unigym.run._spec.assembly import ...` |
-| `from unigym.run._build.spec_inputs import ...` | `from unigym.run._spec.inputs import ...` |
-| `from unigym.run._build._shared import _config_*` | `from unigym.run._config import _config_*` |
-
-Breaking: sink and output configuration are runner-owned.
-
-- `RunConfig` no longer has `output`, `sinks` or `custom_sink`.
-  `Run.spec` is session/engine intent only.  After a build, read the resolved
-  output path from `run.out_dir` (read-only) or `run.runner.out_dir`.
-- `Run` no longer has `sink=` / `sinks=` keywords.  The config keys `sink` /
-  `sinks` remain the declaration surface and are reachable programmatically
-  through `Run(..., sink={...})` / `Run(..., sinks=[...])` as ordinary
-  top-level config overrides.  `Run.minimal`, `Run.from_config` and `load`
-  have no sink keyword.
-- `unigym.run` exports only `RunConfig` and `build_spec`; `unigym/run/sink.py`
-  is removed.  Sink declarations moved to `unigym.runner.sinks`
-  (`SinkConfig`, `CollectSinkConfig`, `SinkContext`, `SinkFactory`,
-  `SinkDeclaration`, validation and factory resolution).  There is no
-  compatibility shim for the old import paths.
-- `OutputSpec` is gone.  Its replacement is the output fields on
-  `unigym.runner.sync_config.SyncConfig`.  `parse_sync_config` is the single
-  owner of the `sink:` / `sinks:` grammar and output paths.
-- `build_live(spec, sync)` / `build_run(spec, sync)` require the parsed
-  `SyncConfig`; there is no implicit default.  `Run` keeps the sync config
-  only until a successful build and then drops it.
-- An external run rejects `sink:` / `sinks:` with a teaching `ConfigError`
-  (external owns no output stack).  Output path knobs (`output_dir`,
-  `output_root`) stay accepted.
-- Inspect builds replace the runner output config with a temporary directory
-  before any env is created.
-
-Migration:
-
-| Old | New |
-|---|---|
-| `from unigym.run import SinkConfig` | `from unigym.runner.sinks import SinkConfig` |
-| `from unigym.run.sink import ...` | `from unigym.runner.sinks.declarations import ...` |
-| `from unigym.run.spec import OutputSpec` | `SyncConfig` output fields (`out_dir` / `output_root`) |
-| `Run(sink=SinkConfig(...))` | `sink:` in config, or `Run(..., sink={"factory": "pkg.mod:make_sink"})` |
-| `Run(sinks=[...])` | `sinks:` in config, or `Run(..., sinks=[{...}])` |
-| `Run.from_config(path, sink=...)` | edit the config's `sink:` / `sinks:` section |
-| `build_run(spec)` / `build_live(spec)` | `build_run(spec, sync)` / `build_live(spec, sync)` |
-| `spec.output` / `spec.sinks` | `run.out_dir` / `run.runner.*` after build, or `SyncConfig` at the build boundary |
-
-Breaking: state writes are env-owned.
-
-- Removed `Run.set_root_state`, `Run.set_joint_state` and `Run.settle`.  Build
-  the run first and call `run.env.set_root_state` /
-  `run.env.set_joint_state` / `run.env.settle`.
-- The three methods are declared on `EnvBackend`; their capability is served
-  by the backend implementation.
-
-Breaking: `Run.cfg` is removed.
-
-- The normalized effective config is owned by the frozen spec: read
-  `run.spec.cfg`.  There is no alias or deprecation window.  A `Run` freezes
-  its construction inputs once and drops them after `run.spec`, so it no
-  longer retains the raw config or the builder knobs.
-- Programmatic authoring and the spec freeze live in `unigym.run._spec`
-  (`assembly.py`, `inputs.py`) with shared config helpers in
-  `unigym.run._config`; `run.api` keeps only the public factories and the live
-  session.  The private build package's `build_live` / `build_run` exports are
-  lazy (PEP 562), so importing `unigym.run.api` does not import a composition
-  engine.
 
 Breaking: the runner kind is required at `Run` construction.
 
 - `Run(cfg, runner="sync" | "external", ...)`,
   `Run.from_config(path, runner=...)`, `Run.minimal(..., runner=...)` and
-  `load(path, runner=...)` require the kind.  There is no default and no
+  `load(path, runner=...)` require the kind. There is no default and no
   dynamic selection: the kind freezes into `RunConfig.runner_kind` and
   `build_live` constructs exactly that runner.
-- Removed `Run.select_runner`, `Run.external`, `_runner_kind` switching and
-  the "kind changed after stepping" error.  `run.runner` is now a property
-  returning the active runner object.  For an action-driven `run()` loop,
-  construct `ExternalRunner(env, action_fn=...)` directly; `run.step(actions)`
-  remains the `Run`-level external path.
-- `runner="external"` builds the env plus one standalone `ExternalRunner` only:
-  no sink, `ShardWriter`, `DataCollectLogger`, collect output dir or bridge
-  stack.  A config that declares `sink:`/`sinks:` with `external` fails fast
-  with a teaching `ConfigError`.
+- Removed `Run.select_runner`, `Run.external` and `_runner_kind` switching.
+  `run.runner` is a property returning the active runner object.
+- `runner="external"` builds the backend plus one standalone `ExternalRunner`
+  only: no writer, logger, collect output dir, value-store output or bridge
+  stack. Configuring those output faces or the removed `sink:`/`sinks:` keys
+  with `external` fails fast with a teaching `ConfigError`.
 - `Run.step(actions=None, command=None)` requires `actions` for external runs
-  and forwards `command`; sync runs reject `command`.  `Run.steps` stays
+  and forwards `command`; sync runs reject `command`. `Run.steps` stays
   sync-only.
-- `SimulationBuilder` and `SimulationBuilder.from_config` construct the run
-  with `runner="external"` and read its `run.runner` property.
 
-Breaking: `ExternalRunner` is now a standalone env driver.
+Breaking: `ExternalRunner` is now a standalone backend driver.
 
-- `ExternalRunner(env, *, action_fn=None)` replaces
-  `ExternalRunner.from_instance(instance)` and no longer subclasses
-  `SyncRunner`.  It owns only the tick clock and the borrowed env: no
-  adapter, sampler, termination, sink, writer, logger or values stack.
-- `step(actions, command=None)` forwards the command to
-  `env.step(actions, cmd=command)`.  It never auto-resets and never evaluates
-  termination (`StepResult.terminated` is always `None`); the caller owns the
+- `ExternalRunner(backend, components, *, action_fn=None)` no longer subclasses
+  the sync runner. It owns only the tick clock and the borrowed backend: no
+  adapter, sampler, termination, writer, logger or values stack.
+- It never auto-resets and never evaluates termination; the caller owns the
   command, termination decisions and output.
 - `tick(None)` raises a teaching error; `run(stop_when=...)` requires both an
-  `action_fn` and an explicit `stop_when` and returns `{}`.
-- `Run.step(actions=None, command=None)` requires actions for the external
-  runner and forwards `command`; the sync runner rejects `command`.
-  `Run.steps()` stays sync-only.
+  `action_fn` and an explicit `stop_when`.
 
-Breaking: the runner surface owns only execution resources.
+Breaking: state writes are backend-owned.
 
-- `SyncRunner` no longer accepts `cfg` or `out_dir`; the rollout length is the
-  scalar `total_steps` argument and `Run` owns the resolved path.
-- The env is the single owner of `num_envs`, `controls` and `action_groups`.
-  The runner reads them from the env and no longer caches `_num_envs`,
-  `controls`, `action_groups` or `_action_spec`.
-- `Run` owns the immutable `RunIdentity`.  The build computes it once, exposes
-  it as `run.identity`, and passes the same object explicitly to `SyncRunner`
-  and every `SinkContext`.  `run.env` is never stamped with `run_identity`.
-- Adapter policy metadata (`adapter_groups`, the selected
-  `adapter_joint_targets`) is passed to `SyncRunner` by the build; a built env
-  no longer exposes `adapter_groups` or `adapter_joint_targets`.
-- The semi-public `SyncRunner` constructor changed accordingly; use
-  `SyncRunner.from_build` or `Run`, not the constructor.
+- Removed `Run.set_root_state`, `Run.set_joint_state` and `Run.settle`. Build
+  the run and call `run.backend.write_root_state` /
+  `run.backend.write_articulation_joint_state`.
+- The write verbs are declared on `Backend`; their capability is served by the
+  backend implementation.
+
+Breaking: `Run.cfg` is removed.
+
+- The normalized effective config is owned by the frozen spec: read
+  `run.spec.cfg`. There is no alias or deprecation window.
+- Programmatic authoring and the spec freeze live in `unigym.run._spec`
+  (`assembly.py`, `inputs.py`) with shared config helpers in
+  `unigym.run._config`; `run.api` keeps only the public factories and the live
+  session. The private build package's `build_live` / `build_run` exports are
+  lazy (PEP 562), so importing `unigym.run.api` does not import a composition
+  engine.
 
 Breaking: the Gymnasium runners and `unigym.make` are removed from core.
 
 - Removed `unigym.runner.gym` (`GymEnvRunner`, `GymVectorRunner` and the
-  `GymRunner` alias), `Run.gym()`, and `unigym.make`.  `unigym.runner` now owns
+  `GymRunner` alias), `Run.gym()`, and `unigym.make`. `unigym.runner` owns
   exactly two kinds, `sync` and `external`; `make_runner` no longer takes an
   `instance` or gym-only `reward_fn`/`max_steps` options.
 - `unigym.make` no longer exists: `import unigym; unigym.make` raises
-  `AttributeError`.  The run constructors accept only `runner="sync"` or
+  `AttributeError`. The run constructors accept only `runner="sync"` or
   `runner="external"`; the removed gym kinds are rejected by that required
   kind.
 - Migration: build a Gymnasium facade outside core (for example in the external
-  `unigym-rl` package) on top of the public `Run`/`EnvBackend`/`NamedAction`
-  contracts.  Core no longer imports or exposes Gymnasium vocabulary at the
+  `unigym-rl` package) on top of the public `Run`/`Backend`/`NamedAction`
+  contracts. Core no longer imports or exposes Gymnasium vocabulary at the
   runner boundary.
+
+Breaking: the N1 neutral surface keeps only the MuJoCo backend path.
+
+- The internal `unigym.backends.mujoco_next` package was promoted to
+  `unigym.backends.mujoco`; its tests were renamed accordingly.
+- Camera, contact-group, prop, director, model-IR, query, native handle,
+  watchers, daemon, trace and simulation-facade runtime surfaces were removed
+  from the neutral path. Removed CLI commands fail fast with a teaching error
+  instead of importing a deleted module.
+- Unsupported neutral features fail before engine construction; there is no
+  compatibility shim and no silent fallback.
 
 ## 0.110.0
 
