@@ -9,8 +9,10 @@ from unigym.components import (
     ControlAuthorizationError,
     ControlRequestDispatcher,
     ControlRequestError,
+    ComponentOrderError,
     control_request_name,
     request_capabilities,
+    validate_request_output_order,
 )
 from unigym.values import ValueStore
 
@@ -158,3 +160,38 @@ def test_control_request_name_is_pack_path_free() -> None:
     assert control_request_name("terminal", "condition") == ("runtime/control/terminal/condition")
     with pytest.raises(ControlRequestError, match="component"):
         control_request_name("terminal", "pack/reward")
+
+
+class _OrderComponent:
+    def __init__(self, name: str, priority: int, *, requests: bool = False) -> None:
+        self.name = name
+        self.phase = "after_step"
+        self.priority = priority
+        self.requires: tuple[str, ...] = ()
+        self.may_request_terminal = requests
+
+    def on_tick(self, ctx):
+        return None
+
+    def on_reset(self, ctx):
+        return None
+
+    def on_close(self, ctx):
+        return None
+
+
+def test_request_capable_after_step_component_must_precede_outputs() -> None:
+    """A requester ordered after the first output is a build-order error."""
+    requester = _OrderComponent("late", 0, requests=True)
+    output = _OrderComponent("output:collect", 100)
+
+    with pytest.raises(ComponentOrderError, match="late"):
+        validate_request_output_order([output, requester], [output])
+
+
+def test_request_capable_component_before_outputs_is_valid() -> None:
+    """The documented requester-before-output order passes validation."""
+    requester = _OrderComponent("condition", 500, requests=True)
+    output = _OrderComponent("output:collect", 0)
+
+    validate_request_output_order([requester, output], [output])

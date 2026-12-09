@@ -13,11 +13,11 @@ Results are published through :class:`~unigym.values.ValueStore` only:
 * ``runtime/alive`` -- the per-env finite/alive float mask used by the record;
 * ``runtime/term_metrics`` -- the per-tick termination ratio mapping;
 * ``runtime/reset_state`` -- the neutral per-env reset rows;
-* ``condition/<name>`` -- a one-tick event for each predicate that fired;
-* ``runtime/termination_due`` -- the reset-on-termination selection.
+* ``condition/<name>`` -- a one-tick event for each predicate that fired.
 
-The component never resets, steps or closes the backend.  It exposes the
-``DueRequest`` capability when ``reset_on_termination`` is enabled; the runner
+The component never resets, steps or closes the backend.  When
+``reset_on_termination`` is enabled it declares the ``terminal`` request
+capability and asks the runner through ``ctx.control_requests``; the runner
 retains the final due decision and the reset schedule.
 """
 
@@ -30,7 +30,7 @@ import torch
 
 from unigym._typing import JsonValue
 from unigym.components.base import ComponentPhase, RunnerContext
-from unigym.components.output import RUNTIME_RECORD_PREFIX, TERMINATION_DUE_VALUE
+from unigym.components.output import RUNTIME_RECORD_PREFIX
 from unigym.evaluation import EnvView, EvalContext
 from unigym.runtime.controllers import ArticulationRuntime, ControlRuntime, ControlKey
 from unigym.terminations import TerminationGroup
@@ -65,6 +65,7 @@ class ConditionComponent:
     phase: ComponentPhase = "after_step"
     priority = 500
     requires: tuple[str, ...] = ()
+    may_request_terminal = True
 
     def __init__(
         self,
@@ -128,7 +129,6 @@ class ConditionComponent:
         self._reset_on_termination = reset_on_termination
         self._num_envs = _require_positive_int(num_envs, field="ConditionComponent num_envs")
         self._frame_source = frame_source
-        self._pending_due: tuple[int, ...] = ()
 
     def on_tick(self, ctx: RunnerContext) -> None:
         """Evaluate this tick's conditions and publish the runtime facts."""
@@ -159,23 +159,10 @@ class ConditionComponent:
             ],
         )
         self._emit_condition_events(ctx, detail)
-        due: tuple[int, ...] = ()
         if self._reset_on_termination:
             due = tuple(env_id for env_id in range(self._num_envs) if bool(terminated[env_id]))
             if due:
-                ctx.value_store.emit(
-                    self.name,
-                    TERMINATION_DUE_VALUE,
-                    {"env_ids": list(due), "tick": int(ctx.tick)},
-                    env_ids=due,
-                )
-        self._pending_due = due
-
-    def due_requests(self) -> Sequence[int]:
-        """Return this tick's reset-on-termination ids once, then clear them."""
-        due = self._pending_due
-        self._pending_due = ()
-        return due
+                ctx.control_requests.request_terminal(due)
 
     def on_reset(self, ctx: RunnerContext) -> None:
         """The component keeps no per-episode state to clear."""

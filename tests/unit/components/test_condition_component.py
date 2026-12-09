@@ -10,7 +10,6 @@ from unigym.components.output import (
     RUNTIME_ALIVE_VALUE,
     RUNTIME_RECORD_PREFIX,
     RUNTIME_TERM_METRICS_VALUE,
-    TERMINATION_DUE_VALUE,
 )
 from unigym.runtime.controllers import ArticulationRuntime
 from unigym.terminations import FallTermination, TerminationGroup
@@ -51,7 +50,9 @@ def _context(backend: FakeSceneBackend, store: ValueStore) -> RunnerContext:
         backend=backend,
         value_store=store,
         action_writer=bound_action_writer(backend),
-        control_requests=bound_control_requests(store),
+        control_requests=bound_control_requests(
+            store, component="condition", capabilities=frozenset({"terminal"})
+        ),
         tick=0,
         env_ids=tuple(range(backend.settings.num_envs)),
         component_count=1,
@@ -87,12 +88,15 @@ def test_condition_evaluates_record_envelopes_and_publishes_runtime_facts() -> N
     event = store.latest("condition/fall")
     assert event is not None
     assert event.payload == {"env_ids": [0], "tick": 0}
-    due = store.latest(TERMINATION_DUE_VALUE)
-    assert due is not None
-    assert due.payload == {"env_ids": [0], "tick": 0}
-
-    assert component.due_requests() == (0,)
-    assert component.due_requests() == ()
+    request = store.latest("runtime/control/terminal/condition")
+    assert request is not None
+    assert request.payload == {
+        "kind": "terminal",
+        "requester": "condition",
+        "tick": 0,
+        "env_ids": [0],
+        "reason": None,
+    }
     assert backend.step_count == 0
     store.end_tick()
 
@@ -116,8 +120,7 @@ def test_condition_without_reset_policy_still_publishes_condition_events() -> No
     component.on_tick(_context(backend, store))
 
     assert store.latest("condition/fall") is not None
-    assert store.latest(TERMINATION_DUE_VALUE) is None
-    assert component.due_requests() == ()
+    assert store.latest("runtime/control/terminal/condition") is None
     store.end_tick()
 
 
@@ -141,6 +144,5 @@ def test_empty_condition_group_publishes_alive_and_no_condition_event() -> None:
     assert alive is not None
     torch.testing.assert_close(alive.payload, torch.ones(2, dtype=torch.float32))
     assert store.latest("condition/fall") is None
-    assert store.latest(TERMINATION_DUE_VALUE) is None
-    assert component.due_requests() == ()
+    assert store.latest("runtime/control/terminal/condition") is None
     store.end_tick()

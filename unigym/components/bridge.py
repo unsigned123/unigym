@@ -139,10 +139,6 @@ class BridgeOutputComponent:
         self._closed = True
         self._bridge.on_run_end()
 
-    def stop_when(self) -> bool:
-        """Treat a bridge shutdown request as the runner's early stop."""
-        return bool(self._bridge.shutdown_requested)
-
     def _bundle(self, ctx: RunnerContext) -> dict[str, object]:
         """Build the bridge's borrowed per-step document."""
         record = self._collect.last_record

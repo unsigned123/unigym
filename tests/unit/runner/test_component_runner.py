@@ -184,7 +184,9 @@ class _OverrideProbe(_Probe):
 
 
 class _DueProbe(_Probe):
-    """A component that requests one extra due id after after_step."""
+    """A component that requests one terminal env after after_step."""
+
+    may_request_terminal = True
 
     def __init__(self) -> None:
         super().__init__("due", phase="after_step")
@@ -193,28 +195,21 @@ class _DueProbe(_Probe):
     def on_tick(self, ctx: RunnerContext) -> None:
         super().on_tick(ctx)
         self.requests += 1
-
-    def due_requests(self) -> tuple[int, ...]:
-        return (1,) if self.requests else ()
+        ctx.control_requests.request_terminal((1,))
 
 
 class _MultiDueProbe(_Probe):
-    """A component that requests a multi-env due selection once per tick."""
+    """A component that requests a multi-env terminal selection per tick."""
+
+    may_request_terminal = True
 
     def __init__(self, env_ids: tuple[int, ...]) -> None:
         super().__init__("multi-due", phase="after_step")
         self._env_ids = env_ids
-        self._pending = False
 
     def on_tick(self, ctx: RunnerContext) -> None:
         super().on_tick(ctx)
-        self._pending = True
-
-    def due_requests(self) -> tuple[int, ...]:
-        if not self._pending:
-            return ()
-        self._pending = False
-        return self._env_ids
+        ctx.control_requests.request_terminal(self._env_ids)
 
 
 def test_tick_runs_before_step_then_backend_then_after_step_by_priority() -> None:
@@ -478,8 +473,8 @@ def test_tick_actions_override_replaces_the_action_owner_hook() -> None:
     assert actions == [supplied]
 
 
-def test_due_requests_merge_into_the_tick_reset_selection() -> None:
-    """A component's post-step due request resets the named envs this tick."""
+def test_terminal_requests_merge_into_the_tick_reset_selection() -> None:
+    """A component's terminal request resets the named envs this tick."""
     backend = FakeSceneBackend(num_envs=2)
     probe = _DueProbe()
     runner = ComponentRunner(backend, [probe, ResetComponent()], total_steps=1)

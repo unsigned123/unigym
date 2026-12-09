@@ -13,6 +13,8 @@ from collections.abc import Mapping, Sequence
 from typing import Literal, Protocol, TypeAlias, TypedDict, cast, runtime_checkable
 
 from unigym._typing import JsonValue
+from unigym.components.base import Component, ComponentRegistry
+from unigym.components.errors import ComponentOrderError
 from unigym.values import ValueStore
 
 __all__ = [
@@ -28,6 +30,7 @@ __all__ = [
     "TerminalRequest",
     "control_request_name",
     "request_capabilities",
+    "validate_request_output_order",
 ]
 
 #: The reserved value-name prefix for control request events.
@@ -315,3 +318,27 @@ class ControlRequestDispatcher:
                 "control requests are only valid during before_step or after_step"
             )
         return self._active
+
+
+def validate_request_output_order(
+    components: Sequence[Component],
+    outputs: Sequence[Component],
+) -> None:
+    """Require every after-step requester to precede the first output component."""
+    registry = ComponentRegistry(components)
+    output_ids = {id(output) for output in outputs}
+    seen_output = False
+    for component in registry.phase("after_step"):
+        if id(component) in output_ids:
+            seen_output = True
+            continue
+        if not seen_output:
+            continue
+        if bool(getattr(component, "may_request_terminal", False)) or bool(
+            getattr(component, "may_request_reset", False)
+        ):
+            raise ComponentOrderError(
+                f"request-capable after-step component {component.name!r} is ordered "
+                "after an output component; every terminal/reset requester must run "
+                "before the first output in the same phase"
+            )

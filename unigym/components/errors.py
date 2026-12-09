@@ -10,6 +10,7 @@ from __future__ import annotations
 
 __all__ = [
     "ComponentDependencyError",
+    "ComponentOrderError",
     "ComponentRegistrationError",
     "ComponentVersionError",
 ]
@@ -25,3 +26,7 @@ class ComponentVersionError(ValueError):
 
 class ComponentDependencyError(ValueError):
     """A component dependency is missing, duplicated, cyclic or cross-phase."""
+
+
+class ComponentOrderError(ValueError):
+    """A request-capable after-step component is ordered after an output."""

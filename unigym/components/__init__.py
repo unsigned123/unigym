@@ -35,6 +35,7 @@ from .control import (
     TerminalRequest,
     control_request_name,
     request_capabilities,
+    validate_request_output_order,
 )
 from .base import (
     ActionOverride,
@@ -46,14 +47,13 @@ from .base import (
     ComponentResult,
     ComponentStamp,
     ComponentTrace,
-    DueRequest,
     RESET_DUE_VALUE,
     RunnerContext,
-    StopRequest,
     SubstepControl,
 )
 from .errors import (
     ComponentDependencyError,
+    ComponentOrderError,
     ComponentRegistrationError,
     ComponentVersionError,
 )
@@ -79,6 +79,7 @@ __all__ = [
     "TerminalRequest",
     "control_request_name",
     "request_capabilities",
+    "validate_request_output_order",
     "ActionConflictError",
     "ActionOverride",
     "ActionTrace",
@@ -98,6 +99,7 @@ __all__ = [
     "Component",
     "ComponentBuildContext",
     "ComponentDependencyError",
+    "ComponentOrderError",
     "ComponentFactory",
     "ComponentHook",
     "ComponentPhase",
@@ -110,9 +112,7 @@ __all__ = [
     "ComponentTrace",
     "ComponentValueScope",
     "ComponentVersionError",
-    "DueRequest",
     "RESET_DUE_VALUE",
     "RunnerContext",
-    "StopRequest",
     "SubstepControl",
 ]

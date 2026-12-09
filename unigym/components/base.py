@@ -51,10 +51,8 @@ __all__ = [
     "ComponentResult",
     "ComponentStamp",
     "ComponentTrace",
-    "DueRequest",
     "RESET_DUE_VALUE",
     "RunnerContext",
-    "StopRequest",
     "SubstepControl",
     "TerminateNotice",
 ]
@@ -338,30 +336,6 @@ class TerminateNotice(Protocol):
 
     def on_terminate(self, ctx: RunnerContext) -> None:
         """Finalize the named envs from the last observed tick before reset."""
-        ...
-
-
-@runtime_checkable
-class DueRequest(Protocol):
-    """Optional component capability: extra episode-end ids for this tick.
-
-    Components discover extra due ids during ``after_step`` (for example a
-    live termination request).  The runner polls this capability after
-    ``after_step`` and merges the result into the tick's due set before the
-    reset phase.
-    """
-
-    def due_requests(self) -> Sequence[int]:
-        """Return extra env ids that must end this tick, then clear them."""
-        ...
-
-
-@runtime_checkable
-class StopRequest(Protocol):
-    """Optional early-run-stop capability polled by the runner's ``run`` loop."""
-
-    def stop_when(self) -> bool:
-        """Return ``True`` when the run should end after the current tick."""
         ...
 
 

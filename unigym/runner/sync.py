@@ -43,18 +43,20 @@ from unigym.components.base import (
     ComponentHook,
     ComponentRegistry,
     ComponentTrace,
-    DueRequest,
     RunnerContext,
-    StopRequest,
     SubstepControl,
     TerminateNotice,
 )
 from unigym.components.control import (
+    CONTROL_REQUEST_PREFIX,
     BoundControlRequestChannel,
+    ControlAuthorizationError,
     ControlRequestDispatcher,
+    ControlRequestError,
     ControlRequestKind,
     request_capabilities,
 )
+from unigym.components.output import TERMINATION_DUE_VALUE
 from unigym.core.episode_termination import Termination
 from unigym.runner.base import ComponentStepResult
 from unigym.runtime.actions import NamedAction
@@ -64,6 +66,23 @@ if TYPE_CHECKING:
     from unigym.core.identity import RunIdentity
 
 _RESET_DUE_OWNER = "runner"
+
+
+def _parse_control_request_name(name: str) -> tuple[ControlRequestKind, str]:
+    """Parse one reserved request name into ``(kind, requester)``."""
+    remainder = name[len(CONTROL_REQUEST_PREFIX) :]
+    kind, separator, requester = remainder.partition("/")
+    if not separator or not requester or "/" in requester:
+        raise ControlRequestError(
+            f"control request event {name!r} must be "
+            f"{CONTROL_REQUEST_PREFIX}<terminal|reset|stop>/<component>"
+        )
+    if kind not in ("terminal", "reset", "stop"):
+        raise ControlRequestError(
+            f"control request event {name!r} has unknown kind {kind!r}; expected "
+            "terminal, reset or stop"
+        )
+    return kind, requester
 
 
 def _component_request_capabilities(component: Component) -> frozenset[ControlRequestKind]:
@@ -152,16 +171,24 @@ class ComponentRunner:
                 f"{values.num_envs} != {backend.settings.num_envs}"
             )
         self.values = values
+        self._request_capabilities: dict[str, frozenset[ControlRequestKind]] = {
+            component.name: _component_request_capabilities(component)
+            for component in self.components.lifecycle()
+        }
         self._control_dispatcher = ControlRequestDispatcher(
             {
-                component.name: BoundControlRequestChannel(
-                    values,
-                    component.name,
-                    _component_request_capabilities(component),
-                )
-                for component in self.components.lifecycle()
+                name: BoundControlRequestChannel(values, name, capabilities)
+                for name, capabilities in self._request_capabilities.items()
             }
         )
+        self._terminal_ids: set[int] = set()
+        self._reset_ids: set[int] = set()
+        self._terminal_reason: dict[int, str | None] = {}
+        self._emitted_terminal: tuple[int, ...] = ()
+        self._emitted_reset: tuple[int, ...] = ()
+        self._stopped = False
+        self._stop_reason: str | None = None
+        self._pending_component_stop = False
         self.auto_reset = auto_reset
         self.initial_reset = initial_reset
         self.stop_when = stop_when
@@ -233,6 +260,7 @@ class ComponentRunner:
             t = self._tick
             self.values.begin_tick(t)
             self._action_recorder.begin_tick()
+            self._begin_control_tick()
             try:
                 all_ids = tuple(range(self.backend.settings.num_envs))
                 ctx = self._make_context(t, all_ids)
@@ -274,15 +302,14 @@ class ComponentRunner:
                             ctx,
                         )
                     self.backend.step(1)
-                due: tuple[int, ...] = ()
+                self._drain_control_requests(ctx)
                 for component in self.components.phase("after_step"):
                     self._run_hook(component, "on_tick", component.on_tick, ctx)
-                    merged = self._merge_due(due)
-                    if merged != due:
-                        due = merged
-                        self._emit_due(due, t)
+                    self._drain_control_requests(ctx)
+                due = self._union_due()
                 if due and self.auto_reset:
                     self._run_reset(due, t)
+                self._pending_component_stop = self._stopped
                 self._tick = t + 1
             finally:
                 self.values.end_tick()
@@ -290,6 +317,7 @@ class ComponentRunner:
                 t=t,
                 values=self.values.snapshot_envelopes(),
                 reset_env_ids=due,
+                stopped=self._stopped,
             )
         finally:
             self._busy = False
@@ -303,7 +331,7 @@ class ComponentRunner:
             )
         self.start()
         while self._tick < self.total_steps:
-            if self._stop_requested(stop_when):
+            if self._pending_component_stop or self._stop_requested(stop_when):
                 break
             self.tick()
 
@@ -322,6 +350,7 @@ class ComponentRunner:
             ids = self._normalize_ids(env_ids, none_means_all=True)
             self.values.begin_tick(self._tick)
             self._action_recorder.begin_tick()
+            self._begin_control_tick()
             try:
                 if ids:
                     self._closed_envs.difference_update(ids)
@@ -368,7 +397,10 @@ class ComponentRunner:
             t = self._tick
             self.values.begin_tick(t)
             self._action_recorder.begin_tick()
+            self._begin_control_tick()
             try:
+                self._emit_fact(TERMINATION_DUE_VALUE, ids, t)
+                self._emit_fact(RESET_DUE_VALUE, ids, t)
                 ctx = self._make_context(t, ids)
                 for component in self.components.lifecycle():
                     if isinstance(component, TerminateNotice):
@@ -513,31 +545,145 @@ class ComponentRunner:
             self._run_hook(component, "before_reset", component.before_reset, ctx)
         for component in self.components.lifecycle():
             self._run_hook(component, "on_reset", component.on_reset, ctx)
-        self.values.clear(_RESET_DUE_OWNER)
+        self._clear_tick_facts()
 
-    def _emit_due(self, due: tuple[int, ...], tick: int) -> None:
-        """Publish the current reset-due event selection for this tick."""
-        if not due:
+    def _begin_control_tick(self) -> None:
+        """Reset the per-tick terminal/reset/stop merge state."""
+        self._terminal_ids = set()
+        self._reset_ids = set()
+        self._terminal_reason = {}
+        self._emitted_terminal = ()
+        self._emitted_reset = ()
+        self._stopped = False
+        self._stop_reason = None
+
+    def _emit_fact(self, name: str, env_ids: tuple[int, ...], tick: int) -> None:
+        """Publish one runner-owned due fact for a non-empty env selection."""
+        if not env_ids:
             return
         self.values.emit(
             _RESET_DUE_OWNER,
-            RESET_DUE_VALUE,
-            {"env_ids": list(due), "tick": tick},
-            env_ids=due,
+            name,
+            {"env_ids": list(env_ids), "tick": tick},
+            env_ids=env_ids,
         )
 
-    def _merge_due(self, due: tuple[int, ...]) -> tuple[int, ...]:
-        """Merge component due requests into the tick's due selection."""
-        extra: list[int] = []
-        for component in self.components.lifecycle():
-            if isinstance(component, DueRequest):
-                extra.extend(component.due_requests())
-        if not extra:
-            return due
-        return self._normalize_ids(
-            tuple(sorted(set(due) | set(extra))),
-            none_means_all=False,
-        )
+    def _union_due(self) -> tuple[int, ...]:
+        """Return the sorted union of terminal and reset-only requests."""
+        return tuple(sorted(self._terminal_ids | self._reset_ids))
+
+    def _drain_control_requests(self, ctx: RunnerContext) -> None:
+        """Scan current request events, validate them and update due/stop state."""
+        changed_terminal = False
+        changed_reset = False
+        for envelope in self.values.events():
+            if not envelope.name.startswith(CONTROL_REQUEST_PREFIX):
+                continue
+            kind, requester = _parse_control_request_name(envelope.name)
+            capabilities = self._request_capabilities.get(requester)
+            if capabilities is None:
+                raise ControlAuthorizationError(
+                    f"control request {envelope.name!r} names unregistered component "
+                    f"{requester!r}; registered components are "
+                    f"{sorted(self._request_capabilities)}"
+                )
+            if envelope.metadata.owner != requester:
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} owner is "
+                    f"{envelope.metadata.owner!r}, expected requester {requester!r}"
+                )
+            if envelope.metadata.tick != ctx.tick:
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} metadata tick is "
+                    f"{envelope.metadata.tick}, expected {ctx.tick}"
+                )
+            payload = envelope.payload
+            if not isinstance(payload, Mapping):
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} payload must be a JSON object, "
+                    f"got {type(payload).__name__}"
+                )
+            if payload.get("kind") != kind:
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} payload kind is "
+                    f"{payload.get('kind')!r}, expected {kind!r}"
+                )
+            if payload.get("requester") != requester:
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} payload requester is "
+                    f"{payload.get('requester')!r}, expected {requester!r}"
+                )
+            payload_tick = payload.get("tick")
+            if payload_tick != ctx.tick:
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} payload tick is "
+                    f"{payload_tick!r}, expected {ctx.tick}"
+                )
+            reason = payload.get("reason")
+            if reason is not None and (not isinstance(reason, str) or not reason):
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} reason must be a non-empty "
+                    f"str or None, got {reason!r}"
+                )
+            if kind not in capabilities:
+                raise ControlAuthorizationError(
+                    f"component {requester!r} requested {kind!r} without the "
+                    f"capability; capabilities are {sorted(capabilities)}"
+                )
+            if kind == "stop":
+                if not self._stopped:
+                    self._stopped = True
+                    self._stop_reason = reason
+                continue
+            raw_env_ids = payload.get("env_ids")
+            if not isinstance(raw_env_ids, list):
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} env_ids must be a JSON list, "
+                    f"got {type(raw_env_ids).__name__}"
+                )
+            env_id_list: list[int] = []
+            for raw_id in raw_env_ids:
+                if isinstance(raw_id, bool) or not isinstance(raw_id, int):
+                    raise ControlRequestError(
+                        f"control request {envelope.name!r} env id must be an int, "
+                        f"got {raw_id!r}"
+                    )
+                env_id_list.append(raw_id)
+            ids = self._normalize_ids(env_id_list, none_means_all=False)
+            if not ids:
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} must name at least one env"
+                )
+            closed = sorted(self._closed_envs.intersection(ids))
+            if closed:
+                raise ControlRequestError(
+                    f"control request {envelope.name!r} names closed env ids {closed}"
+                )
+            if kind == "terminal":
+                for env_id in ids:
+                    self._terminal_reason.setdefault(env_id, reason)
+                before = len(self._terminal_ids)
+                self._terminal_ids.update(ids)
+                changed_terminal = changed_terminal or len(self._terminal_ids) != before
+            else:
+                before = len(self._reset_ids)
+                self._reset_ids.update(ids)
+                changed_reset = changed_reset or len(self._reset_ids) != before
+        terminal = tuple(sorted(self._terminal_ids))
+        if changed_terminal or terminal != self._emitted_terminal:
+            self._emit_fact(TERMINATION_DUE_VALUE, terminal, ctx.tick)
+            self._emitted_terminal = terminal
+        union = self._union_due()
+        if changed_reset or changed_terminal or union != self._emitted_reset:
+            self._emit_fact(RESET_DUE_VALUE, union, ctx.tick)
+            self._emitted_reset = union
+
+    def _clear_tick_facts(self) -> None:
+        """Clear runner-owned due facts and every visible control request event."""
+        self.values.clear(_RESET_DUE_OWNER)
+        for envelope in self.values.events():
+            if envelope.name.startswith(CONTROL_REQUEST_PREFIX):
+                self.values.clear(envelope.metadata.owner, envelope.name)
 
     def _normalize_ids(
         self,
@@ -590,13 +736,7 @@ class ComponentRunner:
         return tuple(sorted(ids))
 
     def _stop_requested(self, caller_stop: Callable[[], bool] | None) -> bool:
-        """Poll the caller predicate, the runner predicate and component requests."""
+        """Poll the caller and runner stop predicates."""
         if caller_stop is not None and caller_stop():
             return True
-        if self.stop_when is not None and self.stop_when():
-            return True
-        for component in self.components.lifecycle():
-            if isinstance(component, StopRequest) and callable(component.stop_when):
-                if component.stop_when():
-                    return True
-        return False
+        return self.stop_when is not None and self.stop_when()

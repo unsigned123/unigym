@@ -22,6 +22,7 @@ from unigym.components.control import (
     BoundControlRequestChannel,
     ControlRequestChannel,
     request_capabilities,
+    validate_request_output_order,
 )
 from unigym.components.errors import ComponentRegistrationError
 from unigym.components.observation import BackendObservationComponent
@@ -421,6 +422,7 @@ def build_component_pipeline(
     components.append(condition)
     components.extend(outputs)
     components.extend(external_components)
+    validate_request_output_order(tuple(components), tuple(outputs))
     return _Pipeline(components=tuple(components), outputs=tuple(outputs))
 
 
