@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, runtime_checkable
 
 from unigym.backend_contract import Backend
+from unigym.components.errors import ComponentDependencyError
 from unigym.values import ValueStore
 
 if TYPE_CHECKING:
@@ -368,12 +369,156 @@ def _validate_component(component: object) -> None:
         )
 
 
+def _component_requires(component: Component) -> tuple[str, ...]:
+    """Return one component's optional dependency names after validation."""
+    raw = getattr(component, "requires", ())
+    if raw is None:
+        return ()
+    if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
+        raise ComponentDependencyError(
+            f"component {component.name!r}.requires must be a tuple of names, "
+            f"got {type(raw).__name__}"
+        )
+    requires = tuple(raw)
+    for dependency in requires:
+        if not isinstance(dependency, str) or not dependency:
+            raise ComponentDependencyError(
+                f"component {component.name!r}.requires contains a non-empty name "
+                f"violation: {dependency!r}"
+            )
+    if len(set(requires)) != len(requires):
+        raise ComponentDependencyError(
+            f"component {component.name!r}.requires contains duplicates: {requires!r}"
+        )
+    if component.name in requires:
+        raise ComponentDependencyError(
+            f"component {component.name!r}.requires may not contain itself"
+        )
+    return requires
+
+
+_Entry = tuple[int, Component, tuple[str, ...]]
+
+
+def _priority_key(entry: _Entry) -> tuple[int, int]:
+    """Order a ready set by higher priority, then historical registration index."""
+    index, component, _requires = entry
+    return (-component.priority, index)
+
+
+def _cycle_path(nodes: dict[str, _Entry]) -> str:
+    """Return one dependency cycle path among *nodes* for a teaching error."""
+    visiting: list[str] = []
+    visited: set[str] = set()
+
+    def visit(name: str) -> list[str] | None:
+        if name in visiting:
+            start = visiting.index(name)
+            return [*visiting[start:], name]
+        if name in visited:
+            return None
+        visiting.append(name)
+        for dependency in nodes[name][2]:
+            if dependency in nodes:
+                cycle = visit(dependency)
+                if cycle is not None:
+                    return cycle
+        visiting.pop()
+        visited.add(name)
+        return None
+
+    for name in nodes:
+        cycle = visit(name)
+        if cycle is not None:
+            return " -> ".join(cycle)
+    return "<unknown>"
+
+
+def _phase_order(entries: Sequence[_Entry], phase: ComponentPhase) -> tuple[Component, ...]:
+    """Stable Kahn topological order for one tick phase."""
+    nodes = {entry[1].name: entry for entry in entries if entry[1].phase == phase}
+    dependents: dict[str, list[str]] = {name: [] for name in nodes}
+    indegree: dict[str, int] = {}
+    for name, entry in nodes.items():
+        within = [dependency for dependency in entry[2] if dependency in nodes]
+        indegree[name] = len(within)
+        for dependency in within:
+            dependents[dependency].append(name)
+    ready = sorted((nodes[name] for name in nodes if indegree[name] == 0), key=_priority_key)
+    order: list[_Entry] = []
+    while ready:
+        entry = ready.pop(0)
+        order.append(entry)
+        for dependent in dependents[entry[1].name]:
+            indegree[dependent] -= 1
+            if indegree[dependent] == 0:
+                ready.append(nodes[dependent])
+                ready.sort(key=_priority_key)
+    if len(order) != len(nodes):
+        raise ComponentDependencyError(
+            f"component dependency cycle in phase {phase!r}: {_cycle_path(nodes)}"
+        )
+    return tuple(entry[1] for entry in order)
+
+
+def _global_order(entries: Sequence[_Entry]) -> tuple[Component, ...]:
+    """Stable Kahn order over every component; equals historical priority order."""
+    nodes = {entry[1].name: entry for entry in entries}
+    dependents: dict[str, list[str]] = {name: [] for name in nodes}
+    indegree: dict[str, int] = {}
+    for name, entry in nodes.items():
+        indegree[name] = len(entry[2])
+        for dependency in entry[2]:
+            dependents[dependency].append(name)
+    ready = sorted((nodes[name] for name in nodes if indegree[name] == 0), key=_priority_key)
+    order: list[_Entry] = []
+    while ready:
+        entry = ready.pop(0)
+        order.append(entry)
+        for dependent in dependents[entry[1].name]:
+            indegree[dependent] -= 1
+            if indegree[dependent] == 0:
+                ready.append(nodes[dependent])
+                ready.sort(key=_priority_key)
+    if len(order) != len(nodes):
+        raise ComponentDependencyError(f"component dependency cycle: {_cycle_path(nodes)}")
+    return tuple(entry[1] for entry in order)
+
+
+def _closing_order(entries: Sequence[_Entry]) -> tuple[Component, ...]:
+    """Stable reverse-dependency close order; no edges keeps historical order."""
+    nodes = {entry[1].name: entry for entry in entries}
+    dependent_counts: dict[str, int] = {name: 0 for name in nodes}
+    for entry in entries:
+        for dependency in entry[2]:
+            dependent_counts[dependency] += 1
+    ready = sorted(
+        (nodes[name] for name in nodes if dependent_counts[name] == 0),
+        key=_priority_key,
+    )
+    order: list[_Entry] = []
+    while ready:
+        entry = ready.pop(0)
+        order.append(entry)
+        for dependency in entry[2]:
+            dependent_counts[dependency] -= 1
+            if dependent_counts[dependency] == 0:
+                ready.append(nodes[dependency])
+                ready.sort(key=_priority_key)
+    if len(order) != len(nodes):
+        raise ComponentDependencyError(f"component dependency cycle: {_cycle_path(nodes)}")
+    return tuple(entry[1] for entry in order)
+
+
 class ComponentRegistry:
     """Validated components grouped by tick phase and ordered for execution.
 
-    Within a phase, higher ``priority`` runs first; ties preserve registration
-    order, so the order is stable and total.  The same total order drives
-    ``on_reset`` and ``on_close``.  At most one component may declare
+    Within a phase, dependencies from ``requires`` run before their dependents;
+    unrelated components keep the historical ``(-priority, registration_index)``
+    order.  The same per-phase order drives the tick loop, ``lifecycle()`` is a
+    stable total dependency order for reset, and ``close_order()`` closes
+    dependents before dependencies while preserving the historical order when no
+    dependency edges exist.  At most one component may declare
     ``before_substep``.
     """
 
@@ -384,7 +529,7 @@ class ComponentRegistry:
                 f"{type(components).__name__}"
             )
         seen_names: set[str] = set()
-        validated: list[tuple[int, Component]] = []
+        validated: list[_Entry] = []
         substep_component: Component | None = None
         for registration_index, component in enumerate(components):
             _validate_component(component)
@@ -401,24 +546,36 @@ class ComponentRegistry:
                         f"got {substep_component.name!r} and {component.name!r}"
                     )
                 substep_component = component
-            validated.append((registration_index, component))
+            validated.append((registration_index, component, _component_requires(component)))
 
-        ordered = tuple(
-            component
-            for _, component in sorted(
-                validated,
-                key=lambda entry: (-entry[1].priority, entry[0]),
-            )
-        )
-        self._ordered = ordered
+        by_name = {entry[1].name: entry for entry in validated}
+        for _index, component, requires in validated:
+            for dependency in requires:
+                target = by_name.get(dependency)
+                if target is None:
+                    raise ComponentDependencyError(
+                        f"component {component.name!r} requires unknown component "
+                        f"{dependency!r}; selected components: {sorted(by_name)}"
+                    )
+                if component.phase == "before_step" and target[1].phase == "after_step":
+                    raise ComponentDependencyError(
+                        f"component {component.name!r} in phase {component.phase!r} "
+                        f"requires {dependency!r} in the later phase "
+                        f"{target[1].phase!r}"
+                    )
+
+        self._before = _phase_order(validated, "before_step")
+        self._after = _phase_order(validated, "after_step")
         self._by_phase: dict[str, tuple[Component, ...]] = {
-            phase: tuple(component for component in ordered if component.phase == phase)
-            for phase in _COMPONENT_PHASES
+            "before_step": self._before,
+            "after_step": self._after,
         }
+        self._ordered = _global_order(validated)
+        self._closing = _closing_order(validated)
         self._before_substep_component = substep_component
 
     def phase(self, phase: ComponentPhase) -> tuple[Component, ...]:
-        """Return the phase's components in stable execution order."""
+        """Return the phase's components in stable dependency/priority order."""
         if phase not in _COMPONENT_PHASES:
             raise ValueError(
                 f"unknown component phase {phase!r}; expected one of "
@@ -426,9 +583,17 @@ class ComponentRegistry:
             )
         return self._by_phase[phase]
 
+    def order(self) -> tuple[Component, ...]:
+        """Return every component in the tick's per-phase total order."""
+        return self._before + self._after
+
     def lifecycle(self) -> tuple[Component, ...]:
-        """Return every component in the shared reset/close execution order."""
+        """Return every component in the shared reset execution order."""
         return self._ordered
+
+    def close_order(self) -> tuple[Component, ...]:
+        """Return every component dependents-first for close."""
+        return self._closing
 
     def before_substep(self) -> Component | None:
         """Return the single component that declares ``before_substep``, if any."""

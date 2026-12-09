@@ -114,6 +114,7 @@ class AdapterObservationComponent:
     name = "action:observation"
     phase: ComponentPhase = "after_step"
     priority = 900
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -205,6 +206,7 @@ class SamplerCommandComponent:
     name = "action:command"
     phase: ComponentPhase = "after_step"
     priority = 1100
+    requires: tuple[str, ...] = ()
 
     def __init__(self, *, source: _SamplerCommandState | _AdapterCommandState) -> None:
         self._source = source

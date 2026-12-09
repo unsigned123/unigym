@@ -85,6 +85,7 @@ class BackendObservationComponent:
     name = "observation"
     phase: ComponentPhase = "after_step"
     priority = 1000
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,

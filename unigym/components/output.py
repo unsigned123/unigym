@@ -422,6 +422,7 @@ class CollectOutputComponent:
     name: str = "output:collect"
     phase: ComponentPhase = "after_step"
     priority: int = 0
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -894,6 +895,8 @@ class FanOutOutputComponent:
     re-raises the first error, so one failing child cannot leak another child's
     resources.
     """
+
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,

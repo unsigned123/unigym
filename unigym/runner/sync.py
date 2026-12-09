@@ -348,7 +348,7 @@ class ComponentRunner:
             all_ids = tuple(range(self.backend.settings.num_envs))
             ctx = self._make_context(self._tick, all_ids)
             first_error: BaseException | None = None
-            for component in self.components.lifecycle():
+            for component in self.components.close_order():
                 try:
                     self._run_hook(component, "on_close", component.on_close, ctx)
                 except BaseException as exc:

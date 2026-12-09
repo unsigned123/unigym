@@ -48,6 +48,7 @@ class ResetComponent:
     name = "reset"
     phase: ComponentPhase = "before_step"
     priority = -1_000_000_000
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,

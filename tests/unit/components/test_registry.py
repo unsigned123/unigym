@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from unigym.components import ComponentRegistry, RunnerContext
+from unigym.components import ComponentDependencyError, ComponentRegistry, RunnerContext
 
 
 class _Component:
@@ -16,10 +16,12 @@ class _Component:
         *,
         phase: str = "before_step",
         priority: object = 0,
+        requires: tuple[str, ...] = (),
     ) -> None:
         self.name = name
         self.phase = phase
         self.priority = priority
+        self.requires = requires
         self.calls: list[str] = []
 
     def on_tick(self, ctx: RunnerContext) -> None:
@@ -189,3 +191,96 @@ def test_non_sequence_components_are_rejected() -> None:
     """The registry takes an explicit component sequence, not a string."""
     with pytest.raises(TypeError, match="Sequence"):
         ComponentRegistry("plain")
+
+
+def test_dependency_runs_before_a_higher_priority_dependent() -> None:
+    """A dependency always precedes its dependent, regardless of priority."""
+    dependent = _Component("dependent", priority=100, requires=("base",))
+    base = _Component("base", priority=-100)
+
+    registry = ComponentRegistry([dependent, base])
+
+    assert _names(registry.phase("before_step")) == ["base", "dependent"]
+    assert _names(registry.lifecycle()) == ["base", "dependent"]
+    assert _names(registry.close_order()) == ["dependent", "base"]
+
+
+def test_ready_set_keeps_priority_order_for_unrelated_components() -> None:
+    """Independent components keep the historical priority/tie order."""
+    base = _Component("base", priority=-5)
+    dependent = _Component("dependent", priority=0, requires=("base",))
+    unrelated = _Component("unrelated", priority=10)
+
+    registry = ComponentRegistry([base, dependent, unrelated])
+
+    # unrelated (10) is ready with base (-5); dependent waits for base.
+    assert _names(registry.phase("before_step")) == ["unrelated", "base", "dependent"]
+
+
+def test_dependency_chain_orders_leaf_to_root() -> None:
+    """A chain orders each dependency before its dependent."""
+    root = _Component("root", priority=100, requires=("middle",))
+    middle = _Component("middle", priority=0, requires=("leaf",))
+    leaf = _Component("leaf", priority=-100)
+
+    registry = ComponentRegistry([root, middle, leaf])
+
+    assert _names(registry.phase("before_step")) == ["leaf", "middle", "root"]
+    assert _names(registry.close_order()) == ["root", "middle", "leaf"]
+
+
+def test_after_step_component_may_require_a_before_step_component() -> None:
+    """A dependency in an earlier phase is legal and already runs first."""
+    before = _Component("before", phase="before_step")
+    after = _Component("after", phase="after_step", requires=("before",))
+
+    registry = ComponentRegistry([after, before])
+
+    assert _names(registry.phase("before_step")) == ["before"]
+    assert _names(registry.phase("after_step")) == ["after"]
+
+
+def test_missing_dependency_is_rejected() -> None:
+    """A dependency outside the selected component set is a hard error."""
+    with pytest.raises(ComponentDependencyError, match="unknown component"):
+        ComponentRegistry([_Component("dependent", requires=("ghost",))])
+
+
+def test_self_dependency_is_rejected() -> None:
+    """A component may not require itself."""
+    with pytest.raises(ComponentDependencyError, match="itself"):
+        ComponentRegistry([_Component("loop", requires=("loop",))])
+
+
+def test_duplicate_dependency_is_rejected() -> None:
+    """A repeated dependency name is an explicit error."""
+    with pytest.raises(ComponentDependencyError, match="duplicates"):
+        ComponentRegistry([_Component("base"), _Component("dependent", requires=("base", "base"))])
+
+
+def test_dependency_cycle_is_rejected_with_a_path() -> None:
+    """A cycle names the participating components."""
+    first = _Component("first", requires=("second",))
+    second = _Component("second", requires=("first",))
+
+    with pytest.raises(ComponentDependencyError, match="first.*second.*first"):
+        ComponentRegistry([first, second])
+
+
+def test_before_step_component_may_not_require_a_later_phase() -> None:
+    """A before_step dependency on an after_step component is illegal."""
+    before = _Component("before", phase="before_step", requires=("after",))
+    after = _Component("after", phase="after_step")
+
+    with pytest.raises(ComponentDependencyError, match="later phase"):
+        ComponentRegistry([before, after])
+
+
+def test_close_order_without_dependencies_stays_historical() -> None:
+    """With no requires edges, close order equals the historical lifecycle order."""
+    second = _Component("second", priority=0)
+    first = _Component("first", priority=0)
+    registry = ComponentRegistry([second, first])
+
+    assert _names(registry.lifecycle()) == ["second", "first"]
+    assert _names(registry.close_order()) == ["second", "first"]

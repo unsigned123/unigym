@@ -421,6 +421,21 @@ def test_close_calls_every_component_then_backend_and_raises_first_error() -> No
     runner.close()
 
 
+def test_close_closes_dependents_before_dependencies() -> None:
+    """A dependent component closes before the component it requires."""
+    log: list[str] = []
+    backend = FakeSceneBackend(num_envs=1)
+    base = _CloseProbe("base", log)
+    dependent = _CloseProbe("dependent", log)
+    dependent.requires = ("base",)
+    runner = ComponentRunner(backend, [base, dependent], total_steps=1)
+    runner.start()
+
+    runner.close()
+
+    assert log == ["close:dependent", "close:base"]
+
+
 def test_reentrant_tick_is_rejected() -> None:
     """A hook may not re-enter the runner's tick lifecycle."""
     backend = FakeSceneBackend(num_envs=1)

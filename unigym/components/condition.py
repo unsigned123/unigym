@@ -64,6 +64,7 @@ class ConditionComponent:
     name = "condition"
     phase: ComponentPhase = "after_step"
     priority = 500
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,

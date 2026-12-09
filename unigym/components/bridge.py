@@ -75,6 +75,7 @@ class BridgeOutputComponent:
     name: str = "output:bridge"
     phase: ComponentPhase = "after_step"
     priority: int = -1000
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,

@@ -211,6 +211,7 @@ class ControlActionComponent:
     name = "action"
     phase: ComponentPhase = "before_step"
     priority = 0
+    requires: tuple[str, ...] = ()
 
     def __init__(
         self,
