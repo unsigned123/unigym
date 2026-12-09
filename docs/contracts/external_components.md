@@ -26,7 +26,9 @@ Out of scope:
 - external output resources; core collect output remains the only record
   writer;
 - external `TerminateNotice`/`on_terminate` (the explicit terminate boundary
-  stays output-only);
+  stays output-only), `on_tick_override`, `due_requests` and a component-level
+  `stop_when`; these removed control-flow hooks are rejected at the build
+  boundary;
 - a general pack dependency resolver.
 
 ## `ComponentSpec`
@@ -229,9 +231,10 @@ Rules:
 
 `SPEC` resolves names/profiles.  `ASSEMBLE` calls each selected factory once,
 validates the returned component against its spec (name, phase, priority,
-`requires` and the three request capabilities) and rejects the output-only
-`on_terminate` hook.  `before_substep`, `before_reset` and `after_reset` are
-available to component API v2 code.  External components are appended to the
+`requires` and the three request capabilities) and against the hook access
+matrix below.  `before_substep`, `before_reset` and `after_reset` are available
+to component API v2 code; `on_tick_override`, `due_requests`, `stop_when` and
+`on_terminate` are rejected by name.  External components are appended to the
 built-in stack; the `ComponentRegistry` then orders and validates them.  An
 after-step component that can request `terminal`/`reset` must precede the first
 output component; the build raises `ComponentOrderError` otherwise.
@@ -253,6 +256,50 @@ the sole canonical `backend.on_reset` (after every `before_reset` writer), and
 no alias.  A request-capable component declares its booleans on both the spec
 and the runtime instance; the build rejects a mismatch.
 
+## External hook access
+
+The external build is the authorization boundary.  For every selected factory
+result, the build rejects the removed/control-flow hooks by attribute name and
+validates the allowed optional hooks.  The check is structural, not a security
+sandbox: trusted in-process pack code can still publish raw value-store events,
+but the runner-owned control-flow shape stays unambiguous.
+
+| Hook | Decision | Authorization | Phase / order |
+| --- | --- | --- | --- |
+| `before_substep` | allow external v2 | callable hook on a `before_step` component; action writes only through `ctx.action_writer`; control requests only with the matching spec capability | same ordered `before_step` list as `on_tick`; runs before every engine substep |
+| `before_reset` | allow external v2 | callable hook; only for the normalized due ids | after due facts are final and before the runner's sole `backend.on_reset`; state writes only |
+| `on_tick_override` | reject | none | no runner hook exists |
+| `due_requests` | reject | none | no runner hook exists |
+| `stop_when` | reject as a component attribute | none; caller/runner `stop_when` stays | no runner hook exists |
+| `on_terminate` | reject external | none | output-only core `TerminateNotice` boundary |
+
+Rules:
+
+- `before_substep` and `before_reset` are authorized by the presence of a
+  callable hook, not by a new `ComponentSpec` boolean.  A present but
+  non-callable hook is rejected.
+- `before_substep` is legal only on a `before_step` component.  The same
+  mismatch is a `ValueError` at `ComponentRegistry` construction (core or
+  external) and a `ComponentRegistrationError` at the external build boundary;
+  it is never silently ignored.
+- `before_reset` may write state through documented backend verbs, but not an
+  action target: `ctx.action_writer` is unbound during reset hooks and rejects
+  the call with `ActionWriteContextError`.  `ctx.control_requests` is also
+  unbound, so a reset hook cannot request another reset/terminal/stop.
+- `before_substep` action writes are traced with the writing component name and
+  `hook="before_substep"`.  Under the default `last_wins` policy a later
+  substep write replaces an earlier target; `strict_disjoint` detects a
+  cross-component conflict between the canonical action producer and an
+  external substep writer.
+- The three control-request kinds stay explicitly authorized by the existing
+  `ComponentSpec` booleans (`may_request_terminal`, `may_request_reset`,
+  `may_request_stop`) and are drained only at the runner's safe points.  Use
+  `ctx.control_requests` for terminal/reset/stop, and the caller-level
+  `ExternalRunner.run(stop_when=...)` for caller stop.
+- External runs own no output stack, so there is no external `on_terminate`
+  notification.  A caller requests `terminal`/`reset` through the typed
+  request channel and owns its own episode output/finalization.
+
 ## Failure modes
 
 | Failure | Boundary | Error |
@@ -264,7 +311,9 @@ and the runtime instance; the build rejects a mismatch.
 | unknown selected name | config `SPEC` | `ConfigError` |
 | missing selected dependency | config `SPEC` | `ConfigError` |
 | unknown/duplicate/self/cycle/later-phase dependency | registry | `ComponentDependencyError` |
-| external output-only `on_terminate` | build | `ComponentRegistrationError` |
+| external exposed `on_tick_override`/`due_requests`/`stop_when`/`on_terminate` | build | `ComponentRegistrationError` |
+| `before_substep`/`before_reset` present but not callable | build | `ComponentRegistrationError` |
+| `before_substep` on an `after_step` component | build / registry | `ComponentRegistrationError` / `ValueError` |
 | request capability mirror mismatch | build | `ComponentRegistrationError` |
 | requester ordered after output | build | `ComponentOrderError` |
 | factory/component identity mismatch | build | `ComponentRegistrationError` |

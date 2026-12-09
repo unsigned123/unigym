@@ -149,11 +149,16 @@ class _Pipeline:
     outputs: tuple[Component, ...]
 
 
-_EXTERNAL_FORBIDDEN_CAPABILITIES = ("on_terminate",)
+_EXTERNAL_FORBIDDEN_CAPABILITIES = (
+    "on_tick_override",
+    "due_requests",
+    "stop_when",
+    "on_terminate",
+)
 
 
 def _validate_external_component(component: object, spec: ComponentSpec) -> None:
-    """Validate a factory result against its spec and v1 capability exclusion."""
+    """Validate a factory result against its spec and the v2 hook access matrix."""
     name = getattr(component, "name", None)
     phase = getattr(component, "phase", None)
     priority = getattr(component, "priority", None)
@@ -184,11 +189,27 @@ def _validate_external_component(component: object, spec: ComponentSpec) -> None
                 f"the registered spec requires {expected!r}"
             )
     for capability in _EXTERNAL_FORBIDDEN_CAPABILITIES:
-        if callable(getattr(component, capability, None)):
+        if getattr(component, capability, None) is not None:
             raise ComponentRegistrationError(
-                f"external component {spec.name!r} may not expose the core "
-                f"capability {capability!r} in v1"
+                f"external component {spec.name!r} may not expose the removed "
+                f"core capability {capability!r}; external control flow is "
+                "caller-owned (use ctx.control_requests for terminal/reset/stop, "
+                "ExternalRunner.run(stop_when=...) for caller stop, and the "
+                "caller action component for actions)"
             )
+    for hook in ("before_substep", "before_reset"):
+        callback = getattr(component, hook, None)
+        if callback is not None and not callable(callback):
+            raise ComponentRegistrationError(
+                f"external component {spec.name!r}.{hook} must be callable or "
+                f"absent, got {type(callback).__name__}"
+            )
+    substep = getattr(component, "before_substep", None)
+    if callable(substep) and phase != "before_step":
+        raise ComponentRegistrationError(
+            f"external component {spec.name!r}.before_substep is only legal on a "
+            f"'before_step' component; component phase is {phase!r}"
+        )
 
 
 def build_external_components(

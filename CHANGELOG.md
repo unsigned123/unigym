@@ -41,6 +41,15 @@ this note use `v0.111.0` (see `AGENTS.md` §5.1).
   override seam are removed.  `ExternalRunner` uses a build-owned
   `CallerActionFeed`; external component API v2 code may implement
   `before_substep`, `before_reset` and `after_reset`.
+- External component hook access is locked at the build boundary.  Component
+  API v2 code may implement `before_substep` (only on a `before_step`
+  component) and `before_reset` (state writes only); their authorization is the
+  callable hook, with no new spec boolean.  `on_tick_override`, `due_requests`,
+  component-level `stop_when` and `on_terminate` are rejected by name with
+  `ComponentRegistrationError`.  `before_substep` on an `after_step` component
+  is a construction error and a non-callable optional hook is rejected.
+  Terminal/reset/stop remain typed `ctx.control_requests`; external runs have
+  no `on_terminate` notification.
 - The runtime context is the closed
   `RunnerContext(backend, value_store, action_writer, control_requests, tick,
   env_ids, component_count, output_dir, run_dir, debug_stamps, action_trace)`.

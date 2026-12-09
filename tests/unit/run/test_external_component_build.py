@@ -48,12 +48,18 @@ class _Component:
         return None
 
 
-def _register(factory) -> None:
+class _BeforeStepComponent(_Component):
+    """A before_step variant so substep hooks are legal."""
+
+    phase = "before_step"
+
+
+def _register(factory, *, phase: str = "after_step") -> None:
     register_component(
         ComponentSpec(
             pack="acme",
             name="acme.reward",
-            phase="after_step",
+            phase=phase,
             priority=0,
             factory=factory,
         )
@@ -83,16 +89,21 @@ def test_factory_identity_mismatch_fails_the_build() -> None:
         _build(ValueStore(num_envs=1, device="cpu"))
 
 
-def test_external_output_only_capability_is_rejected() -> None:
-    """An external component may not expose the output-only terminate hook."""
+@pytest.mark.parametrize(
+    "capability",
+    ["on_tick_override", "due_requests", "stop_when", "on_terminate"],
+)
+def test_removed_core_capabilities_are_rejected_by_name(capability: str) -> None:
+    """An external component may not expose any removed core control hook."""
+    leaky_type = type(
+        "_Leaky",
+        (_Component,),
+        {capability: lambda self, ctx: None},
+    )
 
-    class _Leaky(_Component):
-        def on_terminate(self, ctx):
-            return None
+    _register(lambda context: leaky_type())
 
-    _register(lambda context: _Leaky())
-
-    with pytest.raises(ComponentRegistrationError, match="on_terminate"):
+    with pytest.raises(ComponentRegistrationError, match=capability):
         _build(ValueStore(num_envs=1, device="cpu"))
 
 
@@ -190,17 +201,41 @@ def test_external_build_context_receives_none_output_dir_and_optional_run_dir(
 
 
 def test_external_component_may_expose_v2_control_capabilities() -> None:
-    """before_substep/before_reset/after_reset are open to external components."""
+    """before_substep/before_reset/after_reset are open on a before_step component."""
 
-    class _Capable(_Component):
+    class _Capable(_BeforeStepComponent):
         def before_substep(self, ctx):
             return None
 
         def before_reset(self, ctx):
             return None
 
-    _register(lambda context: _Capable())
+    _register(lambda context: _Capable(), phase="before_step")
 
     components = _build(ValueStore(num_envs=1, device="cpu"))
 
     assert len(components) == 1
+
+
+def test_external_before_substep_on_after_step_component_is_rejected() -> None:
+    """A substep hook on an after_step component fails at the build boundary."""
+
+    class _Mismatch(_Component):
+        def before_substep(self, ctx):
+            return None
+
+    _register(lambda context: _Mismatch())
+
+    with pytest.raises(ComponentRegistrationError, match="before_substep"):
+        _build(ValueStore(num_envs=1, device="cpu"))
+
+
+@pytest.mark.parametrize("hook", ["before_substep", "before_reset"])
+def test_non_callable_optional_hook_is_rejected(hook: str) -> None:
+    """A present but non-callable optional hook is not an absent hook."""
+    leaky_type = type("_NotCallable", (_BeforeStepComponent,), {hook: 5})
+
+    _register(lambda context: leaky_type(), phase="before_step")
+
+    with pytest.raises(ComponentRegistrationError, match=hook):
+        _build(ValueStore(num_envs=1, device="cpu"))

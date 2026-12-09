@@ -365,6 +365,17 @@ def _validate_component(component: object) -> None:
             f"component {name!r}.before_substep must be callable or absent, "
             f"got {type(substep).__name__}"
         )
+    if callable(substep) and phase != "before_step":
+        raise ValueError(
+            f"component {name!r}.before_substep is only legal on a 'before_step' "
+            f"component; component phase is {phase!r}"
+        )
+    before_reset = getattr(component, "before_reset", None)
+    if before_reset is not None and not callable(before_reset):
+        raise TypeError(
+            f"component {name!r}.before_reset must be callable or absent, "
+            f"got {type(before_reset).__name__}"
+        )
 
 
 def _component_requires(component: Component) -> tuple[str, ...]:
