@@ -187,3 +187,30 @@ def test_requires_pack_runtime_tracks_the_selectors() -> None:
     assert requires_pack_runtime(_cfg(components=[])) is False
     assert requires_pack_runtime(_cfg(components=[{"name": "acme.reward"}])) is True
     assert requires_pack_runtime(_cfg(component_profile="acme.stack")) is True
+
+
+def test_build_spec_resolves_a_callback_spec_without_invoking_it() -> None:
+    """A selected spec may carry a callback; resolving the spec never runs it."""
+    calls: list[object] = []
+
+    def configure(build: object) -> None:
+        calls.append(build)
+
+    def factory(ctx: object) -> object:
+        return ctx
+
+    register_component(
+        ComponentSpec(
+            pack="acme",
+            name="acme.callback",
+            phase="after_step",
+            priority=0,
+            factory=factory,
+            configure_backend=configure,
+        )
+    )
+
+    spec = build_spec(_cfg(components=[{"name": "acme.callback"}]), _args())
+
+    assert [selection.name for selection in spec.components] == ["acme.callback"]
+    assert calls == []
