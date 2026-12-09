@@ -359,7 +359,7 @@ class ControlActionComponent:
         self._require_capabilities(ctx.backend)
         self._write_software_pd(ctx, targets)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         """Clear the source's per-episode action state."""
         self._targets = None
         self._actions = None

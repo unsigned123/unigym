@@ -1,18 +1,13 @@
-"""Reset component: compose episode state writes and the canonical backend reset.
+"""Reset component: compose the declared baseline episode state writes.
 
-``ResetComponent`` owns the state-writing half of the reset phase.  It writes
-each declared articulation's spawn root and ``q0`` joint state, runs any
-additional :class:`ResetStateWriter` rows in declaration order, and finally
-calls ``backend.on_reset(ctx.env_ids)`` once for the selected rows.  The runner
-still owns the reset/terminate decision: it normalizes the env ids, runs this
-component in the shared lifecycle order and then runs every component's
-``on_reset`` hook.
+``ResetComponent`` owns only the state-writing half of the reset phase.  It
+writes each declared articulation's spawn root and ``q0`` joint state and runs
+any additional :class:`ResetStateWriter` rows in declaration order.  The runner
+owns the reset/terminate decision and the sole ``backend.on_reset`` call, which
+runs after every ``before_reset`` writer and before every ``after_reset`` hook.
 
-The component's priority is deliberately very low so it sorts after ordinary
-pre-reset state writers.  A component that must write episode state before the
-canonical ``backend.on_reset`` should declare a higher priority than this
-component; a component that needs derived state after its own post-reset writes
-still calls ``backend.on_reset`` itself.
+The component's priority is deliberately very high so the declared baseline is
+written first and custom writers ordered later can override it.
 """
 
 from __future__ import annotations
@@ -47,7 +42,7 @@ class ResetComponent:
 
     name = "reset"
     phase: ComponentPhase = "before_step"
-    priority = -1_000_000_000
+    priority = 1_000_000_000
     requires: tuple[str, ...] = ()
 
     def __init__(
@@ -89,17 +84,16 @@ class ResetComponent:
         del ctx
 
     def before_reset(self, ctx: RunnerContext) -> None:
-        """Write episode state for the selected rows, then reset the backend."""
+        """Write the declared baseline state for the selected rows."""
         ids = np.asarray(ctx.env_ids, dtype=np.int64)
         if ids.size == 0:
             return
         self._write_articulations(ctx, ids)
         for writer in self._writers:
             writer.write_reset_state(ctx)
-        ctx.backend.on_reset(ids)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
-        """The canonical backend reset already ran in ``before_reset``."""
+    def after_reset(self, ctx: RunnerContext) -> None:
+        """The runner owns the canonical backend reset; no post-reset work."""
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:

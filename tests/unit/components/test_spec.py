@@ -31,7 +31,7 @@ class _Component:
     def on_tick(self, ctx):
         return None
 
-    def on_reset(self, ctx):
+    def after_reset(self, ctx):
         return None
 
     def on_close(self, ctx):
@@ -116,8 +116,10 @@ def test_requires_normalizes_a_list_to_a_tuple() -> None:
 
 def test_component_api_mismatch_is_a_version_error() -> None:
     """A declared component API must equal the supported API."""
-    with pytest.raises(ComponentVersionError, match="api"):
-        _spec(api=COMPONENT_API + 1)
+    assert COMPONENT_API == 2
+    for api in (COMPONENT_API + 1, 1):
+        with pytest.raises(ComponentVersionError, match="api"):
+            _spec(api=api)
 
 
 def test_non_callable_factory_is_rejected() -> None:

@@ -44,7 +44,7 @@ class _Writer:
             np.full((ctx.backend.settings.num_envs, len(JOINT_NAMES)), self._value),
         )
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:

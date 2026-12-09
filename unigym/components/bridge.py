@@ -2,7 +2,7 @@
 
 The bridge is a build-owned runtime resource (SHM status, frame slots, command
 serving and the debug console).  This component gives it the same
-``on_tick``/``on_reset``/``on_close`` lifecycle as every other output
+``on_tick``/``after_reset``/``on_close`` lifecycle as every other output
 component, translating the collect record and the run's due facts from the
 value store into the bridge's per-step document.
 
@@ -127,7 +127,7 @@ class BridgeOutputComponent:
             bundle,
         )
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         """The bridge keeps no per-episode state that a reset must clear."""
         del ctx
 

@@ -434,7 +434,7 @@ def test_action_component_delegates_reset_and_close_to_the_source() -> None:
     component = _component(backend=backend, source=source, control=_control())
     ctx = _context(backend, store)
 
-    component.on_reset(ctx)
+    component.after_reset(ctx)
     component.on_close(ctx)
 
     assert source.reset_calls == 1

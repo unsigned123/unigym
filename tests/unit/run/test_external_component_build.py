@@ -41,7 +41,7 @@ class _Component:
     def on_tick(self, ctx):
         return None
 
-    def on_reset(self, ctx):
+    def after_reset(self, ctx):
         return None
 
     def on_close(self, ctx):

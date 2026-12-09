@@ -43,7 +43,7 @@ Episode-local bookkeeping (``step_index`` / ``time_s`` / ``time_in_episode`` /
 ``episode_id``) is derived by the component itself: every ``after_step``
 advances each env's episode clock and a ``runtime/reset_due`` finalizes the
 ending episode, logs its duration and requests the video write before the
-runner resets the backend.  The matching reset-phase ``on_reset`` clears the
+runner resets the backend.  The matching post-reset ``after_reset`` clears the
 per-episode counters after the backend reset, so final data is observed before
 the reset (the record-before-reset invariant).
 """
@@ -240,7 +240,7 @@ class OutputComponent(Protocol):
         """Consume one post-step tick from the value store."""
         ...
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         """Run after the runner's backend reset for ``ctx.env_ids``."""
         ...
 
@@ -822,7 +822,7 @@ class CollectOutputComponent:
             self._rec_ep_id += 1
         self._n_episodes += len(ids)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         """Clear per-episode clocks after the runner's backend reset."""
         self._require_backend(ctx)
         for env_id in ctx.env_ids:
@@ -890,7 +890,7 @@ class FanOutOutputComponent:
     """Compose output components behind one component, in construction order.
 
     Children keep their own names; the composite's ``on_tick`` calls each
-    child's ``on_tick`` synchronously, and ``on_reset``/``on_close`` forward to
+    child's ``on_tick`` synchronously, and ``after_reset``/``on_close`` forward to
     every child.  ``on_close`` attempts every child even after one raises and
     re-raises the first error, so one failing child cannot leak another child's
     resources.
@@ -924,7 +924,7 @@ class FanOutOutputComponent:
             if not isinstance(child, OutputComponent):
                 raise TypeError(
                     "FanOutOutputComponent children must expose name/phase/priority and the "
-                    f"on_tick/on_reset/on_close hooks, got {type(child).__name__}"
+                    f"on_tick/after_reset/on_close hooks, got {type(child).__name__}"
                 )
             if child.name in seen:
                 raise ValueError(f"FanOutOutputComponent duplicate child name {child.name!r}")
@@ -950,10 +950,10 @@ class FanOutOutputComponent:
         for child in self._children:
             child.on_tick(ctx)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
-        """Forward the reset-phase hook to every child."""
+    def after_reset(self, ctx: RunnerContext) -> None:
+        """Forward the post-reset hook to every child."""
         for child in self._children:
-            child.on_reset(ctx)
+            child.after_reset(ctx)
 
     def on_close(self, ctx: RunnerContext) -> None:
         """Close every child, re-raising the first error after all were tried."""

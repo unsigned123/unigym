@@ -21,7 +21,7 @@ def test_trace_records_stamps_in_order_with_monotonic_sequences() -> None:
     second = trace.record(
         component="observe",
         phase="after_step",
-        hook="on_reset",
+        hook="after_reset",
         tick=4,
         result="ok",
     )

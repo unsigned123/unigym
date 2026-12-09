@@ -37,7 +37,7 @@ class _Probe:
     def before_reset(self, ctx: RunnerContext) -> None:
         self.before_resets.append(ctx.env_ids)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         self.resets.append(ctx.env_ids)
 
     def on_close(self, ctx: RunnerContext) -> None:
@@ -129,9 +129,9 @@ class _ResetOrderProbe(_Probe):
         super().before_reset(ctx)
         self._log.append(("before_reset", self._backend.contact_cache_epoch))
 
-    def on_reset(self, ctx: RunnerContext) -> None:
-        super().on_reset(ctx)
-        self._log.append(("on_reset", self._backend.contact_cache_epoch))
+    def after_reset(self, ctx: RunnerContext) -> None:
+        super().after_reset(ctx)
+        self._log.append(("after_reset", self._backend.contact_cache_epoch))
 
 
 class _CloseProbe(_Probe):
@@ -320,7 +320,7 @@ def test_due_reset_orders_before_reset_backend_reset_on_reset_then_clear() -> No
     assert log == [
         ("due", (1,)),
         ("before_reset", 1),
-        ("on_reset", 0),
+        ("after_reset", 0),
     ]
     assert backend.contact_cache_epoch == 0
     assert runner.values.latest(RESET_DUE_VALUE) is None
@@ -345,7 +345,7 @@ def test_due_reset_selection_is_sorted_multi_env_and_backend_scoped() -> None:
     assert log == [
         ("due", (0, 2)),
         ("before_reset", 1),
-        ("on_reset", 0),
+        ("after_reset", 0),
     ]
     assert backend.contact_cache_epoch == 0
 
@@ -370,7 +370,7 @@ def test_explicit_reset_normalizes_ids_and_does_not_advance_ticks() -> None:
     assert probe.resets == [(0, 2)]
     assert log == [
         ("before_reset", 0),
-        ("on_reset", 0),
+        ("after_reset", 0),
     ]
 
 

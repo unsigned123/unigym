@@ -156,7 +156,7 @@ class AdapterObservationComponent:
         else:
             publisher.publish(OBS_COLLECT_VALUE, collect_frame)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:
@@ -232,7 +232,7 @@ class SamplerCommandComponent:
     def on_tick(self, ctx: RunnerContext) -> None:
         self._publish(ctx, self._source.command(ctx))
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         command = self._source.reset(ctx)
         if command is not None:
             self._publish(ctx, command)

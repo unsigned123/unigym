@@ -3,10 +3,10 @@
 A component is a unit of runtime behavior driven by the runner in a fixed
 order.  It declares one tick ``phase`` (``before_step`` or ``after_step``), a
 signed ``priority`` (higher runs earlier) and exactly three required runtime
-hooks: ``on_tick``, ``on_reset`` and ``on_close``.  Software-PD / control
+hooks: ``on_tick``, ``after_reset`` and ``on_close``.  Software-PD / control
 components may additionally expose ``before_substep``; state-writer components
 may additionally expose ``before_reset`` to run before the built-in
-``ResetComponent``'s canonical ``backend.on_reset``.  The optional hooks are
+runner-owned canonical ``backend.on_reset``.  The optional hooks are
 capabilities, not tick phases.
 
 :class:`RunnerContext` is the complete per-hook runtime context: the engine
@@ -65,7 +65,12 @@ ComponentPhase: TypeAlias = Literal["before_step", "after_step"]
 
 #: A hook invocation name used only by the debug trace.
 ComponentHook: TypeAlias = Literal[
-    "on_tick", "on_reset", "on_close", "before_substep", "before_reset"
+    "on_tick",
+    "after_reset",
+    "on_close",
+    "before_substep",
+    "before_reset",
+    "on_terminate",
 ]
 
 #: The debug-only outcome of one hook invocation.
@@ -73,7 +78,14 @@ ComponentResult: TypeAlias = Literal["ok", "error"]
 
 _COMPONENT_PHASES: frozenset[str] = frozenset({"before_step", "after_step"})
 _COMPONENT_HOOKS: frozenset[str] = frozenset(
-    {"on_tick", "on_reset", "on_close", "before_substep", "before_reset"}
+    {
+        "on_tick",
+        "after_reset",
+        "on_close",
+        "before_substep",
+        "before_reset",
+        "on_terminate",
+    }
 )
 _COMPONENT_RESULTS: frozenset[str] = frozenset({"ok", "error"})
 
@@ -270,7 +282,7 @@ class Component(Protocol):
         """Run the component's tick work in its declared phase."""
         ...
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         """Run after the runner's backend reset for ``ctx.env_ids``."""
         ...
 
@@ -299,11 +311,9 @@ class BeforeReset(Protocol):
 
     This is an internal reset capability, not a fifth public component phase.
     The runner calls it for every component that declares it after the due set
-    is final and before the ``ResetComponent`` that owns the canonical
-    ``backend.on_reset``.  A state writer that sorts after the reset component
-    is responsible for refreshing derived state itself.  Components that need
-    derived state refreshed after their own writes call
-    ``backend.on_reset(ctx.env_ids)`` themselves before reading it.
+    is final and before the runner-owned canonical ``backend.on_reset``.  A
+    writer that needs derived state reads it in ``after_reset``, which runs
+    after the canonical reset.
     """
 
     def before_reset(self, ctx: RunnerContext) -> None:
@@ -354,7 +364,7 @@ def _validate_component(component: object) -> None:
     priority = getattr(component, "priority", None)
     if isinstance(priority, bool) or not isinstance(priority, int):
         raise TypeError(f"component {name!r}.priority must be an int, got {priority!r}")
-    for hook in ("on_tick", "on_reset", "on_close"):
+    for hook in ("on_tick", "after_reset", "on_close"):
         callback = getattr(component, hook, None)
         if not callable(callback):
             raise TypeError(

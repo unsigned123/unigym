@@ -44,7 +44,7 @@ __all__ = [
 ]
 
 #: The explicit component API this core understands.
-COMPONENT_API: Final[int] = 1
+COMPONENT_API: Final[int] = 2
 
 #: Core component names reserved against external registration.
 CORE_COMPONENT_NAMES: frozenset[str] = frozenset(

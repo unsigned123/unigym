@@ -90,8 +90,8 @@ def test_reset_writes_declared_spawn_and_q0_for_selected_rows() -> None:
     store.end_tick()
 
 
-def test_reset_composes_external_writers_before_the_canonical_backend_reset() -> None:
-    """Additional writers run in order before the component calls on_reset."""
+def test_reset_composes_external_writers_without_calling_the_backend_reset() -> None:
+    """Additional writers run in order; the runner owns the canonical reset."""
     log: list[str] = []
     backend = _ResetRecorder(log, num_envs=1)
     store = ValueStore(num_envs=1, device="cpu")
@@ -103,13 +103,13 @@ def test_reset_composes_external_writers_before_the_canonical_backend_reset() ->
 
     component.before_reset(_context(backend, store, (0,)))
 
-    assert log == ["writer", "backend"]
-    assert backend.resets == [(0,)]
+    assert log == ["writer"]
+    assert backend.resets == []
     store.end_tick()
 
 
-def test_reset_without_articulations_still_calls_the_canonical_backend_reset() -> None:
-    """A bare ResetComponent is the canonical reset owner for a minimal stack."""
+def test_reset_without_articulations_does_not_call_the_backend_reset() -> None:
+    """A bare ResetComponent owns no canonical backend reset call."""
     log: list[str] = []
     backend = _ResetRecorder(log, num_envs=2)
     store = ValueStore(num_envs=2, device="cpu")
@@ -118,8 +118,8 @@ def test_reset_without_articulations_still_calls_the_canonical_backend_reset() -
 
     component.before_reset(_context(backend, store, (1,)))
 
-    assert log == ["backend"]
-    assert backend.resets == [(1,)]
+    assert log == []
+    assert backend.resets == []
     store.end_tick()
 
 

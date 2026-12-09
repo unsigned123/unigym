@@ -65,7 +65,7 @@ class _Recorder:
             self._log.append(("read", ctx.value_store.get("component/acme.base/ticks")))
             self._log.append(("num_envs", ctx.backend.settings.num_envs))
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         self.resets.append(ctx.env_ids)
         self._log.append(("reset", self.name))
 

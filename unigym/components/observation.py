@@ -138,8 +138,8 @@ class BackendObservationComponent:
         self._refresh(ctx)
         self._publish(ctx)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
-        """Refresh post-reset observations after reset writers have run."""
+    def after_reset(self, ctx: RunnerContext) -> None:
+        """Refresh post-reset observations after the canonical backend reset."""
         self._refresh(ctx)
         self._publish(ctx)
 

@@ -27,8 +27,8 @@ class _Component:
     def on_tick(self, ctx: RunnerContext) -> None:
         self.calls.append("on_tick")
 
-    def on_reset(self, ctx: RunnerContext) -> None:
-        self.calls.append("on_reset")
+    def after_reset(self, ctx: RunnerContext) -> None:
+        self.calls.append("after_reset")
 
     def on_close(self, ctx: RunnerContext) -> None:
         self.calls.append("on_close")
@@ -48,7 +48,7 @@ class _MissingTick:
     phase = "before_step"
     priority = 0
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         return None
 
     def on_close(self, ctx: RunnerContext) -> None:
@@ -63,7 +63,7 @@ class _NonCallableTick:
     priority = 0
     on_tick = None
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         return None
 
     def on_close(self, ctx: RunnerContext) -> None:

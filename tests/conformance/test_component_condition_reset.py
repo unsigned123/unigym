@@ -41,7 +41,7 @@ class _RecordProbe:
             torch.tensor([[0.0, 0.0, -1.0]] * self._heights.shape[0], dtype=torch.float32),
         )
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:

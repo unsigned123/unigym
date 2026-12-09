@@ -28,7 +28,7 @@ class _Counter:
         TICK_COUNT += 1
         self._scope.publish("ticks", {"tick": ctx.tick})
 
-    def on_reset(self, ctx) -> None:
+    def after_reset(self, ctx) -> None:
         del ctx
 
     def on_close(self, ctx) -> None:
@@ -50,7 +50,7 @@ class _Observer:
         seen = ctx.value_store.get("component/acme_component.counter/ticks")
         self._scope.publish("seen", {"seen": seen is not None})
 
-    def on_reset(self, ctx) -> None:
+    def after_reset(self, ctx) -> None:
         del ctx
 
     def on_close(self, ctx) -> None:

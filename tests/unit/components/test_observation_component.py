@@ -187,7 +187,7 @@ def test_observation_component_refreshes_values_on_reset() -> None:
     q1 = np.array([[0.7, 0.8]], dtype=np.float64)
     backend.write_articulation_joint_state(None, ARTICULATION_NAME, JOINT_NAMES, q1)
 
-    component.on_reset(ctx)
+    component.after_reset(ctx)
 
     torch.testing.assert_close(
         store.get("obs/articulation/arm/joint_pos"),

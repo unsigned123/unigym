@@ -226,7 +226,7 @@ def test_output_component_finalizes_due_episode_before_reset(tmp_path) -> None:
     _publish_step(store, tick=1, num_envs=num_envs, due=(0,))
     component.on_tick(_context(store, num_envs, 1))
     _finish_tick(store)
-    component.on_reset(_context(store, num_envs, 1, env_ids=(0,)))
+    component.after_reset(_context(store, num_envs, 1, env_ids=(0,)))
 
     _publish_step(store, tick=2, num_envs=num_envs)
     component.on_tick(_context(store, num_envs, 2))
@@ -378,7 +378,7 @@ class _SpyOutput:
         del ctx
         self._calls.append(f"tick:{self.name}")
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
         self._calls.append(f"reset:{self.name}")
 
@@ -400,7 +400,7 @@ def test_fanout_output_component_forwards_in_construction_order() -> None:
     ctx = _context(store, 1, 0)
 
     fan.on_tick(ctx)
-    fan.on_reset(ctx)
+    fan.after_reset(ctx)
     fan.on_close(ctx)
 
     assert calls == ["tick:a", "tick:b", "reset:a", "reset:b", "close:a", "close:b"]

@@ -52,7 +52,7 @@ class _Requester:
         else:
             ctx.control_requests.request_stop(reason=self._reason)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:
@@ -74,7 +74,7 @@ class _DueRecorder:
             envelope = ctx.value_store.latest(name)
             self._log.append((name, None if envelope is None else envelope.payload))
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:
@@ -107,7 +107,7 @@ class _RawEmitter:
     def on_tick(self, ctx: RunnerContext) -> None:
         ctx.value_store.emit(self.name, self._event_name, self._payload, env_ids=self._env_ids)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         del ctx
 
     def on_close(self, ctx: RunnerContext) -> None:

@@ -164,7 +164,7 @@ class ConditionComponent:
             if due:
                 ctx.control_requests.request_terminal(due)
 
-    def on_reset(self, ctx: RunnerContext) -> None:
+    def after_reset(self, ctx: RunnerContext) -> None:
         """The component keeps no per-episode state to clear."""
         del ctx
 

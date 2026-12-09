@@ -406,7 +406,7 @@ class ComponentRunner:
                     if isinstance(component, TerminateNotice):
                         self._run_hook(
                             component,
-                            "on_reset",
+                            "on_terminate",
                             component.on_terminate,
                             ctx,
                         )
@@ -543,8 +543,9 @@ class ComponentRunner:
             if not isinstance(component, BeforeReset):
                 raise TypeError("registered before_reset writer does not implement BeforeReset")
             self._run_hook(component, "before_reset", component.before_reset, ctx)
+        self.backend.on_reset(np.asarray(env_ids, dtype=np.int64))
         for component in self.components.lifecycle():
-            self._run_hook(component, "on_reset", component.on_reset, ctx)
+            self._run_hook(component, "after_reset", component.after_reset, ctx)
         self._clear_tick_facts()
 
     def _begin_control_tick(self) -> None:
