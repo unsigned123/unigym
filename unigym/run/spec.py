@@ -17,9 +17,9 @@ from __future__ import annotations
 import copy
 import json
 from argparse import Namespace
-from collections.abc import Mapping
-from dataclasses import dataclass
-from types import SimpleNamespace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType, SimpleNamespace
 from typing import TYPE_CHECKING, Literal, TypeAlias
 
 from unigym._typing import (
@@ -132,6 +132,206 @@ class RunConfig:
     #: path, keyed by articulation name.  Non-serialized: these bypass the
     #: registry factory lookup only.
     robot_profiles: Mapping[str, RobotProfile] | None = None
+    #: resolved external component selections (config names or profile
+    #: expansion); core built-ins are always built and are not listed here.
+    components: tuple[ComponentSelection, ...] = ()
+    #: the selected component profile name, or ``None`` for explicit names.
+    component_profile: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ComponentSelection:
+    """One resolved external-component selection from config or a profile."""
+
+    name: str
+    options: Mapping[str, JsonValue] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        from unigym.components.spec import freeze_component_options
+        from unigym.errors import ConfigError
+
+        if not isinstance(self.name, str) or not self.name:
+            raise ConfigError(
+                f"component selection name must be a non-empty string, got {self.name!r}"
+            )
+        object.__setattr__(
+            self,
+            "options",
+            freeze_component_options(
+                self.options, field_name=f"component selection {self.name!r} options"
+            ),
+        )
+
+
+_COMPONENT_SELECTION_KEYS = frozenset({"name", "options"})
+_ILLEGAL_COMPONENT_SELECTION_KEYS = frozenset(
+    {
+        "factory",
+        "entrypoint",
+        "class",
+        "phase",
+        "priority",
+        "requires",
+        "api",
+        "template",
+        "components",
+        "kind",
+    }
+)
+
+
+def _component_selector_present(cfg: dict[str, JsonValue]) -> bool:
+    """Whether a config carries a non-empty external-component selector."""
+    if "component_profile" in cfg and cfg.get("component_profile") is not None:
+        return True
+    components = cfg.get("components")
+    if components is None:
+        return False
+    if not isinstance(components, list):
+        return True
+    return bool(components)
+
+
+def _selection(
+    name: object,
+    options: object,
+    *,
+    config_path: str,
+) -> ComponentSelection | None:
+    """Validate one selection; return ``None`` for a legal core built-in name."""
+    from unigym.components.registry import COMPONENT_FACTORY_REGISTRY
+    from unigym.components.spec import CORE_COMPONENT_NAMES
+    from unigym.errors import ConfigError
+
+    if not isinstance(name, str) or not name:
+        raise ConfigError(
+            f"{config_path}: component selection name must be a non-empty string, " f"got {name!r}"
+        )
+    if options is None:
+        raw_options: dict[str, JsonValue] = {}
+    elif isinstance(options, Mapping):
+        raw_options = dict(options)
+    else:
+        raise ConfigError(
+            f"{config_path}: component selection {name!r} options must be a mapping, "
+            f"got {type(options).__name__}"
+        )
+    if name in CORE_COMPONENT_NAMES:
+        if raw_options:
+            raise ConfigError(
+                f"{config_path}: core built-in component {name!r} takes no options; "
+                "it is always built and is legal only as a dependency target"
+            )
+        return None
+    if name not in COMPONENT_FACTORY_REGISTRY:
+        raise ConfigError(
+            f"{config_path}: component {name!r} is not registered; known components "
+            f"are {sorted(COMPONENT_FACTORY_REGISTRY)}"
+        )
+    return ComponentSelection(name=name, options=raw_options)
+
+
+def _parse_component_selections(
+    cfg: dict[str, JsonValue],
+    config_path: str,
+) -> tuple[tuple[ComponentSelection, ...], str | None]:
+    """Resolve the config's component selector or profile into selections."""
+    from unigym.components.registry import component_profile
+    from unigym.errors import ConfigError
+
+    has_components = "components" in cfg
+    has_profile = "component_profile" in cfg
+    if has_components and has_profile:
+        raise ConfigError(
+            f"{config_path}: `components` and `component_profile` are mutually "
+            "exclusive; select explicit names OR one profile"
+        )
+    if has_components:
+        raw = cfg.get("components")
+        if not isinstance(raw, list):
+            raise ConfigError(
+                f"{config_path}: `components` must be a list of {{name, options}} "
+                f"entries, got {type(raw).__name__}"
+            )
+        selections: list[ComponentSelection] = []
+        seen: set[str] = set()
+        for index, entry in enumerate(raw):
+            if not isinstance(entry, Mapping):
+                raise ConfigError(
+                    f"{config_path}: components[{index}] must be a mapping, got "
+                    f"{type(entry).__name__}"
+                )
+            illegal = sorted(str(key) for key in entry if key in _ILLEGAL_COMPONENT_SELECTION_KEYS)
+            if illegal:
+                raise ConfigError(
+                    f"{config_path}: components[{index}] declares illegal key(s) "
+                    f"{illegal}; component metadata lives in ComponentSpec. Legal "
+                    f"fields: {sorted(_COMPONENT_SELECTION_KEYS)}"
+                )
+            unknown = sorted(str(key) for key in entry if key not in _COMPONENT_SELECTION_KEYS)
+            if unknown:
+                raise ConfigError(
+                    f"{config_path}: components[{index}] declares unknown key(s) "
+                    f"{unknown}; legal fields: {sorted(_COMPONENT_SELECTION_KEYS)}"
+                )
+            name = entry.get("name")
+            if not isinstance(name, str) or not name:
+                raise ConfigError(
+                    f"{config_path}: components[{index}].name must be a non-empty "
+                    f"string, got {name!r}"
+                )
+            if name in seen:
+                raise ConfigError(f"{config_path}: component {name!r} is selected more than once")
+            seen.add(name)
+            selection = _selection(name, entry.get("options"), config_path=config_path)
+            if selection is not None:
+                selections.append(selection)
+        _validate_component_dependencies(selections, config_path=config_path)
+        return tuple(selections), None
+
+    if has_profile:
+        raw_profile = cfg.get("component_profile")
+        if not isinstance(raw_profile, str) or not raw_profile:
+            raise ConfigError(
+                f"{config_path}: `component_profile` must be a non-empty string, "
+                f"got {raw_profile!r}"
+            )
+        profile = component_profile(raw_profile)
+        selections = []
+        for component in profile.components:
+            selection = _selection(
+                component,
+                profile.options.get(component),
+                config_path=config_path,
+            )
+            if selection is not None:
+                selections.append(selection)
+        _validate_component_dependencies(selections, config_path=config_path)
+        return tuple(selections), raw_profile
+
+    return (), None
+
+
+def _validate_component_dependencies(
+    selections: Sequence[ComponentSelection],
+    *,
+    config_path: str,
+) -> None:
+    """Require every selected component's requires target to be selected."""
+    from unigym.components.registry import COMPONENT_FACTORY_REGISTRY
+    from unigym.components.spec import CORE_COMPONENT_NAMES
+    from unigym.errors import ConfigError
+
+    selected = {selection.name for selection in selections} | CORE_COMPONENT_NAMES
+    for selection in selections:
+        spec = COMPONENT_FACTORY_REGISTRY[selection.name]
+        missing = [dependency for dependency in spec.requires if dependency not in selected]
+        if missing:
+            raise ConfigError(
+                f"{config_path}: component {selection.name!r} requires {missing[0]!r}, "
+                f"which is not selected; select every dependency explicitly "
+                f"(selected: {sorted(selected)})"
+            )
 
 
 def _route_content(
@@ -395,6 +595,8 @@ def requires_pack_runtime(cfg: dict[str, JsonValue]) -> bool:
     the one composition-boundary decision shared by ``Run`` and ``collect_cli``;
     it does not build or cache a runtime.
     """
+    if _component_selector_present(cfg):
+        return True
     if "scene_preset" in cfg and _scene_preset_needs_runtime(cfg.get("scene_preset")):
         return True
     adapter_name = _declared_adapter_name(cfg)
@@ -816,6 +1018,7 @@ def build_spec(
     }
     adapter_name_value = adapter_cfg.get("name")
     adapter_name = None if adapter_name_value is None else str(adapter_name_value)
+    component_selections, component_profile_name = _parse_component_selections(cfg, args.config)
     return RunConfig(
         cfg=cfg,
         config_path=args.config,
@@ -844,4 +1047,6 @@ def build_spec(
         device=device,
         pack_runtime=runtime,
         robot_profiles=robot_profiles,
+        components=component_selections,
+        component_profile=component_profile_name,
     )
